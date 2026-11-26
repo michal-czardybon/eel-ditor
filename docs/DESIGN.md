@@ -225,8 +225,9 @@ give a shorter table. The work is bounded, so typing in a large table stays quic
   (double click / command). The caret on a grid row is hidden (`CaretBrush` transparent) and **the current cell** — the
   one whose source contains the caret — is outlined instead: cells are what operations act on (editing, Tab). A click
   puts the caret into the clicked cell's text. The outline lies on the grid's own lines (the middle of the │ borders and of
-  the +---+ lines above and below, measured where the neighbouring rows really are), drawn in a layer above the text,
-  so nothing — text or the in-place editor — overlaps it, and neighbouring frames share their edges; the editor's current-line band is turned off on grid rows (it covers the whole
+  the +---+ lines above and below, measured where the neighbouring rows really are). The header outline ends on the
+  upper stroke of `=`, and the first body row begins on the lower stroke. Outlines snap to device pixels, and the
+  cell editor's background fits inside the right edge. Neighbouring body frames share their edges. The editor's current-line band is turned off on grid rows (it covers the whole
   row element including its bottom border, which looked shifted down).
 - **Moving between cells like in a spreadsheet:** on a grid row the arrows go from cell to cell (Left/Right stop at
   the row's edge to the previous row's last / next row's first cell, Up/Down keep the cell index), the separator is
@@ -244,7 +245,7 @@ give a shorter table. The work is bounded, so typing in a large table stays quic
   Delete clears the contents of the selected cells in one undo step. The table and the cell selection stay in place.
   Remove rows acts on all selected body rows. Remove columns acts on all selected columns, removing the table if
   they span its full width. Undo restores the previous cell selection after clearing, formatting, pasting, cutting
-  rows, or deleting table structure. Redo restores the selection that the original command left.
+  cells, or deleting table structure. Redo restores the selection that the original command left.
 - **Commands act on the selected cells.** Styles (Ctrl+B…, highlight), clear formatting and convert style apply to the
   cells selected by Select column / row or by dragging in a grid (part of one cell maps back through the hidden
   markup), and the selection stays, so the next command applies to the same cells. In a grid without a selection they
@@ -282,7 +283,8 @@ give a shorter table. The work is bounded, so typing in a large table stays quic
   overwrites from the top-left selected cell or the current cell. The clipboard determines the footprint, and the
   table gains rows or columns only where that footprint runs past an edge. The separator stays in place. Outside a
   table, pasted Markdown rows or HTML become a new
-  Markdown table. Cut of whole body rows removes them. `TableClipboard` holds the conversions. A pasted table's first row becomes the
+  Markdown table. Cut copies the selected cells and clears their contents, retaining the rows, columns, and selection.
+  `TableClipboard` holds the conversions. A pasted table's first row becomes the
   header only when the source marked it as one (`<th>`/`<thead>`, or a Markdown separator); otherwise the new table
   gets an empty header and every pasted row stays a body row.
 - **Split table** (at a body row): a blank line ends the first table, the second starts with copies of the header and
@@ -311,7 +313,8 @@ are minimal (no style hints).
 line (semantic line breaks). Settings are global; Markdown and plain text only, never code.
 **Why:** reflowing existing paragraphs rewrites many lines and pollutes diffs. Semantic line breaks are the most
 diff-friendly mode.
-- While typing, only the line being typed is broken when it crosses the limit; following lines are never reflowed.
+- While typing in width mode, overflow joins the next line of the same paragraph if the combined line fits.
+  Otherwise the overflow starts a new line. This leaves the rest of the paragraph in place.
   A paragraph that was already one long line stays one line.
 - Sentence mode breaks after `.`, `!`, `?`, `…` followed by a capital, but not after abbreviations (np., m.in., e.g.),
   initials, or inside inline code.
@@ -473,20 +476,24 @@ diff-friendly mode.
   is open, the preview shows its right-hand version, including when the right-hand side is a snapshot or the diff is
   displayed word by word.
   its width and visibility are remembered; ✕ on its bar closes it. Trial since 2026-11-23.
-- **Live, without blocking typing or burning a core:** a change only marks the preview dirty (a flag, not a queue: only
-  the newest text matters); at most one rendering is pending; it runs at background priority, after input; the pause
-  before the next one is twice the time the last one took (at least a frame), so a small file follows every keystroke
-  and a large one slows down by itself (about a third of a core at most); nothing runs while the preview is hidden or
-  the window minimized. **Why not a fixed delay:** a 300 ms debounce never updated during continuous typing. Later, if
-  large files need it: parse in the background and replace only the changed blocks.
+- **Live preview:** edits mark the preview dirty and the next render takes the latest snapshot. Larger snapshots are
+  converted and parsed off the UI thread, as are preview image loads. Markdown pages are indexed by source line.
+  The preview mounts the section containing the first visible source line and adds following sections until the
+  panel is filled, plus a small buffer. It reuses controls for unchanged sections. Control construction yields to
+  input between batches.
+  Plain edits to a single-line paragraph or a table cell can update the existing Markdown section directly.
+  Changes that may affect Markdown structure reparse the snapshot. A visible section stays mounted until its
+  replacement is ready, so edits do not leave an empty placeholder in the preview.
+  Switching documents clears the previous preview immediately. The pause between renders is at most 150 ms.
 - **Drawn by Eel-ditor itself, not by a browser engine:** `HtmlParser` (Core, forgiving, implied end tags, entities)
   builds a tree and `HtmlRenderer` turns it into Avalonia text blocks, lists, tables (colspan/rowspan), code blocks,
   quotes and images. **Why:** principle 6 (no embedded browser, single light executable) and 7 (nothing runs, nothing
   is fetched). Consequences: scripts, CSS (except `text-align`) and forms do not work; iframes, video and SVG are a
   placeholder; images only from local files or `data:` URIs.
 - It is a separate read-only view beside the text, never a mode of the text (principle 3); text in it can be
-  selected and copied. A click on a link opens it (no caret to place, so no Ctrl), `#anchor` links scroll the
-  preview, other links go through the same rules as Ctrl+click in the editor. Documents over 3 MB are not previewed.
+  selected and copied. A click on a link opens it (no caret to place, so no Ctrl). A `#anchor` link scrolls the
+  source editor to the anchor's source line. Other links go through the same rules as Ctrl+click in the editor.
+  Documents over 3 MB are not previewed.
 
 ### Scrolling
 
@@ -497,10 +504,13 @@ diff-friendly mode.
   Corresponding source lines are aligned through the diff, so inserted or removed lines do not introduce a permanent
   offset. At the top or bottom both panes reach their own endpoint, including when their lengths differ. A delayed
   scroll notification from the receiving pane does not override a new scroll in the opposite direction.
-- The HTML preview and its visible source scroll in both directions by corresponding source lines. Blocks such as
-  headings, paragraphs, list items and table rows supply anchors. Positions inside a block are approximate because
-  rendering changes line heights and wrapping. A view without usable anchors follows the relative scroll position.
-  At either endpoint both views reach their own endpoint.
+- The HTML preview has no vertical scrollbar or independent scroll position. The source editor supplies the first
+  visible line, and the matching HTML block starts the preview. With the mouse over the preview, vertical wheel
+  input scrolls the source. Fenced code maps each rendered line to its source line, including blank lines inside
+  the fence. In the Markdown editor, a blank separator at the top of the viewport anchors the preview to the
+  next nonblank source line. Other lines without a more precise anchor use the closest preceding block. Markdown and
+  HTML can end at different source lines on screen because they wrap and lay out content differently. There is no
+  document-wide HTML height estimate or conversion between scrollbar ranges.
 - With a side-by-side diff and preview open, the preview follows the right pane. The left pane participates when
   diff synchronization is on. With word diff open, positions are mapped through the after-version, accounting for
   deleted text displayed in the word diff. Switching modes reconnects the preview to the visible source.
@@ -508,6 +518,13 @@ diff-friendly mode.
 ---
 
 ## 11. Performance and startup
+
+- A local edit in plain text or inside a fenced code block keeps the Markdown model and redraws only the edited
+  lines when their Markdown interpretation is unchanged. The HTML preview can update a code line directly. On
+  opening a preview inside a code block in a very long document, the visible code can render while full parsing
+  runs in the background.
+- For documents longer than 20,000 lines, the editor measures line heights as lines come into view. Smaller
+  documents still get a background pass with a pause between batches.
 
 - **The Markdown model is reparsed lazily**, once per edit or per document update (commands, undo, redo run inside
   one update), not once per changed line: a column command on an 800-row table used to reparse 300 KB 800 times (and

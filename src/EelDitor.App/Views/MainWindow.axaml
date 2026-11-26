@@ -79,7 +79,7 @@
                   </Grid>
                 </TreeDataTemplate>
                 <DataTemplate DataType="doc:EditorDocument">
-                  <Grid ColumnDefinitions="*,Auto" Background="Transparent" Classes="fileRow">
+                  <Grid ColumnDefinitions="*,Auto,Auto" Background="Transparent" Classes="fileRow">
                     <ToolTip.Tip>
                       <TextBlock Text="{Binding Tooltip}" TextWrapping="NoWrap" />
                     </ToolTip.Tip>
@@ -87,8 +87,11 @@
                                Classes.active="{Binding IsActive}"
                                Classes.gitModified="{Binding GitModified}" Classes.gitAdded="{Binding GitAdded}"
                                Classes.gitDeleted="{Binding GitDeleted}" Classes.gitConflict="{Binding GitConflict}" />
+                    <PathIcon Grid.Column="1" Classes="filePin" Data="{StaticResource IconPin}" IsVisible="{Binding Pinned}"
+                              Width="12" Height="12" Margin="5,0,0,0" VerticalAlignment="Center"
+                              Foreground="{DynamicResource IconAmberBrush}" ToolTip.Tip="{loc:T Panel.PinnedTip}" />
                     <!-- The git status letter; on hover a close button takes its place. -->
-                    <Panel Grid.Column="1" MinWidth="22">
+                    <Panel Grid.Column="2" MinWidth="22">
                       <TextBlock Classes="gitBadge" Text="{Binding GitBadge}" FontSize="11" FontWeight="SemiBold" Margin="6,0,6,0"
                                  VerticalAlignment="Center" HorizontalAlignment="Center"
                                  Classes.gitModified="{Binding GitModified}" Classes.gitAdded="{Binding GitAdded}"

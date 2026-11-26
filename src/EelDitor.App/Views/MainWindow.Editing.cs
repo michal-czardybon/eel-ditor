@@ -618,21 +618,28 @@ public partial class MainWindow
             block = ([table.Rows[row].LineIndex + 1], column, column);
         }
         if (Editor.IsReadOnly) return true;
+        ClearCellBlock(view, block.Value);
+        return true;
+    }
 
-        var (lines, first, last) = block.Value;
+    private void ClearCellBlock(MarkdownView view, (List<int> Lines, int FirstCell, int LastCell) block)
+    {
+        var (lines, first, last) = block;
+        if (lines.Count == 0 || view.Model.TableAtLine(lines[0] - 1) is not { } table) return;
+        var caret = MarkdownCommands.TableAtCaret(Editor, view);
         var edits = TableEditor.ClearCells(table, view.Source, lines.Select(line => line - 1), first, last);
-        if (edits.Count == 0) return true;
+        if (edits.Count == 0) return;
 
         ApplyWithCellSelectionUndo(() =>
         {
             using var selection = KeepCellSelection();
             MarkdownCommands.Apply(Editor.Document, edits);
-            int rowIndex = table.Rows[row].LineIndex;
+            if (caret is not { } location || !ReferenceEquals(table, location.Table)) return;
+            int rowIndex = table.Rows[location.Row].LineIndex, column = location.Column;
             var line = Editor.Document.GetLineByNumber(rowIndex + 1);
             if (view.Model.TableAtLine(rowIndex)?.RowAtLine(rowIndex) is { } updated && column < updated.Cells.Count)
                 Editor.CaretOffset = line.Offset + updated.Cells[column].ContentStart(Editor.Document.GetText(line));
         });
-        return true;
     }
 
     private bool DeleteSelectedTableParts(TableCommand command)

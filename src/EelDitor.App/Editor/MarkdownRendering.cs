@@ -642,16 +642,41 @@ public sealed class MarkdownView : IDisposable
 
     // Lines (1-based) changed since the display was last brought up to date; -1 when none.
     private int _changedFrom = -1, _changedTo = -1;
+    private bool _changesAreLocalText;
 
     private void OnDocumentChanged(object? sender, DocumentChangeEventArgs e)
     {
-        _modelStale = true;
         int first = _document.GetLineByOffset(Math.Min(e.Offset, _document.TextLength)).LineNumber;
         int last = _document.GetLineByOffset(Math.Min(e.Offset + e.InsertionLength, _document.TextLength)).LineNumber;
+        bool local = !_modelStale && _model.LineCount == _document.LineCount && first == last
+            && e.InsertedText.Text.AsSpan().IndexOfAny('\r', '\n') < 0
+            && KeepsLineModel(first, e);
+        _changesAreLocalText = local && (_changedFrom < 0 || _changesAreLocalText);
+        if (!local) _modelStale = true;
         _changedFrom = _changedFrom < 0 ? first : Math.Min(_changedFrom, first);
         _changedTo = Math.Max(_changedTo, last);
         // Inside an update (a command, undo, redo) the rest waits until it ends: once for all its changes.
         if (!_document.IsInUpdate) AfterChanges();
+    }
+
+    private bool KeepsLineModel(int lineNumber, DocumentChangeEventArgs change)
+    {
+        var render = _model.GetLine(lineNumber - 1);
+        if (render.Kind is not (MdLineKind.Code or MdLineKind.Normal)) return false;
+        string text = Source.GetLine(lineNumber - 1);
+        if (render.Kind == MdLineKind.Code)
+        {
+            var trimmed = text.AsSpan().TrimStart();
+            return !trimmed.StartsWith("```") && !trimmed.StartsWith("~~~");
+        }
+        if (render.Hidden.Count != 0 || render.Styles.Count != 0 || render.Paddings.Count != 0
+            || render.Breaks.Count != 0 || render.Images.Count != 0 || render.FootnoteDefinition is not null) return false;
+        static bool Plain(string value) => value.Length > 0 && char.IsLetter(value[0])
+            && value.All(c => char.IsLetterOrDigit(c) || c is ' ' or '.' or ',' or '!' or '?' or '…'
+                || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.NonSpacingMark);
+        if (!Plain(text)) return false;
+        int column = change.Offset - _document.GetLineByNumber(lineNumber).Offset;
+        return Plain(text[..column] + change.RemovedText.Text + text[(column + change.InsertionLength)..]);
     }
 
     private void OnUpdateFinished(object? sender, EventArgs e)
@@ -667,6 +692,12 @@ public sealed class MarkdownView : IDisposable
         _changedFrom = _changedTo = -1;
         ClearPendingStyle();
         UpdateGridCaret();
+        if (_changesAreLocalText)
+        {
+            var view = _editor.TextArea.TextView;
+            for (int n = from; n <= to; n++) view.Redraw(_document.GetLineByNumber(n));
+            return;
+        }
         ModelChanged?.Invoke(this, EventArgs.Empty);
         _editor.TextArea.TextView.Redraw();
         // An edited table can change the column widths, and so the height of rows out of view.
@@ -861,7 +892,7 @@ internal sealed class HiddenElement(int documentLength) : WholeElement(documentL
 /// </summary>
 internal sealed class CellTrailingWhitespaceGenerator(MarkdownView view, int columns) : VisualLineElementGenerator
 {
-    internal const double TrailingSpaceAllowance = 0.75;
+    private const double TrailingSpaceAllowance = 0.6;
     public int Columns { get; set; } = columns;
 
     private int _start;
@@ -1144,7 +1175,8 @@ internal sealed class TaskBoxRun(TextRunProperties properties, double width, dou
 /// <summary>Decoded image previews, keyed by full path and refreshed when the file changes.</summary>
 internal static class ImageCache
 {
-    private static readonly Dictionary<string, (DateTime Stamp, Bitmap? Bitmap)> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Stamp, Bitmap? Bitmap)> Cache =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly string[] Extensions = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".ico"];
 
@@ -1607,7 +1639,7 @@ internal sealed class TableRowRun(TextRunProperties properties, double charWidth
 /// </summary>
 internal sealed class CurrentCellRenderer(MarkdownView view, TextView textView) : Control
 {
-    private (Typeface Face, double Size, double Height, double Offset)? _separatorStroke;
+    private (Typeface Face, double Size, double Height, (double Upper, double Lower) Strokes)? _separatorStrokes;
 
     public CurrentCellRenderer Attach()
     {
@@ -1627,12 +1659,12 @@ internal sealed class CurrentCellRenderer(MarkdownView view, TextView textView) 
 
     private void Redraw(object? sender, EventArgs e) => InvalidateVisual();
 
-    private double LowerSeparatorStroke(TableRowElement row, double lineHeight)
+    internal (double Upper, double Lower) SeparatorStrokes(TableRowElement row, double lineHeight)
     {
         var face = row.TextRunProperties.Typeface;
         double size = row.TextRunProperties.FontRenderingEmSize;
-        if (_separatorStroke is { } cached && cached.Face == face && cached.Size == size && cached.Height == lineHeight)
-            return cached.Offset;
+        if (_separatorStrokes is { } cached && cached.Face == face && cached.Size == size && cached.Height == lineHeight)
+            return cached.Strokes;
 
         FormattedText Measure(string glyph) => new(glyph, System.Globalization.CultureInfo.CurrentCulture,
             FlowDirection.LeftToRight, face, size, null);
@@ -1640,41 +1672,60 @@ internal sealed class CurrentCellRenderer(MarkdownView view, TextView textView) 
         double dashHeight = Measure("-").Extent;
         // Use the bottom of the glyph's ink and the font's horizontal stroke thickness.
         // The text run centres the glyph's line box inside the grid line.
-        double offset = equals.Extent > dashHeight && dashHeight > 0
-            ? Math.Clamp((lineHeight + equals.Height) / 2 + equals.OverhangAfter - dashHeight / 2, 0, lineHeight)
-            : lineHeight * 0.65;
-        _separatorStroke = (face, size, lineHeight, offset);
-        return offset;
+        double inkBottom = (lineHeight + equals.Height) / 2 + equals.OverhangAfter;
+        var strokes = equals.Extent > dashHeight && dashHeight > 0
+            ? (Math.Clamp(inkBottom - equals.Extent + dashHeight / 2, 0, lineHeight),
+               Math.Clamp(inkBottom - dashHeight / 2, 0, lineHeight))
+            : (lineHeight * 0.35, lineHeight * 0.65);
+        _separatorStrokes = (face, size, lineHeight, strokes);
+        return strokes;
+    }
+
+    internal Rect? FrameBounds(int line, int cell)
+    {
+        double lh = textView.DefaultLineHeight;
+        static TableRowElement? Row(VisualLine? v) => v is { Elements.Count: 1 } && v.Elements[0] is TableRowElement e ? e : null;
+        // The middle of drawn line `index` of a grid row (the run draws its lines one line height apart from the top).
+        double Middle(VisualLine v, int index) => v.VisualTop - textView.ScrollOffset.Y + (index + 0.5) * lh;
+        var visual = textView.GetVisualLine(line);
+        if (Row(visual) is not { } el || el.CellFrame(cell, textView.WideSpaceWidth, lh) is not { } frame) return null;
+        int firstText = el.Lines.FindIndex(l => l.Cells is not null), lastText = el.Lines.FindLastIndex(l => l.Cells is not null);
+        // The +---+ lines around the text: this row's own, or the neighbouring row's (measured where it really is,
+        // so the frames of neighbouring rows meet on the same line).
+        double top = Middle(visual!, firstText) - lh;
+        if (firstText > 0) top = Middle(visual!, firstText - 1);
+        else if (textView.GetVisualLine(line - 1) is { } previous && Row(previous) is { } p)
+        {
+            top = Middle(previous, p.Lines.Count - 1);
+            if (p.Kind == MdLineKind.TableSeparator && p.Lines[0].Text.Contains('='))
+                top += SeparatorStrokes(p, lh).Lower - lh / 2;
+        }
+        double bottom = lastText + 1 < el.Lines.Count ? Middle(visual!, lastText + 1)
+            : textView.GetVisualLine(line + 1) is { } next && Row(next) is not null ? Middle(next, 0)
+            : Middle(visual!, lastText) + lh;
+        if (el.Kind == MdLineKind.TableHeader && view.Model.TableAtLine(line - 1) is { Rows.Count: > 2 })
+            bottom += SeparatorStrokes(el, lh).Upper - lh / 2;
+        double x0 = visual!.GetVisualPosition(0, VisualYPosition.LineTop).X - textView.ScrollOffset.X;
+        return new Rect(x0 + frame.X, top, frame.Width, bottom - top);
     }
 
     public override void Render(DrawingContext drawingContext)
     {
         if (!textView.VisualLinesValid) return;
-        var pen = new Pen(view.Palette.Accent, 1.5);
-        double lh = textView.DefaultLineHeight;
-        static TableRowElement? Row(VisualLine? v) => v is { Elements.Count: 1 } && v.Elements[0] is TableRowElement e ? e : null;
-        // The middle of drawn line `index` of a grid row (the run draws its lines one line height apart from the top).
-        double Middle(VisualLine v, int index) => v.VisualTop - textView.ScrollOffset.Y + (index + 0.5) * lh;
+        var root = TopLevel.GetTopLevel(this);
+        double scale = root?.RenderScaling ?? 1;
+        var origin = root is null ? default : this.TranslatePoint(default, root) ?? default;
+        double pixels = Math.Max(1, Math.Round(1.5 * scale));
+        var pen = new Pen(view.Palette.Accent, pixels / scale);
+        double parity = pixels % 2 / 2;
+        double Snap(double value, double start) =>
+            (Math.Round((value + start) * scale - parity) + parity) / scale - start;
         void Frame(int line, int cell)
         {
-            var visual = textView.GetVisualLine(line);
-            if (Row(visual) is not { } el || el.CellFrame(cell, textView.WideSpaceWidth, lh) is not { } frame) return;
-            int firstText = el.Lines.FindIndex(l => l.Cells is not null), lastText = el.Lines.FindLastIndex(l => l.Cells is not null);
-            // The +---+ lines around the text: this row's own, or the neighbouring row's (measured where it really is,
-            // so the frames of neighbouring rows meet on the same line).
-            double top = Middle(visual!, firstText) - lh;
-            if (firstText > 0) top = Middle(visual!, firstText - 1);
-            else if (textView.GetVisualLine(line - 1) is { } previous && Row(previous) is { } p)
-            {
-                top = Middle(previous, p.Lines.Count - 1);
-                if (p.Lines[^1].Text.Contains('='))
-                    top += LowerSeparatorStroke(p, lh) - lh / 2;
-            }
-            double bottom = lastText + 1 < el.Lines.Count ? Middle(visual!, lastText + 1)
-                : textView.GetVisualLine(line + 1) is { } next && Row(next) is not null ? Middle(next, 0)
-                : Middle(visual!, lastText) + lh;
-            double x0 = visual!.GetVisualPosition(0, VisualYPosition.LineTop).X - textView.ScrollOffset.X;
-            drawingContext.DrawRectangle(null, pen, new Rect(x0 + frame.X, top, frame.Width, bottom - top));
+            if (FrameBounds(line, cell) is not { } frame) return;
+            double left = Snap(frame.X, origin.X), right = Snap(frame.Right, origin.X);
+            double top = Snap(frame.Top, origin.Y), bottom = Snap(frame.Bottom, origin.Y);
+            drawingContext.DrawRectangle(null, pen, new Rect(left, top, right - left, bottom - top));
         }
         // Selected cells (several), then the current one; neighbours share their edges, as the grid's cells do.
         if (view.TablesAsGrid && view.GridSelection.CellBlock is { } block)

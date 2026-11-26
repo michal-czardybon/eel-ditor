@@ -194,6 +194,18 @@ public static partial class ParagraphWrap
         return null;
     }
 
+    /// <summary>Prefix to remove from the following line when the overflow and the whole continuation fit.</summary>
+    public static int? ContinuationJoinPrefixLength(string line, int overflowStart, string prefix,
+        string following, int width, bool markdown)
+    {
+        if (!IsProse(following, markdown) || markdown && (line.EndsWith("  ", StringComparison.Ordinal) || line.EndsWith('\\')))
+            return null;
+        var (first, _) = Prefixes(following, markdown);
+        if (first != prefix || markdown && StartsBlock(following[first.Length..])) return null;
+        int length = prefix.Length + line.Length - overflowStart + 1 + following.Length - first.Length;
+        return length <= width ? first.Length : null;
+    }
+
     private static string NextWord(string line, int start)
     {
         int end = start;

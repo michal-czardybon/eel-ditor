@@ -201,9 +201,8 @@ public partial class MainWindow : Window
         || d.SyntaxOverride is null && (d.FilePath is null || string.Equals(Path.GetExtension(d.FilePath), ".txt", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Line breaking while typing (Edit → Paragraph breaking). Only the line being typed is touched, and in the
-    /// width modes only when this input makes it cross the limit, so paragraphs written in another style stay as
-    /// they are. Ctrl+Z undoes the break alone.
+    /// Line breaking while typing. In width modes, overflow joins an existing continuation when it fits.
+    /// Ctrl+Z undoes the automatic break and join together.
     /// </summary>
     private void BreakLineAfterTyping(string? typed)
     {
@@ -222,6 +221,17 @@ public partial class MainWindow : Window
             return;
         var cut = EelDitor.Core.Text.ParagraphWrap.BreakAfterTyping(text, Editor.CaretOffset - line.Offset, typed.Length, mode, d.IsMarkdown);
         if (cut is not { } c) return;
+
+        using var update = doc.RunUpdate();
+        if (mode.Width() is int width && line.NextLine is { } next
+            && (!d.IsMarkdown || _markdown?.RenderFor(next).Kind is null or EelDitor.Markdown.MdLineKind.Normal)
+            && ParagraphWrap.ContinuationJoinPrefixLength(text, c.Start + c.Length, c.Prefix, doc.GetText(next), width, d.IsMarkdown)
+                is int prefixLength)
+        {
+            int caret = Editor.CaretOffset;
+            doc.Replace(line.EndOffset, line.DelimiterLength + prefixLength, " ");
+            Editor.CaretOffset = caret;
+        }
         doc.Replace(line.Offset + c.Start, c.Length, d.Eol.ToNewLine() + c.Prefix);
     }
 

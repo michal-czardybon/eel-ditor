@@ -128,10 +128,11 @@ public partial class MainWindow
             ? layout.Widths[cellIndex] : null;
         var (width, height) = gridColumns is int columns ? GridCellEditorSize(original, columns) : CellEditorSize(original, rect.Width);
         bool inPlace = gridColumns is not null;
-        // The editor's padding (4, 2) puts the text that far from the popup's corner (measured on a rendered frame);
+        double horizontalPadding = inPlace ? GridCellEditorPadding() : 4;
+        // The editor's padding puts the text that far from the popup's corner;
         // the text then lies exactly on the cell's text, inside the current cell's outline.
         Rect Place(Rect cellRect) =>
-            new(cellRect.X + 2 * Editor.TextArea.TextView.WideSpaceWidth - 4, cellRect.Y - 2, cellRect.Width, cellRect.Height);
+            new(cellRect.X + 2 * Editor.TextArea.TextView.WideSpaceWidth - horizontalPadding, cellRect.Y - 2, cellRect.Width, cellRect.Height);
         if (inPlace) rect = Place(rect);
         var editor = new TextEditor
         {
@@ -142,7 +143,7 @@ public partial class MainWindow
             ShowLineNumbers = false,
             Width = width,
             Height = height,
-            Padding = new Thickness(4, 2),
+            Padding = new Thickness(horizontalPadding, 2),
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = gridColumns is null ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             Background = Palette.Background,
@@ -394,11 +395,14 @@ public partial class MainWindow
     {
         var tv = Editor.TextArea.TextView;
         double charWidth = Math.Max(1, tv.WideSpaceWidth), lineHeight = tv.DefaultLineHeight;
-        // Leave room for the caret to advance into the right padding of the grid cell.
-        double width = (columns + 1) * charWidth + 4 * 2;
+        // A fractional column gives the caret and trailing spaces room, including layout rounding.
+        // A whole extra column changes where the next word wraps.
+        double width = (columns + 0.9) * charWidth + 2 * GridCellEditorPadding();
         double height = WrappedLineCount(text, Math.Max(1, columns)) * lineHeight + 2 * 2 + 2;
         return (width, height);
     }
+
+    private double GridCellEditorPadding() => Math.Min(4, Editor.TextArea.TextView.WideSpaceWidth * 0.3);
 
     internal (double Width, double Height) CellEditorSize(string text, double cellWidth)
     {

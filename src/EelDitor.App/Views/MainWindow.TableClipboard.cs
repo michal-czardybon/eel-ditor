@@ -30,10 +30,10 @@ public partial class MainWindow
         return ([sel.RowLine + 1], 0, Math.Max(0, table.ColumnCount - 1));
     }
 
-    private async Task CopyCellsAsync((List<int> Lines, int FirstCell, int LastCell) block)
+    private async Task<bool> CopyCellsAsync((List<int> Lines, int FirstCell, int LastCell) block)
     {
-        if (_markdown is null || Clipboard is not { } clipboard || block.Lines.Count == 0) return;
-        if (_markdown.Model.TableAtLine(block.Lines[0] - 1) is not { } table) return;
+        if (_markdown is null || Clipboard is not { } clipboard || block.Lines.Count == 0) return false;
+        if (_markdown.Model.TableAtLine(block.Lines[0] - 1) is not { } table) return false;
         var doc = Editor.Document;
         bool wholeRows = block.FirstCell == 0 && block.LastCell >= table.ColumnCount - 1;
         var markdown = new List<string>();
@@ -69,29 +69,17 @@ public partial class MainWindow
         transfer.Add(item);
         await clipboard.SetDataAsync(transfer);
         SetStatusMessage(Loc.T("Table.Copied", markdown.Count(l => !l.TrimStart().StartsWith("|-", StringComparison.Ordinal) && !l.Contains("---|", StringComparison.Ordinal))));
+        return true;
     }
 
-    /// <summary>Cut of whole body rows: copied, then removed. Other selections of cells are only copied.</summary>
-    private async Task CutRowsAsync((List<int> Lines, int FirstCell, int LastCell) block)
+    /// <summary>Copies the cells before clearing them, leaving the table structure intact.</summary>
+    private async Task CutCellsAsync((List<int> Lines, int FirstCell, int LastCell) block)
     {
-        await CopyCellsAsync(block);
-        if (_markdown?.Model.TableAtLine(block.Lines[0] - 1) is not { } table) return;
-        bool wholeRows = block.FirstCell == 0 && block.LastCell >= table.ColumnCount - 1;
-        var body = block.Lines.Where(n => table.RowAtLine(n - 1)?.Kind == MdLineKind.TableBody).OrderByDescending(n => n).ToList();
-        if (!wholeRows || body.Count == 0) return;
         var doc = Editor.Document;
-        ApplyWithCellSelectionUndo(() =>
-        {
-            _markdown.GridSelection.Clear();
-            using var update = doc.RunUpdate();
-            foreach (int n in body)
-            {
-                var line = doc.GetLineByNumber(n);
-                int start = line.Offset, end = line.EndOffset + line.DelimiterLength;
-                if (line.DelimiterLength == 0 && line.PreviousLine is { } previous) start = previous.EndOffset;
-                doc.Remove(start, end - start);
-            }
-        });
+        var version = doc.Version;
+        if (await CopyCellsAsync(block) && ReferenceEquals(doc, Editor.Document) && ReferenceEquals(version, doc.Version)
+            && !Editor.IsReadOnly && _markdown is { } view)
+            ClearCellBlock(view, block);
     }
 
     private async Task<(string? Html, string? Text)> ReadClipboardAsync()

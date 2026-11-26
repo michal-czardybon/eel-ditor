@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
@@ -17,15 +18,16 @@ namespace EelDitor.App.Views;
 /// and this control turns it into Avalonia text blocks, lists, tables, code blocks and local images. Scripts, styles
 /// and remote content are never run or fetched; CSS is ignored except <c>text-align</c>.
 /// </summary>
-public sealed class HtmlPreview : Border
+public sealed partial class HtmlPreview : Border
 {
-    private readonly ScrollViewer _scroll;
+    private readonly PreviewViewport _viewport;
     private readonly StackPanel _content;
     private Dictionary<string, Control> _anchors = new(StringComparer.Ordinal);
     private IReadOnlyList<(int Line, Control Control)> _sourceBlocks = [];
-    private (double Line, double Offset)[]? _scrollAnchors;
-    private Size _anchorExtent, _anchorViewport;
-    private int _sourceLineCount;
+    private IReadOnlyList<(int Line, TextBlock Text)> _sourceCode = [];
+    private int _page, _requestedSourceLine = 1;
+
+    internal event Action<int>? SourceLineRequested;
 
     /// <summary>A click on a link that is not an anchor in the page (the address as written).</summary>
     public event Action<string>? LinkActivated;
@@ -38,16 +40,8 @@ public sealed class HtmlPreview : Border
     public HtmlPreview()
     {
         _content = new StackPanel { Margin = new Thickness(20, 14, 20, 24) };
-        _scroll = new ScrollViewer
-        {
-            Content = _content,
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-        };
-        _scroll.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == ScrollViewer.OffsetProperty) ScrollOffsetChanged?.Invoke();
-        };
+        _viewport = new PreviewViewport(OffsetForSourceLine) { Child = _content, ClipToBounds = true };
+        _viewport.LayoutUpdated += (_, _) => QueueVisibleSections();
         // A bar with the preview's name and ✕ to close it, like the bar of the current file.
         _close = new Button { Content = "✕", Padding = new Thickness(10, 0), Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Stretch };
         ToolTip.SetTip(_close, Services.Loc.T("Preview.Close"));
@@ -63,7 +57,7 @@ public sealed class HtmlPreview : Border
         var layout = new DockPanel();
         DockPanel.SetDock(barBorder, Dock.Top);
         layout.Children.Add(barBorder);
-        layout.Children.Add(_scroll);
+        layout.Children.Add(_viewport);
         Child = layout;
     }
 
@@ -73,82 +67,116 @@ public sealed class HtmlPreview : Border
     /// <summary>The controls of the rendered page (tests).</summary>
     internal StackPanel Content => _content;
 
-    internal event Action? ScrollOffsetChanged;
-    internal double ScrollRange => Math.Max(0, _scroll.Extent.Height - _scroll.Viewport.Height);
-    internal double VerticalOffset
+    internal int RequestedSourceLine => _requestedSourceLine;
+    internal double ViewportOffset => _viewport.Offset;
+    internal void FollowSourceLine(int line)
     {
-        get => _scroll.Offset.Y;
-        set => _scroll.Offset = new Vector(_scroll.Offset.X, Math.Clamp(value, 0, ScrollRange));
+        if (_requestedSourceLine == line) return;
+        _requestedSourceLine = line;
+        _viewport.InvalidateArrange();
+        QueueVisibleSections();
     }
 
     /// <summary>Renders <paramref name="html"/>; the scroll position is kept, so a live preview does not jump.</summary>
     public void Show(string html, string? baseDirectory, EditorPalette palette, double fontSize, FontFamily monoFont,
-        Func<HtmlElement, int?>? sourceLine = null, int sourceLineCount = 0)
+        Func<HtmlElement, int?>? sourceLine = null)
     {
-        var offset = _scroll.Offset;
-        Background = palette.Background;
-        _content.Children.Clear();
+        ShowAsync(HtmlParser.Parse(html), baseDirectory, palette, fontSize, monoFont,
+            sourceLine, null, default).GetAwaiter().GetResult();
+    }
+
+    internal async Task ShowAsync(HtmlElement doc, string? baseDirectory, EditorPalette palette, double fontSize,
+        FontFamily monoFont, Func<HtmlElement, int?>? sourceLine, Func<bool>? isCurrent,
+        CancellationToken cancellationToken)
+    {
         var renderer = new HtmlRenderer(palette, fontSize, monoFont, baseDirectory, Math.Max(200, Bounds.Width - 60), OnLink)
             { SourceLine = sourceLine };
-        var doc = HtmlParser.Parse(html);
-        renderer.Render(doc.Find("body") ?? doc, _content);
+        var staging = new StackPanel();
+        await renderer.RenderAsync(doc.Find("body") ?? doc, staging, isCurrent is not null, cancellationToken);
+        if (isCurrent?.Invoke() == false) return;
+
+        ResetSections();
+        _page++;
+        Background = palette.Background;
+        var controls = staging.Children.ToArray();
+        staging.Children.Clear();
+        _content.Children.Clear();
+        _content.Children.AddRange(controls);
         _anchors = renderer.Anchors;
         _sourceBlocks = renderer.SourceBlocks;
-        _sourceLineCount = sourceLineCount;
-        _scrollAnchors = null;
-        Dispatcher.UIThread.Post(() => _scroll.Offset = offset, DispatcherPriority.Background);
+        _sourceCode = renderer.SourceCode;
+        _viewport.InvalidateArrange();
     }
 
     /// <summary>A line of dim text instead of a page (no preview for this file).</summary>
     public void ShowMessage(string message, EditorPalette palette)
     {
+        ResetSections();
+        _page++;
         Background = palette.Background;
         _content.Children.Clear();
         _anchors.Clear();
         _sourceBlocks = [];
-        _scrollAnchors = null;
+        _sourceCode = [];
+        _viewport.InvalidateArrange();
         _content.Children.Add(new TextBlock { Text = message, Foreground = palette.Dim, TextWrapping = TextWrapping.Wrap, FontStyle = FontStyle.Italic });
     }
 
-    internal double? OffsetOfSourceLine(double line) => Interpolate(line, byLine: true);
-    internal double? SourceLineAtOffset(double offset) => Interpolate(offset, byLine: false);
-
-    private double? Interpolate(double value, bool byLine)
+    private double OffsetForSourceLine()
     {
-        if (_sourceBlocks.Count == 0) return null;
-        if (_scrollAnchors is null || _anchorExtent != _scroll.Extent || _anchorViewport != _scroll.Viewport)
+        // Find a block in the mounted fragment, independently of the total document height.
+        if (_requestedSourceLine <= 1) return 0;
+        foreach (var (line, text) in _sourceCode)
         {
-            _anchorExtent = _scroll.Extent;
-            _anchorViewport = _scroll.Viewport;
-            var points = new List<(double Line, double Offset)> { (1, 0) };
-            foreach (var group in _sourceBlocks.GroupBy(block => block.Line).OrderBy(group => group.Key))
-            {
-                double y = group.Select(block => block.Control.TranslatePoint(default, _content)?.Y ?? double.PositiveInfinity).Min()
-                    + _content.Margin.Top;
-                if (group.Key > points[^1].Line && y > points[^1].Offset && y < _anchorExtent.Height)
-                    points.Add((group.Key, y));
-            }
-            points.Add((_sourceLineCount + 1, Math.Max(points[^1].Offset + 1, _anchorExtent.Height)));
-            _scrollAnchors = points.ToArray();
+            int row = _requestedSourceLine - line;
+            if (row < 0 || row >= text.TextLayout.TextLines.Count
+                || text.TranslatePoint(default, _content) is not { } position) continue;
+            return Math.Max(0, position.Y + _content.Margin.Top + text.TextLayout.TextLines.Take(row).Sum(line => line.Height));
         }
-        double Input(int index) => byLine ? _scrollAnchors[index].Line : _scrollAnchors[index].Offset;
-        double Output(int index) => byLine ? _scrollAnchors[index].Offset : _scrollAnchors[index].Line;
-        int lo = 0, hi = _scrollAnchors.Length - 1;
-        while (hi - lo > 1)
+        int bestLine = 0;
+        double bestOffset = 0;
+        foreach (var (line, control) in _sourceBlocks)
         {
-            int mid = (hi + lo) / 2;
-            if (Input(mid) <= value) lo = mid;
-            else hi = mid;
+            if (line > _requestedSourceLine || line < bestLine
+                || control.TranslatePoint(default, _content) is not { } position) continue;
+            bestOffset = line == bestLine ? Math.Min(bestOffset, position.Y) : position.Y;
+            bestLine = line;
         }
-        double fraction = Math.Clamp((value - Input(lo)) / (Input(hi) - Input(lo)), 0, 1);
-        return Output(lo) + fraction * (Output(hi) - Output(lo));
+        return Math.Max(0, bestOffset + (bestLine > 0 ? _content.Margin.Top : 0));
+    }
+
+    private sealed class PreviewViewport(Func<double> offset) : Decorator
+    {
+        private readonly TranslateTransform _translation = new();
+        public double Offset => -_translation.Y;
+
+        protected override Size MeasureOverride(Size available)
+        {
+            if (Child is not { } child) return default;
+            child.Measure(new Size(available.Width, double.PositiveInfinity));
+            return new Size(child.DesiredSize.Width, Math.Min(available.Height, child.DesiredSize.Height));
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            if (Child is not { } child) return finalSize;
+            child.RenderTransformOrigin = RelativePoint.TopLeft;
+            child.RenderTransform = _translation;
+            child.Arrange(new Rect(0, 0, finalSize.Width, child.DesiredSize.Height));
+            _translation.Y = -offset();
+            return finalSize;
+        }
     }
 
     private void OnLink(string url)
     {
         if (url.StartsWith('#'))
         {
-            if (_anchors.TryGetValue(Uri.UnescapeDataString(url[1..]), out var target)) target.BringIntoView();
+            string id = Uri.UnescapeDataString(url[1..]);
+            var line = SourceLineOfSectionAnchor(id);
+            if (line is null && _anchors.TryGetValue(id, out var target))
+                line = _sourceBlocks.FirstOrDefault(block => block.Control == target).Line;
+            if (line is > 0) SourceLineRequested?.Invoke(line.Value);
             return;
         }
         LinkActivated?.Invoke(url);
@@ -179,7 +207,9 @@ internal sealed class HtmlRenderer
     /// <summary>Elements whose id/name can be the target of "#…" links, and the control drawn for them.</summary>
     public Dictionary<string, Control> Anchors { get; } = new(StringComparer.Ordinal);
     public Func<HtmlElement, int?>? SourceLine { get; init; }
+    public int FixedTableColumns { get; init; }
     public List<(int Line, Control Control)> SourceBlocks { get; } = [];
+    public List<(int Line, TextBlock Text)> SourceCode { get; } = [];
 
     private void RecordSource(HtmlElement element, Control control)
     {
@@ -205,7 +235,23 @@ internal sealed class HtmlRenderer
         bool Mark = false, int Script = 0, double Scale = 1, string? Link = null, bool Dim = false);
 
     // Not new Style(): the parameterless struct constructor zeroes Scale.
-    public void Render(HtmlElement root, Panel target) => RenderBlocks(root, target, new Style(Scale: 1), 0, ParagraphMargin);
+    private Stopwatch? _slice;
+    private CancellationToken _cancellationToken;
+
+    public ValueTask RenderAsync(HtmlElement root, Panel target, bool incremental, CancellationToken cancellationToken)
+    {
+        _slice = incremental ? Stopwatch.StartNew() : null;
+        _cancellationToken = cancellationToken;
+        return RenderBlocks(root, target, new Style(Scale: 1), 0, ParagraphMargin);
+    }
+
+    private async ValueTask YieldIfNeeded()
+    {
+        if (_slice is null || _slice.ElapsedMilliseconds < 8) return;
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        _cancellationToken.ThrowIfCancellationRequested();
+        _slice.Restart();
+    }
 
     private Thickness ParagraphMargin => new(0, 0, 0, FontSize * 0.7);
 
@@ -214,7 +260,7 @@ internal sealed class HtmlRenderer
     // ------------------------------------------------------------------ blocks
 
     /// <summary>The children of a block element: runs of inline content become paragraphs, block children are drawn in order.</summary>
-    private void RenderBlocks(HtmlElement element, Panel target, Style style, int depth, Thickness paragraphMargin, TextAlignment align = TextAlignment.Left)
+    private async ValueTask RenderBlocks(HtmlElement element, Panel target, Style style, int depth, Thickness paragraphMargin, TextAlignment align = TextAlignment.Left)
     {
         Paragraph? paragraph = null;
         Paragraph Current()
@@ -231,17 +277,18 @@ internal sealed class HtmlRenderer
             paragraph = null;
         }
 
-        void Inline(HtmlElement e, Style s)
+        async ValueTask Inline(HtmlElement e, Style s)
         {
+            await YieldIfNeeded();
             if (Skipped.Contains(e.Name)) return;
-            if (Blocks.Contains(e.Name)) { Flush(); RenderBlock(e, target, s, depth); return; }
+            if (Blocks.Contains(e.Name)) { Flush(); await RenderBlock(e, target, s, depth); return; }
             var p = Current();
             p.Anchor(e, Anchors);
             switch (e.Name)
             {
                 case "br": p.AddBreak(); return;
                 case "wbr": return;
-                case "img": p.AddControl(Image(e)); return;
+                case "img": p.AddControl(await Image(e)); return;
                 case "input": p.AddText(InputText(e), s); return;
                 case "select": p.AddText("[" + (e.Elements.FirstOrDefault(o => o.Name == "option")?.InnerText.Trim() ?? "") + " ▾]", s); return;
                 case "button": p.AddText("[", s); break;
@@ -251,7 +298,7 @@ internal sealed class HtmlRenderer
             foreach (var child in e.Children)
             {
                 if (child is HtmlText t) Current().AddText(t.Text, inner);
-                else if (child is HtmlElement ce) Inline(ce, inner);
+                else if (child is HtmlElement ce) await Inline(ce, inner);
             }
             if (e.Name == "q") Current().AddText("”", s);
             if (e.Name == "button") Current().AddText("]", s);
@@ -264,12 +311,12 @@ internal sealed class HtmlRenderer
                 if (paragraph is null && string.IsNullOrWhiteSpace(t.Text)) continue;
                 Current().AddText(t.Text, style);
             }
-            else if (child is HtmlElement e) Inline(e, style);
+            else if (child is HtmlElement e) await Inline(e, style);
         }
         Flush();
     }
 
-    private void RenderBlock(HtmlElement e, Panel target, Style s, int depth)
+    private async ValueTask RenderBlock(HtmlElement e, Panel target, Style s, int depth)
     {
         Control? drawn = null;
         int before = target.Children.Count;
@@ -277,41 +324,41 @@ internal sealed class HtmlRenderer
         switch (e.Name)
         {
             case "p":
-                RenderBlocks(e, target, s, depth, ParagraphMargin, align);
+                await RenderBlocks(e, target, s, depth, ParagraphMargin, align);
                 break;
             case "h1" or "h2" or "h3" or "h4" or "h5" or "h6":
             {
                 int level = e.Name[1] - '1';
                 var hs = s with { Bold = true, Scale = s.Scale * HeadingScale[level] };
                 var panel = new StackPanel { Margin = new Thickness(0, level <= 1 ? FontSize * 0.8 : FontSize * 0.5, 0, FontSize * 0.4) };
-                RenderBlocks(e, panel, hs, depth, new Thickness(0), align);
+                await RenderBlocks(e, panel, hs, depth, new Thickness(0), align);
                 if (level <= 1) panel.Children.Add(new Border { Height = 1, Background = Palette.Dim, Opacity = 0.4, Margin = new Thickness(0, 4, 0, 0) });
                 target.Children.Add(drawn = panel);
                 break;
             }
             case "ul" or "ol" or "menu":
-                target.Children.Add(drawn = List(e, s, depth));
+                target.Children.Add(drawn = await List(e, s, depth));
                 break;
             case "li":
-                target.Children.Add(drawn = ListRows([e], ordered: false, start: 1, s, depth));
+                target.Children.Add(drawn = await ListRows([e], ordered: false, start: 1, s, depth));
                 break;
             case "dl":
-                RenderBlocks(e, target, s, depth, TightMargin);
+                await RenderBlocks(e, target, s, depth, TightMargin);
                 break;
             case "dt":
-                RenderBlocks(e, target, s with { Bold = true }, depth, TightMargin, align);
+                await RenderBlocks(e, target, s with { Bold = true }, depth, TightMargin, align);
                 break;
             case "dd":
             {
                 var panel = new StackPanel { Margin = new Thickness(FontSize * 2, 0, 0, FontSize * 0.4) };
-                RenderBlocks(e, panel, s, depth, TightMargin, align);
+                await RenderBlocks(e, panel, s, depth, TightMargin, align);
                 target.Children.Add(drawn = panel);
                 break;
             }
             case "blockquote":
             {
                 var inner = new StackPanel();
-                RenderBlocks(e, inner, s with { Dim = true }, depth, ParagraphMargin, align);
+                await RenderBlocks(e, inner, s with { Dim = true }, depth, ParagraphMargin, align);
                 target.Children.Add(drawn = new Border
                 {
                     BorderBrush = Palette.Dim, BorderThickness = new Thickness(3, 0, 0, 0), Padding = new Thickness(12, 2, 0, 2),
@@ -320,19 +367,19 @@ internal sealed class HtmlRenderer
                 break;
             }
             case "pre" or "textarea" or "xmp":
-                target.Children.Add(drawn = CodeBlock(e.InnerText));
+                target.Children.Add(drawn = CodeBlock(e));
                 break;
             case "hr":
                 target.Children.Add(drawn = new Border { Height = 1, Background = Palette.Dim, Opacity = 0.6, Margin = new Thickness(0, FontSize * 0.6) });
                 break;
             case "table":
-                target.Children.Add(drawn = Table(e, s, depth));
+                target.Children.Add(drawn = await Table(e, s, depth));
                 break;
             case "tr" or "td" or "th" or "tbody" or "thead" or "tfoot" or "caption":
-                RenderBlocks(e, target, s, depth, TightMargin, align); // table parts outside a table
+                await RenderBlocks(e, target, s, depth, TightMargin, align); // table parts outside a table
                 break;
             case "summary" or "legend":
-                RenderBlocks(e, target, s with { Bold = true }, depth, TightMargin, align);
+                await RenderBlocks(e, target, s with { Bold = true }, depth, TightMargin, align);
                 break;
             case "iframe" or "video" or "audio" or "canvas" or "svg" or "object":
             {
@@ -345,7 +392,7 @@ internal sealed class HtmlRenderer
                 break;
             }
             default: // div, section, article, body, …
-                RenderBlocks(e, target, s, depth, e.Name is "figcaption" ? TightMargin : ParagraphMargin, align);
+                await RenderBlocks(e, target, s, depth, e.Name is "figcaption" ? TightMargin : ParagraphMargin, align);
                 break;
         }
         drawn ??= target.Children.Count > before ? target.Children[before] : null;
@@ -366,21 +413,22 @@ internal sealed class HtmlRenderer
         return a?.ToLowerInvariant() switch { "center" => TextAlignment.Center, "right" => TextAlignment.Right, "justify" => TextAlignment.Justify, _ => TextAlignment.Left };
     }
 
-    private Control List(HtmlElement list, Style s, int depth)
+    private async ValueTask<Control> List(HtmlElement list, Style s, int depth)
     {
         bool ordered = list.Name == "ol";
         int start = int.TryParse(list.Attr("start"), out int st) ? st : 1;
         var items = list.Elements.Where(c => !Skipped.Contains(c.Name)).ToList();
-        return ListRows(items, ordered, start, s, depth);
+        return await ListRows(items, ordered, start, s, depth);
     }
 
-    private Grid ListRows(IReadOnlyList<HtmlElement> items, bool ordered, int start, Style s, int depth)
+    private async ValueTask<Grid> ListRows(IReadOnlyList<HtmlElement> items, bool ordered, int start, Style s, int depth)
     {
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(FontSize * 0.4, 0, 0, depth == 0 ? FontSize * 0.7 : 0) };
         int n = start;
         string bullet = (depth % 3) switch { 0 => "•", 1 => "◦", _ => "▪" };
         foreach (var item in items)
         {
+            await YieldIfNeeded();
             grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             int row = grid.RowDefinitions.Count - 1;
             var content = new StackPanel();
@@ -396,11 +444,11 @@ internal sealed class HtmlRenderer
                     || item.Elements.FirstOrDefault() is { Name: "input" } box && box.Attr("type")?.Equals("checkbox", StringComparison.OrdinalIgnoreCase) == true;
                 if (!task) grid.Children.Add(markerBlock);
                 Grid.SetRow(markerBlock, row);
-                RenderBlocks(item, content, s, depth + 1, TightMargin, Alignment(item));
+                await RenderBlocks(item, content, s, depth + 1, TightMargin, Alignment(item));
                 foreach (var key in new[] { item.Attr("id"), item.Attr("name") })
                     if (!string.IsNullOrEmpty(key)) Anchors.TryAdd(key, content);
             }
-            else RenderBlock(item, content, s, depth + 1);
+            else await RenderBlock(item, content, s, depth + 1);
             Grid.SetRow(content, row);
             Grid.SetColumn(content, 1);
             grid.Children.Add(content);
@@ -409,11 +457,11 @@ internal sealed class HtmlRenderer
         return grid;
     }
 
-    private Control Table(HtmlElement table, Style s, int depth)
+    private async ValueTask<Control> Table(HtmlElement table, Style s, int depth)
     {
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, FontSize * 0.7) };
         if (table.Elements.FirstOrDefault(e => e.Name == "caption") is { } caption)
-            RenderBlocks(caption, panel, s with { Bold = true }, depth, TightMargin);
+            await RenderBlocks(caption, panel, s with { Bold = true }, depth, TightMargin);
 
         var rows = new List<HtmlElement>();
         void Collect(HtmlElement e)
@@ -426,22 +474,25 @@ internal sealed class HtmlRenderer
 
         var grid = new Grid();
         var taken = new HashSet<(int, int)>();
-        int columns = 0;
+        int columns = 0, totalRows = rows.Count;
         for (int r = 0; r < rows.Count; r++)
         {
+            await YieldIfNeeded();
             grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             int col = 0;
             bool firstCell = true;
             foreach (var cell in rows[r].Elements.Where(c => c.Name is "td" or "th"))
             {
+                await YieldIfNeeded();
                 while (taken.Contains((r, col))) col++;
                 int colSpan = Math.Clamp(int.TryParse(cell.Attr("colspan"), out int cs) ? cs : 1, 1, 100);
                 int rowSpan = Math.Clamp(int.TryParse(cell.Attr("rowspan"), out int rs) ? rs : 1, 1, 1000);
-                for (int dr = 0; dr < rowSpan; dr++)
+                totalRows = Math.Max(totalRows, r + rowSpan);
+                for (int dr = 1; dr < rowSpan; dr++)
                     for (int dc = 0; dc < colSpan; dc++) taken.Add((r + dr, col + dc));
                 bool header = cell.Name == "th" || cell.Parent?.Parent?.Name == "thead";
                 var content = new StackPanel { MaxWidth = 480 };
-                RenderBlocks(cell, content, header ? s with { Bold = true } : s, depth + 1, TightMargin, Alignment(cell));
+                await RenderBlocks(cell, content, header ? s with { Bold = true } : s, depth + 1, TightMargin, Alignment(cell));
                 var border = new Border
                 {
                     BorderBrush = Palette.Dim, BorderThickness = new Thickness(0, 0, 1, 1), Padding = new Thickness(8, 4),
@@ -458,8 +509,10 @@ internal sealed class HtmlRenderer
                 columns = Math.Max(columns, col);
             }
         }
-        for (int c = 0; c < columns; c++) grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        while (grid.RowDefinitions.Count < taken.Select(t => t.Item1 + 1).DefaultIfEmpty(0).Max()) grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        double fixedWidth = Math.Clamp(FontSize * 38 / Math.Max(1, FixedTableColumns), 105, 290);
+        for (int c = 0; c < columns; c++)
+            grid.ColumnDefinitions.Add(new ColumnDefinition(FixedTableColumns > 0 ? new GridLength(fixedWidth) : GridLength.Auto));
+        while (grid.RowDefinitions.Count < totalRows) grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         panel.Children.Add(new ScrollViewer
         {
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
@@ -469,11 +522,17 @@ internal sealed class HtmlRenderer
         return panel;
     }
 
-    private Control CodeBlock(string text)
+    private Control CodeBlock(HtmlElement element)
     {
-        if (text.StartsWith("\r\n", StringComparison.Ordinal)) text = text[2..];
-        else if (text.StartsWith('\n')) text = text[1..];
-        text = text.TrimEnd('\r', '\n').Replace("\r\n", "\n");
+        string text = element.InnerText.Replace("\r\n", "\n");
+        bool markdown = element.Attr("data-source-line") is not null && element.Name == "pre";
+        if (!markdown && text.StartsWith('\n')) text = text[1..];
+        // Markdown emits one terminator per source line, including blank lines inside a fence.
+        if (markdown && text.EndsWith('\n')) text = text[..^1];
+        else if (!markdown) text = text.TrimEnd('\r', '\n');
+        var block = new SelectableTextBlock { Text = text, FontFamily = MonoFont, FontSize = FontSize,
+            Foreground = Palette.Foreground, TextWrapping = TextWrapping.NoWrap };
+        if (markdown && SourceLine?.Invoke(element) is int source) SourceCode.Add((source + 1, block));
         return new Border
         {
             Background = Palette.CodeBackground, CornerRadius = new CornerRadius(3), Padding = new Thickness(10, 8),
@@ -482,7 +541,7 @@ internal sealed class HtmlRenderer
             {
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-                Content = new SelectableTextBlock { Text = text, FontFamily = MonoFont, FontSize = FontSize, Foreground = Palette.Foreground, TextWrapping = TextWrapping.NoWrap },
+                Content = block,
             },
         };
     }
@@ -519,11 +578,13 @@ internal sealed class HtmlRenderer
         };
     }
 
-    private Control Image(HtmlElement e)
+    private async ValueTask<Control> Image(HtmlElement e)
     {
         string src = e.Attr("src") ?? "";
         string alt = e.Attr("alt") ?? "";
-        Bitmap? bitmap = DataImage(src) ?? (src.Length > 0 ? ImageCache.Load(BaseDirectory, src) : null);
+        Bitmap? Load() => DataImage(src) ?? (src.Length > 0 ? ImageCache.Load(BaseDirectory, src) : null);
+        Bitmap? bitmap = _slice is null ? Load() : await Task.Run(Load, _cancellationToken);
+        _cancellationToken.ThrowIfCancellationRequested();
         if (bitmap is null)
             return new TextBlock
             {

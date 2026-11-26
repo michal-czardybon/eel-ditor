@@ -13,6 +13,7 @@ using EelDitor.App.Documents;
 using EelDitor.App.Editor;
 using EelDitor.App.Services;
 using EelDitor.App.Views;
+using EelDitor.Core.Html;
 
 namespace EelDitor.App.Tests;
 
@@ -26,7 +27,7 @@ public class HtmlPreviewTests
         window.Show();
         var opened = new List<string>();
         preview.LinkActivated += opened.Add;
-        preview.Show(html, baseDirectory, EditorPalette.Dark, 14, new FontFamily("Consolas"));
+        preview.Show(html, baseDirectory, EditorPalette.Dark, 14, new FontFamily("Consolas"), PreviewSection.SourceLine);
         Dispatcher.UIThread.RunJobs();
         return (window, preview, opened);
     }
@@ -35,6 +36,27 @@ public class HtmlPreviewTests
         root.GetVisualDescendants().OfType<SelectableTextBlock>().Where(b => b.Inlines is { Count: > 0 }).ToList();
 
     private static string Text(SelectableTextBlock b) => b.Inlines!.Text ?? "";
+
+    private static void ScrollEditorTo(MainWindow window, int line)
+    {
+        window.UpdateLayout();
+        window.Editor.SetVerticalOffset(window.Editor.TextArea.TextView.GetVisualTopByDocumentLine(line));
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static void WaitForPreview(MainWindow window, string? expected = null)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (DateTime.UtcNow < deadline)
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            if (Blocks(window.Preview!.Content).Any(block => expected is null || Text(block) == expected)) return;
+            Thread.Sleep(10);
+        }
+        Assert.Contains(Blocks(window.Preview!.Content), block => expected is null || Text(block) == expected);
+    }
 
     /// <summary>The text as the layout holds it (independent of how the renderer counts positions).</summary>
     private static string LayoutText(TextLayout layout)
@@ -85,7 +107,7 @@ public class HtmlPreviewTests
     public void ClickOnALink_AfterALineBreak_OpensIt_AndAnAnchorScrollsInstead()
     {
         var (w, preview, opened) = Preview("<p>pierwsza linia<br>druga <a href=\"https://example.org/x\">LINK</a> koniec</p><p><a href=\"#cel\">do celu</a></p>"
-            + string.Concat(Enumerable.Repeat("<p>wypełnienie</p>", 60)) + "<h2 id=\"cel\">Cel</h2>");
+            + string.Concat(Enumerable.Repeat("<p>wypełnienie</p>", 60)) + "<h2 id=\"cel\" data-source-line=\"63\">Cel</h2>");
         var block = Blocks(preview.Content).First(b => Text(b).Contains("LINK"));
         int start = Text(block).IndexOf("LINK", StringComparison.Ordinal);
         Assert.Equal('L', LayoutText(block.TextLayout)[start]); // the renderer's positions match the layout's
@@ -97,11 +119,12 @@ public class HtmlPreviewTests
         Click(w, block, block.TextLayout.HitTestTextPosition(1).Center);
         Assert.Single(opened);
 
+        int? targetLine = null;
+        preview.SourceLineRequested += line => targetLine = line;
         var anchorLink = Blocks(preview.Content).First(b => Text(b) == "do celu");
         Click(w, anchorLink, anchorLink.TextLayout.HitTestTextPosition(2).Center);
-        Assert.Single(opened); // "#cel" is not passed on; the page scrolls to the heading
-        var scroll = preview.GetVisualDescendants().OfType<ScrollViewer>().First();
-        Assert.True(scroll.Offset.Y > 0);
+        Assert.Single(opened);
+        Assert.Equal(63, targetLine);
         w.Close();
     }
 
@@ -144,15 +167,13 @@ public class HtmlPreviewTests
         Dispatcher.UIThread.RunJobs();
         Assert.Contains(Blocks(w.Preview!.Content), b => Text(b) == heading);
 
-        // Live: the change shows after the next background turn of the dispatcher, without a pause in typing.
+        // Live edits are shown after the render scheduler's short pause.
         doc.Document.Insert(doc.Document.TextLength, name.EndsWith(".md") ? "\nnowy akapit\n" : "<p>nowy akapit</p>");
-        Dispatcher.UIThread.RunJobs();
-        Assert.Contains(Blocks(w.Preview.Content), b => Text(b) == "nowy akapit");
+        WaitForPreview(w, "nowy akapit");
         // The next change, a moment later, too (the pause after a rendering is twice its time, at least a frame).
         Thread.Sleep(300);
         doc.Document.Insert(doc.Document.TextLength, name.EndsWith(".md") ? "\ndrugi akapit\n" : "<p>drugi akapit</p>");
-        Dispatcher.UIThread.RunJobs();
-        Assert.Contains(Blocks(w.Preview.Content), b => Text(b) == "drugi akapit");
+        WaitForPreview(w, "drugi akapit");
 
         w.RunCommand("view.preview");
         Assert.False(w.PreviewVisible);
@@ -168,19 +189,14 @@ public class HtmlPreviewTests
         w.RunCommand("view.preview");
         w.OpenDiff("HEAD", "# Wersja przed\n", "working",
             DiffView.ReadOnlyDocument("# Wersja po\n\n![obraz](a.png)\n"), false, Path.Combine(dir, "snapshot.md"));
-        Dispatcher.UIThread.RunJobs();
+        WaitForPreview(w, "Wersja po");
         Assert.Contains(Blocks(w.Preview!.Content), b => Text(b) == "Wersja po");
         Assert.DoesNotContain(Blocks(w.Preview.Content), b => Text(b) == "Aktywny plik");
         Assert.Single(w.Preview.Content.GetVisualDescendants().OfType<Image>());
 
         w.CurrentDiffView!.WordMode = true;
         w.CurrentDiffView.RightEditor.Document.Insert(0, "# Zmieniona\n\n");
-        for (int i = 0; i < 100 && !Blocks(w.Preview.Content).Any(b => Text(b) == "Zmieniona"); i++)
-        {
-            Thread.Sleep(10);
-            Dispatcher.UIThread.RunJobs();
-        }
-        Assert.Contains(Blocks(w.Preview.Content), b => Text(b) == "Zmieniona");
+        WaitForPreview(w, "Zmieniona");
         Assert.DoesNotContain(Blocks(w.Preview.Content), b => Text(b) == "Wersja przed");
         w.CloseDiff();
         w.UpdatePreviewNow();
@@ -190,38 +206,50 @@ public class HtmlPreviewTests
     }
 
     [AvaloniaFact]
-    public void Preview_ScrollsToTheSameSourceLineInBothDirections()
+    public void Preview_FollowsSourceAndMountsOnlyTheCurrentFragment()
     {
         string source = string.Concat(Enumerable.Range(1, 100).Select(i =>
             i <= 40 ? $"# Sekcja {i}\n\n" : $"Sekcja {i}\n\n"));
         var (w, doc) = Open("long.md", source);
         w.RunCommand("view.preview");
-        w.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
+        WaitForPreview(w, "Sekcja 1");
         var preview = w.Preview!;
-        var tv = w.Editor.TextArea.TextView;
-        double PreviewTop(string text) =>
-            Blocks(preview.Content).Single(block => Text(block) == text).TranslatePoint(default, preview.Content)!.Value.Y
-            + preview.Content.Margin.Top;
         int Line(string text) => doc.Document.GetLineByOffset(source.IndexOf(text, StringComparison.Ordinal)).LineNumber;
-        double firstOffset = tv.GetVisualTopByDocumentLine(Line("Sekcja 55"));
-        w.Editor.SetVerticalOffset(firstOffset);
-        w.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
-        Assert.InRange(preview.VerticalOffset, PreviewTop("Sekcja 55") - 1, PreviewTop("Sekcja 55") + 1);
+        Assert.DoesNotContain(Blocks(preview.Content), block => Text(block) == "Sekcja 55");
+        Assert.Empty(preview.GetVisualDescendants().OfType<ScrollViewer>());
 
-        preview.VerticalOffset = PreviewTop("Sekcja 28");
-        w.UpdateLayout();
+        int line = Line("Sekcja 55");
+        ScrollEditorTo(w, line);
+        WaitForPreview(w, "Sekcja 55");
+        Assert.Equal(line, preview.RequestedSourceLine);
+        var block = Blocks(preview.Content).Single(item => Text(item) == "Sekcja 55");
+        double expected = block.TranslatePoint(default, preview.Content)!.Value.Y + preview.Content.Margin.Top;
+        Assert.InRange(preview.ViewportOffset, expected - 1, expected + 1);
+        Assert.DoesNotContain(Blocks(preview.Content), item => Text(item) == "Sekcja 1");
+        double sourceOffset = w.Editor.TextArea.TextView.VerticalOffset;
+        var point = preview.TranslatePoint(new Point(preview.Bounds.Width / 2, 80), w)!.Value;
+        w.MouseWheel(point, new Vector(0, -1));
         Dispatcher.UIThread.RunJobs();
-        Assert.InRange(tv.VerticalOffset, tv.GetVisualTopByDocumentLine(Line("Sekcja 28")) - 1,
-            tv.GetVisualTopByDocumentLine(Line("Sekcja 28")) + 1);
-        var scrollable = (ILogicalScrollable)tv;
-        preview.VerticalOffset = preview.ScrollRange;
-        w.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
-        double bottom = scrollable.Extent.Height - scrollable.Viewport.Height;
-        Assert.InRange(tv.VerticalOffset, bottom - 1, bottom + 1);
-        Assert.InRange(preview.VerticalOffset, preview.ScrollRange - 1, preview.ScrollRange);
+        Assert.True(w.Editor.TextArea.TextView.VerticalOffset > sourceOffset);
+        Assert.True(preview.RequestedSourceLine > line);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Preview_SkipsBlankMarkdownSeparatorsAtTheTopOfTheEditor()
+    {
+        string source = string.Concat(Enumerable.Range(1, 100).Select(i => $"Paragraph {i}\n\n"));
+        var (w, doc) = Open("paragraphs.md", source);
+        w.RunCommand("view.preview");
+        WaitForPreview(w, "Paragraph 1");
+        int line = doc.Document.GetLineByOffset(source.IndexOf("Paragraph 25\n", StringComparison.Ordinal)).LineNumber;
+        ScrollEditorTo(w, line - 1);
+        WaitForPreview(w, "Paragraph 25");
+        var preview = w.Preview!;
+        var block = Blocks(preview.Content).Single(item => Text(item) == "Paragraph 25");
+        double expected = block.TranslatePoint(default, preview.Content)!.Value.Y + preview.Content.Margin.Top;
+        Assert.Equal(line, preview.RequestedSourceLine);
+        Assert.InRange(preview.ViewportOffset, expected - 1, expected + 1);
         w.Close();
     }
 
@@ -238,6 +266,7 @@ public class HtmlPreviewTests
         var (w, doc) = Open("compare.md", after);
         w.OpenDiff("HEAD", before, "working", doc.Document, true, doc.FilePath);
         if (withPreview) w.RunCommand("view.preview");
+        if (withPreview) WaitForPreview(w);
         Settle();
         var view = w.CurrentDiffView!;
         var left = view.LeftEditor;
@@ -270,20 +299,13 @@ public class HtmlPreviewTests
         {
             Near(Offset(left), Top(left, Line(left, section)));
             Near(Offset(right), Top(right, Line(right, section)));
-            if (withPreview) Near(preview.VerticalOffset, preview.OffsetOfSourceLine(Line(right, section))!.Value);
+            if (withPreview) Assert.Equal(Line(right, section), preview.RequestedSourceLine);
         }
 
         Move(left, Top(left, Line(left, 45)));
         AtSection(45);
         Move(right, Top(right, Line(right, 115)));
         AtSection(115);
-        if (withPreview)
-        {
-            preview.VerticalOffset = preview.OffsetOfSourceLine(Line(right, 73))!.Value;
-            Settle();
-            AtSection(73);
-        }
-
         view.SyncScroll = false;
         double independentRight = Offset(right);
         Move(left, Top(left, Line(left, 37)));
@@ -292,24 +314,18 @@ public class HtmlPreviewTests
         Move(left, End(left) + 1000);
         Near(Offset(left), End(left));
         Near(Offset(right), End(right));
-        if (withPreview) Near(preview.VerticalOffset, preview.ScrollRange);
+        if (withPreview) Assert.True(preview.RequestedSourceLine > 1);
         Move(right, 0);
         Near(Offset(left), 0);
         Near(Offset(right), 0);
-        if (withPreview) Near(preview.VerticalOffset, 0);
+        if (withPreview) Assert.Equal(1, preview.RequestedSourceLine);
 
         view.WordMode = true;
         Settle();
         var words = view.WordsEditor;
         int line = words.Document.GetLineByOffset(view.WordsOffsetOfNewLine(Line(right, 63) - 1)).LineNumber;
         Move(words, Top(words, line));
-        if (withPreview)
-        {
-            Near(preview.VerticalOffset, preview.OffsetOfSourceLine(Line(right, 63))!.Value);
-            preview.VerticalOffset = preview.ScrollRange;
-            Settle();
-            Near(Offset(words), End(words));
-        }
+        if (withPreview) Assert.Equal(Line(right, 63), preview.RequestedSourceLine);
         Move(words, End(words) + 1000);
         Near(Offset(words), End(words));
         foreach (var pane in new[] { left, right, words })
@@ -335,7 +351,166 @@ public class HtmlPreviewTests
         w.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
         Assert.InRange(tv.VerticalOffset, bottom - 1, bottom + 1);
-        if (withPreview) Assert.Equal(w.Preview!.ScrollRange, w.Preview.VerticalOffset, 2);
+        if (withPreview) Assert.True(w.Preview!.RequestedSourceLine > 1);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Preview_CanProcessInputDuringControlConstruction()
+    {
+        var preview = new HtmlPreview();
+        var window = new Window { Content = preview };
+        window.Show();
+        bool first = true;
+        var tree = HtmlParser.Parse("<p>First</p><p>Second</p>");
+        var render = preview.ShowAsync(tree, null, EditorPalette.Dark, 14, new FontFamily("Consolas"), _ =>
+        {
+            if (first) Thread.Sleep(20); // Simulate an expensive block and exhaust the first render slice.
+            first = false;
+            return 1;
+        }, () => true, default);
+
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => Assert.False(render.IsCompleted), DispatcherPriority.Input);
+            await render;
+            Assert.Equal(2, preview.Content.Children.Count);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Preview_LargePageRendersOffTheInputPath_AndSwitchesToTheNewFile()
+    {
+        string source = "# Large page\n\n" + string.Concat(Enumerable.Range(1, 520).Select(i =>
+            $"Paragraph {i} with **formatted text** and enough content to require background preparation.\n\n"))
+            + "| First | Second |\n|---|---|\n"
+            + string.Concat(Enumerable.Range(1, 180).Select(i => $"| Row {i} | Value {i} |\n"))
+            + "| Empty |   |\n\n## End of large page\n";
+        var (w, doc) = Open("large.md", source);
+        w.RunCommand("view.preview");
+        Assert.Empty(Blocks(w.Preview!.Content)); // toggling returns before parsing and building the page
+        WaitForPreview(w, "Large page");
+        Assert.DoesNotContain(Blocks(w.Preview.Content), b => Text(b) == "End of large page");
+        int tableLine = doc.Document.GetLineByOffset(source.IndexOf("| Row 145 |", StringComparison.Ordinal)).LineNumber;
+        ScrollEditorTo(w, tableLine);
+        WaitForPreview(w, "Value 145");
+
+        // Queue a fresh large render, then switch documents before its result can be delivered.
+        doc.Document.Insert(0, "# Obsolete snapshot\n\n");
+        w.UpdatePreviewNow();
+        string next = Path.Combine(doc.DirectoryPath!, "next.md");
+        File.WriteAllText(next, "# New file\n");
+        await w.OpenFileAsync(next);
+        Assert.DoesNotContain(Blocks(w.Preview.Content), b => Text(b) == "Value 145");
+        WaitForPreview(w, "New file");
+        Assert.DoesNotContain(Blocks(w.Preview.Content), b => Text(b) == "Obsolete snapshot" || Text(b) == "Value 145");
+        doc.Document.UndoStack.MarkAsOriginalFile();
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Preview_FollowsTheExactLineInsideAFence_AndUpdatesItInPlace()
+    {
+        const string open = "```text\n";
+        string source = open + string.Concat(Enumerable.Range(1, 90).Select(i => $"Code line {i}\n\n")) + "```\n";
+        var (w, doc) = Open("fence.md", source);
+        int sourceLine = doc.Document.GetLineByOffset(source.IndexOf("Code line 45\n", StringComparison.Ordinal)).LineNumber;
+        ScrollEditorTo(w, sourceLine);
+        w.RunCommand("view.preview");
+        var preview = w.Preview!;
+        SelectableTextBlock Code() => preview.Content.GetVisualDescendants().OfType<SelectableTextBlock>()
+            .Single(block => block.Text?.Contains("Code line 46", StringComparison.Ordinal) == true);
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        var code = Code();
+        Assert.Equal(sourceLine, preview.RequestedSourceLine);
+        double expected = code.TranslatePoint(default, preview.Content)!.Value.Y + preview.Content.Margin.Top
+            + code.TextLayout.TextLines.Take(sourceLine - 2).Sum(line => line.Height);
+        Assert.InRange(preview.ViewportOffset, expected - 1, expected + 1);
+
+        var model = w.MarkdownViewForTests!.Model;
+        int offset = doc.Document.GetLineByNumber(sourceLine).Offset;
+        doc.Document.Insert(offset, "Updated ");
+        Assert.Same(model, w.MarkdownViewForTests.Model);
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        Assert.Contains("Updated Code line 45", Code().Text!);
+        Assert.Same(code, Code());
+        ScrollEditorTo(w, sourceLine + 1);
+        Assert.Equal(sourceLine + 1, preview.RequestedSourceLine);
+
+        w.RunCommand("view.preview");
+        doc.Document.Insert(offset, "Again ");
+        Assert.Same(model, w.MarkdownViewForTests.Model);
+        doc.Document.UndoStack.MarkAsOriginalFile();
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Preview_EditingOneSectionDoesNotDetachTheNextVisibleSection()
+    {
+        string source = string.Concat(Enumerable.Range(1, 65).Select(i => $"Paragraph {i}\n\n"));
+        var (w, doc) = Open("sections.md", source);
+        w.Height = 1050;
+        w.RunCommand("view.preview");
+        WaitForPreview(w, "Paragraph 25");
+        var preview = w.Preview!;
+        var following = Blocks(preview.Content).Single(block => Text(block) == "Paragraph 25");
+        int detachments = 0;
+        following.DetachedFromVisualTree += (_, _) => detachments++;
+
+        doc.Document.Replace(0, "Paragraph 1".Length, "Updated paragraph");
+        WaitForPreview(w, "Updated paragraph");
+        Assert.Equal(0, detachments);
+        Assert.Same(following, Blocks(preview.Content).Single(block => Text(block) == "Paragraph 25"));
+        doc.Document.UndoStack.MarkAsOriginalFile();
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Preview_LargeTableKeepsUnchangedSectionsWhenTheEditorScrolls()
+    {
+        const string header = "| Name | Definition |\n|---|---|\n";
+        var source = header + string.Concat(Enumerable.Range(1, 130).Select(i => $"| Entry {i} | Definition {i} |\n"));
+        var (w, doc) = Open("table.md", source);
+        w.RunCommand("view.preview");
+        WaitForPreview(w, "Definition 1");
+        var preview = w.Preview!;
+        Assert.DoesNotContain(Blocks(preview.Content), block => Text(block) == "Definition 130");
+
+        int later = doc.Document.GetLineByOffset(source.IndexOf("| Entry 105 |", StringComparison.Ordinal)).LineNumber;
+        ScrollEditorTo(w, later);
+        WaitForPreview(w, "Definition 105");
+        Border SectionFor(string text) => preview.Content.Children.OfType<Border>()
+            .Single(section => Blocks(section).Any(block => Text(block) == text));
+        var unchanged = SectionFor("Definition 105");
+        var unchangedContent = Assert.IsType<StackPanel>(unchanged.Child);
+        ScrollEditorTo(w, 1);
+        WaitForPreview(w, "Definition 1");
+
+        int start = doc.Document.Text.IndexOf("Definition 1", StringComparison.Ordinal);
+        var changed = Assert.IsType<Border>(preview.Content.Children.First());
+        var previousContent = changed.Child;
+        doc.Document.Replace(start, "Definition 1".Length, "Updated definition");
+        Assert.Same(previousContent, changed.Child);
+        Assert.Contains(Blocks(preview.Content), block => Text(block) == "Definition 1");
+        WaitForPreview(w, "Updated definition");
+        Assert.Same(changed, preview.Content.Children.First());
+        Assert.NotSame(previousContent, changed.Child);
+
+        doc.Document.Replace(start, "Updated definition".Length, "**Styled definition**");
+        w.UpdatePreviewNow();
+        Assert.Same(changed, preview.Content.Children.First());
+        Assert.NotNull(changed.Child);
+        WaitForPreview(w, "Styled definition");
+        Assert.Same(changed, preview.Content.Children.First());
+
+        ScrollEditorTo(w, later);
+        WaitForPreview(w, "Definition 105");
+        Assert.Same(unchanged, SectionFor("Definition 105"));
+        Assert.Same(unchangedContent, unchanged.Child);
+        doc.Document.UndoStack.MarkAsOriginalFile();
         w.Close();
     }
 

@@ -18,7 +18,8 @@ namespace EelDitor.App.Editor;
 /// </summary>
 internal sealed class LineHeightPrimer
 {
-    private const int StepMilliseconds = 12;
+    private const int StepMilliseconds = 8;
+    private const int FullPassLineLimit = 20_000;
 
     private readonly TextEditor _editor;
     private readonly MarkdownView _view;
@@ -38,8 +39,11 @@ internal sealed class LineHeightPrimer
     public void All()
     {
         _queue.Clear();
-        _queue.Add((1, int.MaxValue));
         _start.Stop();
+        // On very long files, AvaloniaEdit measures visible lines as they are needed.
+        if (_view.Document.LineCount > FullPassLineLimit) return;
+        _queue.Add((1, int.MaxValue));
+        _start.Interval = TimeSpan.FromMilliseconds(150);
         _start.Start();
     }
 
@@ -48,6 +52,7 @@ internal sealed class LineHeightPrimer
     {
         _queue.Add((from, to));
         _start.Stop();
+        _start.Interval = TimeSpan.FromMilliseconds(150);
         _start.Start();
     }
 
@@ -117,7 +122,11 @@ internal sealed class LineHeightPrimer
         {
             tv.InvalidateMeasure(); // the new height reaches the scrollbar
         }
-        if (_queue.Count > 0) Post();
+        if (_queue.Count > 0)
+        {
+            _start.Interval = TimeSpan.FromMilliseconds(35);
+            _start.Start();
+        }
     }
 
     /// <summary>A line that may be taller (or shorter) than a default line.</summary>

@@ -39,6 +39,26 @@ public class SidebarAndMenuTests
     }
 
     [AvaloniaFact]
+    public async Task RenameOpenFile_MovesTheDiskFileAndKeepsUnsavedText()
+    {
+        var (w, doc) = HtmlPreviewTests.Open("before.md", "# Saved\n");
+        string old = doc.FilePath!;
+        string destination = Path.Combine(doc.DirectoryPath, "after.md");
+        doc.Document.Insert(doc.Document.TextLength, "Unsaved");
+        Assert.True(await w.RenameOpenFileAsync(doc, "after.md"));
+
+        Assert.False(File.Exists(old));
+        Assert.Equal("# Saved\n", File.ReadAllText(destination));
+        Assert.Equal(destination, doc.FilePath);
+        Assert.Equal(destination, doc.Document.FileName);
+        Assert.Equal("# Saved\nUnsaved", w.Editor.Text);
+        Assert.True(doc.IsDirty);
+        Assert.Same(doc, ((OpenFilesModel)w.DataContext!).FindByPath(destination));
+        doc.Document.UndoStack.MarkAsOriginalFile();
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void CompareCommands_AreDisabledWithoutAComparison()
     {
         var w = Open();

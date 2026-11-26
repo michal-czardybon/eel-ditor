@@ -46,7 +46,7 @@ public partial class MainWindow
         view.CurrentLineChanged += () => _documentMap?.RefreshChanges();
         _diffView = view;
         _diffPath = path;
-        view.RightEditor.TextChanged += OnPreviewTextChanged;
+        right.Changed += OnPreviewTextChanged;
         UpdateDocumentHeader();
         Editor.IsVisible = false;
         EditorHost.Children.Add(view);
@@ -75,7 +75,7 @@ public partial class MainWindow
         if (_diffView is null) return;
         int caret = _diffView.RightEditor.CaretOffset;
         bool sameDoc = ReferenceEquals(_diffView.RightEditor.Document, Editor.Document);
-        _diffView.RightEditor.TextChanged -= OnPreviewTextChanged;
+        _diffView.RightEditor.Document.Changed -= OnPreviewTextChanged;
         EditorHost.Children.Remove(_diffView);
         _diffView = null;
         _diffPath = null;

@@ -136,7 +136,13 @@ public partial class MainWindow
     {
         if (Editor.SelectionLength == 0 && !Editor.IsReadOnly && SelectedCellBlock() is { } block)
         {
-            await CutRowsAsync(block);
+            await CutCellsAsync(block);
+            return;
+        }
+        if (Editor.SelectionLength == 0 && !Editor.IsReadOnly
+            && _markdown is { TablesAsGrid: true, GridSelection.HasSelection: false, CurrentCell: { } cell })
+        {
+            await CutCellsAsync(([cell.Line], cell.Cell, cell.Cell));
             return;
         }
         if (Editor.SelectionLength == 0 || Editor.IsReadOnly) return;
@@ -186,13 +192,13 @@ public partial class MainWindow
         for (int level = 1; level <= 6; level++)
         {
             int l = level;
-            Add($"md.h{l}", $"Menu.Md.H{l}", () => MarkdownCommands.SetHeading(Editor, l), [$"Ctrl+D{l}"], () => InMarkdown, () => HeadingLevelAtCaret == l);
+            Add($"md.h{l}", $"Menu.Md.H{l}", () => MarkdownCommands.SetHeading(Editor, l), [$"Alt+D{l}", $"Ctrl+D{l}"], () => InMarkdown, () => HeadingLevelAtCaret == l);
         }
         Add("md.h0", "Menu.Md.H0", () => MarkdownCommands.SetHeading(Editor, 0), null, () => InMarkdown, () => InMarkdown && HeadingLevelAtCaret == 0);
         Add("md.raw", "Menu.Md.Raw", ToggleMarkdownRaw, ["Ctrl+Shift+M"], isChecked: () => _settings.MarkdownRaw, tooltipKey: "Menu.Md.RawTip");
         Add("md.image", "Menu.Md.Image", () => _ = InsertImageAsync(), ["Ctrl+Shift+I"], () => _active?.IsMarkdown == true && !Editor.IsReadOnly, tooltipKey: "Menu.Md.ImageTip");
         Add("md.table.editCell", "Menu.Md.Table.EditCell", EditCellAtCaret, ["F2"], () => InTable && !Editor.IsReadOnly, tooltipKey: "Table.CellEditTip");
-        Add("md.table.insert", "Menu.Md.Table.Insert", () => _ = InsertTableAsync(), null, () => _active?.IsMarkdown == true);
+        Add("md.table.insert", "Menu.Md.Table.Insert", () => _ = InsertTableAsync(), ["Ctrl+Shift+T"], () => _active?.IsMarkdown == true);
         Add("md.table.rowAbove", "Menu.Md.Table.RowAbove", () => Table(TableCommand.InsertRowAbove), ["Ctrl+Shift+Enter"], () => InTable);
         Add("md.table.rowBelow", "Menu.Md.Table.RowBelow", () => Table(TableCommand.InsertRowBelow), ["Ctrl+Enter"], () => InTable);
         Add("md.table.colLeft", "Menu.Md.Table.ColLeft", () => Table(TableCommand.InsertColumnLeft), ["Ctrl+Alt+Left"], () => InTable);
@@ -663,6 +669,7 @@ public partial class MainWindow
         BuildParagraphTools(S);
         S();
         Btn("diff.head", "IconDiff", "IconGreenBrush");
+        Btn("diff.disk", "IconDiffDisk", "IconBlueBrush");
         Toggle("diff.words", "IconWordDiff", "IconTealBrush");
         Btn("git.log", "IconHistory", "IconVioletBrush");
 
@@ -717,6 +724,7 @@ public partial class MainWindow
             bool hasPath = doc.FilePath is not null;
             menu.Items.Add(M("Menu.File.Save", () => _ = SaveAsync(doc)));
             menu.Items.Add(M("Menu.File.Reload", () => _ = ReloadAsync(doc, null), hasPath));
+            menu.Items.Add(M("Panel.RenameFile", () => _ = RenameFileFromPanelAsync(doc), hasPath));
             menu.Items.Add(M("Menu.File.Close", () => CloseByUser(doc)));
             menu.Items.Add(M("Menu.File.CloseOthers", () => _ = CloseManyAsync(_files.Documents.Where(d => !ReferenceEquals(d, doc)))));
             menu.Items.Add(new Separator());

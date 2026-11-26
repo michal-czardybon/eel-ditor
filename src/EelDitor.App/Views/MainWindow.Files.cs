@@ -257,6 +257,58 @@ public partial class MainWindow
         return true;
     }
 
+    private async Task RenameFileFromPanelAsync(EditorDocument doc)
+    {
+        var name = await Dialogs.Input(this, Loc.T("Panel.RenameFile"), Loc.T("Panel.NewFileName"), doc.FileName);
+        if (name is not null) await RenameOpenFileAsync(doc, name);
+    }
+
+    internal async Task<bool> RenameOpenFileAsync(EditorDocument doc, string name)
+    {
+        if (doc.FilePath is not { } oldPath || !_files.Documents.Contains(doc)) return false;
+        if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || name.Contains('/') || name.Contains('\\') || OperatingSystem.IsWindows() && (name.EndsWith('.') || name.EndsWith(' ')))
+        {
+            await Dialogs.Info(this, Loc.T("Panel.RenameFile"), Loc.T("Panel.InvalidFileName"));
+            return false;
+        }
+        string newPath = Path.Combine(doc.DirectoryPath, name);
+        if (string.Equals(oldPath, newPath, StringComparison.Ordinal)) return true;
+
+        try
+        {
+            if (_files.FindByPath(newPath) is { } open && !ReferenceEquals(open, doc))
+                throw new IOException(Loc.T("Panel.FileAlreadyOpen"));
+            File.Move(oldPath, newPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            await Dialogs.Info(this, Loc.T("Panel.RenameFile"), ex.Message);
+            return false;
+        }
+
+        _monitor.Unwatch(oldPath);
+        doc.FilePath = newPath;
+        doc.Document.FileName = newPath;
+        _monitor.Watch(newPath);
+        _settings.RecentFiles.RemoveAll(p => string.Equals(p, oldPath, StringComparison.OrdinalIgnoreCase));
+        AddRecent(newPath);
+        if (ReferenceEquals(doc, _active))
+        {
+            _markdown?.Dispose();
+            _markdown = null;
+            ApplySyntax(doc);
+            UpdateStatus();
+            UpdateInfoBar();
+            UpdateTitle();
+            RefreshCommandStates();
+            SchedulePreview();
+        }
+        ScheduleSessionSave();
+        RequestGitRefresh(doc);
+        return true;
+    }
+
     private async Task SaveAllAsync()
     {
         foreach (var d in _files.Documents.Where(d => d.IsDirty).ToList())

@@ -57,6 +57,47 @@ public class ParagraphWrapUiTests
     }
 
     [AvaloniaFact]
+    public void Width_TypingInTheMiddleJoinsOverflowToTheNextLine_WhenItFits()
+    {
+        var first = new string('a', 75);
+        var continuation = new string('b', 75); // With "tail " it fits at exactly 80 columns.
+        string original = $"{first} tail\r\n{continuation}\r\n\r\nOther paragraph\r\n";
+        var (w, doc) = Open("w.md", original, WrapMode.Width80);
+        w.Editor.CaretOffset = 20;
+        Type(w, "x");
+
+        string typed = first.Insert(20, "x");
+        Assert.Equal($"{typed}\r\ntail {continuation}\r\n\r\nOther paragraph\r\n", doc.Document.Text);
+        Assert.Equal(21, w.Editor.CaretOffset);
+        doc.Document.UndoStack.Undo();
+        Assert.Equal(original, doc.Document.Text);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("# Heading")]
+    [InlineData("- Next list item")]
+    [InlineData("")]
+    public void Width_TypingDoesNotJoinOverflowAcrossABlockBoundary(string next)
+    {
+        var first = new string('a', 75);
+        var (w, doc) = Open("w.md", $"{first} tail\n{next}\n", WrapMode.Width80);
+        w.Editor.CaretOffset = 20;
+        Type(w, "x");
+        Assert.Equal($"{first.Insert(20, "x")}\ntail\n{next}\n", doc.Document.Text);
+    }
+
+    [AvaloniaFact]
+    public void Width_OverflowRemainsSeparateWhenTheNextLineIsFull()
+    {
+        var first = new string('a', 75);
+        var continuation = new string('b', 76);
+        var (w, doc) = Open("w.md", $"{first} tail\n{continuation}\n", WrapMode.Width80);
+        w.Editor.CaretOffset = 20;
+        Type(w, "x");
+        Assert.Equal($"{first.Insert(20, "x")}\ntail\n{continuation}\n", doc.Document.Text);
+    }
+
+    [AvaloniaFact]
     public void CodeAndPlainSourceFiles_AreNeverBroken()
     {
         var (w, doc) = Open("a.cs", "", WrapMode.Sentences);

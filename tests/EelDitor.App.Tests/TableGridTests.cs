@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
+using AvaloniaEdit.Rendering;
 using EelDitor.App.Documents;
+using EelDitor.App.Editor;
 using EelDitor.App.Services;
 using EelDitor.App.Views;
 
@@ -90,6 +92,63 @@ public class TableGridTests
 
         var (plain, _) = Open(wrap: false);
         Assert.DoesNotContain(Line(plain, 5).Elements, e => e.GetType().Name == "TableRowElement");
+    }
+
+    [AvaloniaFact]
+    public void HeaderAndBodyFramesMeetTheTwoDifferentSeparatorStrokes()
+    {
+        var (w, _) = OpenText("| Header |\n|---|\n| Body |\n");
+        var view = w.Editor.TextArea.TextView;
+        var frames = new CurrentCellRenderer(w.MarkdownViewForTests!, view);
+        foreach (var (font, size) in new[] { ("Consolas", 12d), ("Courier New", 19d) })
+        {
+            w.Editor.FontFamily = new Avalonia.Media.FontFamily(font);
+            w.Editor.FontSize = size;
+            w.UpdateLayout();
+            view.EnsureVisualLines();
+            var separator = view.GetVisualLine(2);
+            var row = Assert.IsType<TableRowElement>(Assert.Single(separator.Elements));
+            var (upper, lower) = frames.SeparatorStrokes(row, view.DefaultLineHeight);
+            double top = separator.VisualTop - view.ScrollOffset.Y;
+
+            Assert.True(upper < lower);
+            Assert.Equal(top + upper, frames.FrameBounds(1, 0)!.Value.Bottom, 2);
+            Assert.Equal(top + lower, frames.FrameBounds(3, 0)!.Value.Top, 2);
+        }
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void CellEditor_OpeningItKeepsTheGridWrapAndLeavesRoomForTheRightEdge()
+    {
+        string source = "| Header |\n|---|\n| specimen |\n| " + string.Join(' ', Enumerable.Repeat("word", 55)) + " |\n";
+        var (w, doc) = OpenText(source);
+        var row = Assert.IsType<TableRowElement>(Assert.Single(Line(w, 3).Elements));
+        int columns = row.Layout.Widths[0];
+        string word = new('a', columns - 2);
+        int at = doc.Document.Text.IndexOf("specimen", StringComparison.Ordinal);
+        doc.Document.Replace(at, "specimen".Length, word + " bb tail");
+        Dispatcher.UIThread.RunJobs();
+        row = Assert.IsType<TableRowElement>(Assert.Single(Line(w, 3).Elements));
+        Assert.Equal(columns, row.Layout.Widths[0]);
+        Assert.Equal(word, row.Cells[0].Text.Substring(0, row.Cells[0].Ranges[0].Length));
+
+        w.EditTableCell(3, 0);
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        var editor = w.CellEditor!;
+        var view = editor.TextArea.TextView;
+        view.EnsureVisualLines();
+        Assert.Equal(row.Cells[0].Ranges.Count, view.GetVisualLine(1).TextLines.Count);
+        var secondWord = new AvaloniaEdit.TextViewPosition(editor.Document.GetLocation(word.Length + 1));
+        Assert.True(view.GetVisualPosition(secondWord, VisualYPosition.LineTop).Y
+            > view.GetVisualPosition(new AvaloniaEdit.TextViewPosition(1, 1), VisualYPosition.LineTop).Y);
+        double cw = w.Editor.TextArea.TextView.WideSpaceWidth;
+        double right = 2 * cw - editor.Padding.Left + editor.Width;
+        Assert.True(right < (columns + 3.5) * cw - 1);
+        Key(w, Avalonia.Input.Key.Escape);
+        doc.Document.UndoStack.MarkAsOriginalFile();
+        w.Close();
     }
 
     [AvaloniaFact]

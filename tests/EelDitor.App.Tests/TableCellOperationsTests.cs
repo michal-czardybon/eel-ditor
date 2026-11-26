@@ -644,13 +644,35 @@ public class TableCellOperationsTests
     {
         var (w, doc) = Open("| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n", wrap: true);
         View(w).GridSelection.Select(new(4, 0, 0), new(4, 1, 1));   // the whole last row
-        Run(w, "edit.cut");
+        Press(w, Key.X, RawInputModifiers.Control, PhysicalKey.X);
         Settle();
-        Assert.Equal("| a | b |\n|---|---|\n| 1 | 2 |\n", doc.Document.Text);
-        CaretIn(w, doc, 1, "a");
+        Assert.Equal("| a | b |\n|---|---|\n| 1 | 2 |\n|  |  |\n", doc.Document.Text);
+        Assert.Equal("| 3 | 4 |", Await(w.Clipboard!.TryGetTextAsync())!.TrimEnd());
+        var header = CellPoint(w, 1, 0);
+        w.MouseDown(header, MouseButton.Left);
+        w.MouseUp(header, MouseButton.Left);
         Run(w, "edit.paste");
         Settle();
-        Assert.Equal("| 3 | 4 |\n|---|---|\n| 1 | 2 |\n", doc.Document.Text);
+        Assert.Equal("| 3 | 4 |\n|---|---|\n| 1 | 2 |\n|  |  |\n", doc.Document.Text);
+    }
+
+    [AvaloniaFact]
+    public void CutSelectedCells_StoresFormattedContentsAndClearsOnlyTheBlock()
+    {
+        const string source = "| a | b | c |\n|---|---|---|\n| **one** | two | keep |\n| three | four | tail |\n";
+        var (w, doc) = Open(source, wrap: true);
+        CaretIn(w, doc, 3, "one");
+        var grid = View(w).GridSelection;
+        grid.Select(new(3, 0, 0), new(4, 1, 0));
+        Press(w, Key.X, RawInputModifiers.Control, PhysicalKey.X);
+        Settle();
+
+        Assert.Equal("| **one** | two |\n| three | four |", Await(w.Clipboard!.TryGetTextAsync())!.Replace("\r\n", "\n").TrimEnd());
+        Assert.Equal("| a | b | c |\n|---|---|---|\n|  |  | keep |\n|  |  | tail |\n", doc.Document.Text);
+        Assert.Equal([3, 4], grid.CellBlock!.Value.Lines);
+        Press(w, Key.Z, RawInputModifiers.Control, PhysicalKey.Z);
+        Assert.Equal(source, doc.Document.Text);
+        Assert.Equal([3, 4], grid.CellBlock!.Value.Lines);
     }
 
     [AvaloniaFact]

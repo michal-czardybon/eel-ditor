@@ -315,6 +315,9 @@ public static partial class MarkdownHtml
     /// <summary>HTML of the shown text of [<paramref name="from"/>, <paramref name="to"/>) of a line, with its styles.</summary>
     public static string Inline(string line, LineRender r, int from, int to, MdStyle ignore = MdStyle.None)
     {
+        if (from >= to) return "";
+        if (r.Styles.Count == 0 && r.Hidden.Count == 0 && r.Breaks.Count == 0)
+            return WebUtility.HtmlEncode(line[from..to]);
         var sb = new StringBuilder();
         var open = new List<string>();
         MdStyle current = MdStyle.None;
