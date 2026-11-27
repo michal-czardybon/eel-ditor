@@ -269,14 +269,16 @@ give a shorter table. The work is bounded, so typing in a large table stays quic
   their own, whose clicks reach the window too.) The cell editor is a child of a clipped canvas above the document.
   Opening or dismissing it from a pointer event is deferred until the event has finished routing. Caret requests
   adjust the scroll offset after input. Document scrolling moves the editor with its cell and ends the edit when
-  the editor's anchor leaves the viewport. Leaving the window also ends the edit.
+  the editor's anchor leaves the viewport. The mouse wheel always scrolls the document, including over the cell
+  editor. Leaving the window also ends the edit.
 - **A style over a `<br>`** (`==one<br>two==`) is one span in the row, but in the cell editor a span cannot cross a
   line break and its markers showed. The editor gets the style closed and opened again around the break
   (`==one==` / `==two==`), and saving joins it back where those markers are still as made, so the row is written as
   before. A change that would break the row is not written and
   is reported on the status bar. Trailing spaces take their full character width and wrap during editing. The source
   treats spaces at the outer edges as cell padding and preserves spaces inside the content, including around a
-  line break. A visible cell opens at its current position. When it grows past the viewport, scroll the document
+  line break. The grid and cell editor use the same visual wrap positions. A visible cell opens at its current
+  position. When it grows past the viewport, scroll the document
   first to make room. The editor itself scrolls once the document cannot make enough room, with the same wrap width.
   True in-place editing would need
   a caret, selection, input and IME of our own for grid rows — AvaloniaEdit lays a line out as one flow of elements,

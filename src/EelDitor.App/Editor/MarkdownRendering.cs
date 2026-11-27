@@ -465,6 +465,13 @@ public sealed class MarkdownView : IDisposable
         return new Rect(a, top, Math.Max(40, b - a), tv.DefaultLineHeight);
     }
 
+    internal int SingleLineCellIndent(int line, int cell)
+    {
+        var visual = _editor.TextArea.TextView.GetVisualLine(line);
+        return visual is { Elements.Count: 1 } && visual.Elements[0] is TableRowElement row
+            ? row.SingleLineIndent(cell) : 0;
+    }
+
     /// <summary>The cell under the pointer of a table row drawn as a grid, or null.</summary>
     private (int Line, int Cell, int? Offset)? GridCellAt(PointerEventArgs e)
     {
@@ -900,11 +907,13 @@ internal sealed class HiddenElement(int documentLength) : WholeElement(documentL
         new ZeroWidthRun(TextRunProperties, 0, RunLength(startVisualColumn));
 }
 
-/// <summary>Gives each space its own full-width, wrappable caret stop in the cell editor.</summary>
-internal sealed class CellSpaceGenerator : VisualLineElementGenerator
+/// <summary>Uses the table's wrap positions and gives spaces their own full-width caret stops.</summary>
+internal sealed class CellLayoutGenerator(MarkdownView view) : VisualLineElementGenerator
 {
+    public int Columns { get; set; }
     private int _lineOffset;
     private string _text = "";
+    private readonly Dictionary<int, int> _breaks = [];
 
     public override void StartGeneration(ITextRunConstructionContext context)
     {
@@ -912,18 +921,44 @@ internal sealed class CellSpaceGenerator : VisualLineElementGenerator
         var line = context.VisualLine.FirstDocumentLine;
         _lineOffset = line.Offset;
         _text = context.Document.GetText(line);
+        _breaks.Clear();
+        if (Columns <= 0 || _text.Length == 0) return;
+        var render = view.RenderFor(line);
+        var offsets = Enumerable.Range(0, _text.Length).Where(i => !render.IsHidden(i)).ToArray();
+        string shown = new(offsets.Select(i => _text[i]).ToArray());
+        var lines = TableWrap.WrapRanges(shown, Columns);
+        for (int i = 1; i < lines.Count; i++)
+        {
+            int end = lines[i - 1].Start + lines[i - 1].Length;
+            int next = lines[i].Start;
+            // Replace the dropped word separator, even if a hidden opening marker precedes the next word.
+            if (next > end) _breaks[offsets[end]] = 1;
+            else _breaks[offsets[next]] = 0;
+        }
     }
 
     public override int GetFirstInterestedOffset(int startOffset)
     {
         for (int i = startOffset - _lineOffset; i < _text.Length; i++)
-            if (_text[i] == ' ' && (i == 0 || _text[i - 1] == ' ' || i == _text.Length - 1 || _text[i + 1] == ' '))
+            if (_breaks.ContainsKey(i) || _text[i] == '\t' || _text[i] == ' ' && (i == 0 || _text[i - 1] == ' ' || i == _text.Length - 1 || _text[i + 1] == ' '))
                 return _lineOffset + i;
         return -1;
     }
 
     public override VisualLineElement ConstructElement(int offset) =>
-        new CellSpaceElement(CurrentContext.VisualLine);
+        _breaks.TryGetValue(offset - _lineOffset, out int length)
+            ? length == 1 ? new CellWordBreak(CurrentContext.VisualLine) : new CellSoftBreak()
+            : new CellSpaceElement(CurrentContext.VisualLine);
+
+    private sealed class CellSoftBreak() : WholeElement(0)
+    {
+        public override TextRun CreateTextRun(int startVisualColumn, ITextRunConstructionContext context) => new TextEndOfLine(1);
+    }
+
+    private sealed class CellWordBreak(VisualLine line) : VisualLineText(line, 1)
+    {
+        public override TextRun CreateTextRun(int startVisualColumn, ITextRunConstructionContext context) => new TextEndOfLine(1);
+    }
 
     private sealed class CellSpaceElement(VisualLine line) : VisualLineText(line, 1)
     {
@@ -1346,6 +1381,9 @@ internal sealed class TableRowElement(int documentLength, TableGridLayout layout
     private int ColumnOf(int cell, int line) =>
         Lines[TopLines + line].Cells is { } parts && cell < parts.Count ? parts[cell].Column : TableWrap.BorderAt(Layout.Widths, cell) + 2;
 
+    internal int SingleLineIndent(int cell) => cell < cells.Count && cells[cell].Ranges.Count == 1
+        ? ColumnOf(cell, 0) - TableWrap.BorderAt(Layout.Widths, cell) - 2 : 0;
+
     /// <summary>
     /// The cell and the position in its text at a point given in character columns and drawn line index from the
     /// element's top left; null on the separator row.
@@ -1588,7 +1626,7 @@ internal sealed class TableRowRun(TextRunProperties properties, double charWidth
                     var style = text.Styles[k];
                     int j = k + 1;
                     while (j < text.Text.Length && text.Styles[j] == style) j++;
-                    string run = text.Text[k..j];
+                    string run = text.Text[k..j].Replace('\t', ' ');
                     int width = TextWidth.Of(run);
                     bool isBold = kind == MdLineKind.TableHeader || style.HasFlag(MdStyle.Bold);
                     var face = Face(style.HasFlag(MdStyle.Italic) || style.HasFlag(MdStyle.Image) ? FontStyle.Italic : tf.Style,

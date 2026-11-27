@@ -170,6 +170,7 @@ public partial class MainWindow
         var (width, height) = gridColumns is int columns ? GridCellEditorSize(original, columns) : CellEditorSize(original, rect.Width);
         bool inPlace = gridColumns is not null;
         double horizontalPadding = inPlace ? GridCellEditorPadding() : 4;
+        int currentColumns = gridColumns ?? 0;
         double GridHeightLimit(Rect cellRect) => Math.Max(mainView.DefaultLineHeight + 6,
             mainView.Bounds.Height - cellRect.Y + 2);
         double heightLimit = inPlace ? GridHeightLimit(rect) : height;
@@ -185,7 +186,7 @@ public partial class MainWindow
             FontFamily = Editor.FontFamily,
             FontSize = Editor.FontSize,
             FontWeight = gridHeader ? Avalonia.Media.FontWeight.Bold : Editor.FontWeight,
-            WordWrap = true,
+            WordWrap = !inPlace,
             ShowLineNumbers = false,
             Width = width,
             Height = height,
@@ -208,7 +209,8 @@ public partial class MainWindow
         // After typing, the next vertical move starts from the caret's new visual column.
         editor.TextChanged += (_, _) => editor.TextArea.Caret.DesiredXPos = double.NaN;
         var cellView = new MarkdownView(editor, editor.Document, Palette, _active?.DirectoryPath, cellContent: true) { ShowImages = false };
-        editor.TextArea.TextView.ElementGenerators.Add(new CellSpaceGenerator());
+        var cellLayout = new CellLayoutGenerator(cellView) { Columns = currentColumns };
+        editor.TextArea.TextView.ElementGenerators.Add(cellLayout);
         // Ctrl+click on a link (and its tooltip) works in the cell being edited too.
         var fromDocument = _active;
         cellView.LinkActivated += url => { if (fromDocument is not null) _ = OpenLinkAsync(url, fromDocument); };
@@ -224,6 +226,14 @@ public partial class MainWindow
             ? new Border { Child = panel, Background = Palette.Background }
             : new Border { Child = panel, Padding = new Thickness(3), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3) }
                 .Res(Border.BackgroundProperty, "PanelBrush").Res(Border.BorderBrushProperty, "AccentTextBrush");
+        host.AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            // The cell editor and document are siblings. Route the wheel through the document's scroll presenter.
+            var point = e.GetCurrentPoint(Editor);
+            Editor.TextArea.RaiseEvent(new PointerWheelEventArgs(Editor.TextArea, e.Pointer, Editor,
+                point.Position, e.Timestamp, point.Properties, e.KeyModifiers, e.Delta));
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         bool IsOpen() => ReferenceEquals(_cellEditorHost, host);
         ScrollViewer.SetBringIntoViewOnFocusChange(editor, false);
         ScrollViewer.SetBringIntoViewOnFocusChange(editor.TextArea, false);
@@ -321,7 +331,12 @@ public partial class MainWindow
             if (inPlace && view.Model.TableAtLine(lineNumber - 1) is { } t
                 && view.GridLayout(t) is { } grid && cellIndex < grid.Widths.Length)
             {
-                editor.Width = GridCellEditorSize(editor.Document.Text, grid.Widths[cellIndex]).Width;
+                currentColumns = grid.Widths[cellIndex];
+                if (cellLayout.Columns != currentColumns)
+                {
+                    cellLayout.Columns = currentColumns;
+                    editor.TextArea.TextView.Redraw();
+                }
             }
             Reposition();
         }
@@ -341,6 +356,10 @@ public partial class MainWindow
                 heightLimit = GridHeightLimit(cellRect);
                 editor.MaxHeight = heightLimit;
                 cellRect = Place(cellRect);
+                int indent = view.SingleLineCellIndent(lineNumber, cellIndex);
+                double shift = indent * mainView.WideSpaceWidth;
+                cellRect = cellRect.WithX(cellRect.X + shift);
+                editor.Width = GridCellEditorWidth(currentColumns - indent);
             }
             if (mainView.TranslatePoint(cellRect.TopLeft, CellEditorLayer) is not { } at) return;
             if (!inPlace)
@@ -524,12 +543,15 @@ public partial class MainWindow
     internal (double Width, double Height) GridCellEditorSize(string text, int columns)
     {
         var tv = Editor.TextArea.TextView;
-        double charWidth = Math.Max(1, tv.WideSpaceWidth), lineHeight = tv.DefaultLineHeight;
-        // A fractional column gives the caret and trailing spaces room, including layout rounding.
-        // A whole extra column changes where the next word wraps.
-        double width = (columns + 0.9) * charWidth + 2 * GridCellEditorPadding();
-        double height = WrappedLineCount(text, Math.Max(1, columns)) * lineHeight + 2 * 2 + 2;
-        return (width, height);
+        double height = WrappedLineCount(text, Math.Max(1, columns)) * tv.DefaultLineHeight + 2 * 2 + 2;
+        return (GridCellEditorWidth(columns), height);
+    }
+
+    private double GridCellEditorWidth(int columns)
+    {
+        double charWidth = Math.Max(1, Editor.TextArea.TextView.WideSpaceWidth);
+        // Keep the caret within the viewport after rounding. CellLayoutGenerator uses whole columns for wrapping.
+        return (columns + 0.9) * charWidth + 2 * GridCellEditorPadding();
     }
 
     private double GridCellEditorPadding() => Math.Min(4, Editor.TextArea.TextView.WideSpaceWidth * 0.3);

@@ -134,8 +134,10 @@ public class TableCellFeedbackTests
         finally { w.Close(); }
     }
 
-    [AvaloniaFact]
-    public void WheelOutsideTheCell_MovesTheEditorUntilTheRowLeavesTheViewport()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Wheel_MovesTheDocumentUntilTheEditedRowLeavesTheViewport(bool overCell)
     {
         string rows = string.Concat(Enumerable.Range(0, 100).Select(i => $"| item{i} | x |\n"));
         var (w, doc) = Open("| A | B |\n|---|---|\n" + rows);
@@ -149,13 +151,16 @@ public class TableCellFeedbackTests
             w.EditTableCell(row, 0, 3);
             Settle();
             var cell = Assert.IsType<AvaloniaEdit.TextEditor>(w.CellEditor);
-            var wheel = tv.TranslatePoint(new Point(tv.Bounds.Width - 12, tv.Bounds.Height / 2), w)!.Value;
+            var wheel = overCell
+                ? cell.TranslatePoint(new Point(cell.Bounds.Width / 2, cell.Bounds.Height / 2), w)!.Value
+                : tv.TranslatePoint(new Point(tv.Bounds.Width - 12, tv.Bounds.Height / 2), w)!.Value;
             double before = tv.ScrollOffset.Y;
             var start = tv.PointToClient(cell.PointToScreen(default));
             w.MouseWheel(wheel, new Vector(0, -1));
             Settle();
             Assert.Same(cell, w.CellEditor);
             Assert.True(cell.TextArea.IsFocused);
+            Assert.Equal(0, cell.TextArea.TextView.ScrollOffset.Y);
             double delta = tv.ScrollOffset.Y - before;
             Assert.True(delta > 0);
             var now = tv.PointToClient(cell.PointToScreen(default));

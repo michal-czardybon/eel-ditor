@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.3.5
+
+- **FIXED:** Wrapped table cells use the same line breaks before and during editing, including in narrow columns with long text.
+- **FIXED:** Single-line cells aligned to the right or center keep their position when editing starts. Tabs have the same width in both views.
+- **FIXED:** The mouse wheel scrolls the document even when the pointer is over the active cell editor.
+
 ## 0.3.4
 
 - **NEW:** Rename files from the Open Files panel and compare the editor buffer directly with the file on disk.

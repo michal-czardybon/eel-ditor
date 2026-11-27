@@ -304,6 +304,7 @@ public class TableGridExtrasTests
     [InlineData(true, "", "neighbor")]
     [InlineData(true, "tiny", "long")]
     [InlineData(true, "long", "x")]
+    [InlineData(true, "dense", "long")]
     [InlineData(true, "one<br>two<br><br>four", "")]
     [InlineData(false, "one<br>two<br><br>four", "")]
     [InlineData(true, "# literal<br>---<br>plain", "long")]
@@ -313,7 +314,12 @@ public class TableGridExtrasTests
     [InlineData(false, "long", "x")]
     public void CellEditor_OpensAndEditsEmptyShortAndLongCells(bool wrap, string first, string second)
     {
-        string Expand(string value) => value == "long" ? string.Join(' ', Enumerable.Repeat("word", 75)) : value;
+        string Expand(string value) => value switch
+        {
+            "long" => string.Join(' ', Enumerable.Repeat("word", 75)),
+            "dense" => string.Join(' ', Enumerable.Repeat("very-long words,  punctuation and abcdefghijklmnopqrstuvwxyz0123456789", 12)),
+            _ => value,
+        };
         string content = Expand(first);
         string source = "| A | B | C |\n|---|---|---|\n| " + content + " | " + Expand(second) + " | z |\n";
         var (w, doc) = Open(source, wrap);
@@ -341,8 +347,10 @@ public class TableGridExtrasTests
                     var text = editor.Document.GetText(line);
                     return visual.TextLines.Select(run =>
                     {
-                        int start = visual.GetTextLineVisualStartColumn(run);
-                        return text.Substring(start, Math.Min(run.Length, text.Length - start)).TrimEnd();
+                        int column = visual.GetTextLineVisualStartColumn(run);
+                        int start = visual.GetRelativeOffset(column);
+                        int end = visual.GetRelativeOffset(Math.Min(visual.VisualLength, column + run.Length));
+                        return text[start..end].TrimEnd();
                     });
                 });
                 Assert.Equal(grid.Cells[0].Lines.Select(line => line.Text.TrimEnd()), lines);
@@ -384,6 +392,36 @@ public class TableGridExtrasTests
             $"Editor X={origin.X}, width={editor.Bounds.Width}, frame={frame}.");
         Assert.True(origin.Y >= frame.Top - 1 && origin.Y + editor.Bounds.Height <= frame.Bottom + 1,
             $"Editor Y={origin.Y}, height={editor.Bounds.Height}, frame={frame}.");
+    }
+
+    [AvaloniaFact]
+    public void OpeningAShortAlignedCell_PreservesItsTextPosition()
+    {
+        var (w, _) = Open("| Long header | Another long header |\n|---:|:---:|\n| a\tb | centered |\n");
+        try
+        {
+            var tv = w.Editor.TextArea.TextView;
+            var visual = Line(w, 3);
+            var row = Assert.IsType<TableRowElement>(Assert.Single(visual.Elements));
+            for (int column = 0; column < 2; column++)
+            {
+                var (x, _, _) = row.Spans(column, 0, 1).Single();
+                var expected = visual.GetVisualPosition(0, VisualYPosition.LineTop).X - tv.ScrollOffset.X + x * tv.WideSpaceWidth;
+                w.EditTableCell(3, column, 0);
+                Dispatcher.UIThread.RunJobs();
+                w.UpdateLayout();
+                var text = w.CellEditor!.TextArea.TextView;
+                var origin = tv.PointToClient(text.PointToScreen(default));
+                Assert.InRange(Math.Abs(expected - origin.X), 0, 1.5);
+                if (column == 0)
+                {
+                    var right = text.GetVisualPosition(new AvaloniaEdit.TextViewPosition(1, 3), VisualYPosition.LineTop);
+                    Assert.Equal(2 * tv.WideSpaceWidth, right.X, 1);
+                }
+                CellKey(w, Key.Enter, KeyModifiers.Control);
+            }
+        }
+        finally { w.Close(); }
     }
 
     [AvaloniaFact]
