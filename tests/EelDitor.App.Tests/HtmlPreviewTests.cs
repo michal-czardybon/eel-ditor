@@ -39,10 +39,16 @@ public class HtmlPreviewTests
 
     private static void ScrollEditorTo(MainWindow window, int line)
     {
-        window.UpdateLayout();
-        window.Editor.SetVerticalOffset(window.Editor.TextArea.TextView.GetVisualTopByDocumentLine(line));
-        window.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
+        var view = window.Editor.TextArea.TextView;
+        // The first layout of a wrapped range can change the estimated height above the target.
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            window.UpdateLayout();
+            window.Editor.SetVerticalOffset(view.GetVisualTopByDocumentLine(line));
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            if (view.GetDocumentLineByVisualTop(view.VerticalOffset + 0.01)?.LineNumber == line) break;
+        }
     }
 
     private static void WaitForPreview(MainWindow window, string? expected = null)
@@ -153,6 +159,63 @@ public class HtmlPreviewTests
         while (!w.StartupCompleted && DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
         Dispatcher.UIThread.RunJobs();
         return (w, ((OpenFilesModel)w.DataContext!).Documents.Single(d => d.FilePath == path));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(-120)]
+    [InlineData(120)]
+    public void PreviewSplit_KeepsItsDraggedProportionAndEnforcesBothPaneMinimums(int drag)
+    {
+        var (w, _) = Open("split.md", "# Preview\n");
+        try
+        {
+            double ordinaryMinimum = w.MinWidth;
+            w.RunCommand("view.preview");
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            var area = w.FindControl<Grid>("EditorArea")!;
+            var splitter = w.FindControl<GridSplitter>("PreviewSplitter")!;
+            var columns = area.ColumnDefinitions;
+            double Fraction() => columns[2].ActualWidth / (columns[0].ActualWidth + columns[2].ActualWidth);
+            double original = Fraction();
+            var point = splitter.TranslatePoint(new Point(splitter.Bounds.Width / 2, splitter.Bounds.Height / 2), w)!.Value;
+            w.MouseDown(point, MouseButton.Left);
+            w.MouseMove(point + new Vector(drag, 0), RawInputModifiers.LeftMouseButton);
+            w.MouseUp(point + new Vector(drag, 0), MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            double fraction = Fraction();
+            Assert.True(Math.Abs(fraction - original) > 0.05);
+
+            void Resize(double width)
+            {
+                w.Width = width;
+                w.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                w.UpdateLayout();
+            }
+            double oldWidth = area.Bounds.Width;
+            Resize(1500);
+            Assert.True(area.Bounds.Width > oldWidth);
+            Assert.InRange(Math.Abs(Fraction() - fraction), 0, 0.01);
+            Resize(w.MinWidth - 100);
+            Assert.InRange(columns[0].ActualWidth, 199.9, 201);
+            Assert.InRange(columns[2].ActualWidth, 199.9, 201);
+
+            double minimumWithSidebar = w.MinWidth;
+            w.RunCommand("view.sidebar");
+            Assert.Equal(ordinaryMinimum, w.MinWidth);
+            w.RunCommand("view.sidebar");
+            Assert.Equal(minimumWithSidebar, w.MinWidth);
+
+            w.RunCommand("view.preview");
+            Assert.Equal(ordinaryMinimum, w.MinWidth);
+            Resize(1500);
+            w.RunCommand("view.preview");
+            w.UpdateLayout();
+            Assert.InRange(Math.Abs(Fraction() - fraction), 0, 0.01);
+        }
+        finally { w.Close(); }
     }
 
     [AvaloniaTheory]
@@ -394,6 +457,8 @@ public class HtmlPreviewTests
         Assert.DoesNotContain(Blocks(w.Preview.Content), b => Text(b) == "End of large page");
         int tableLine = doc.Document.GetLineByOffset(source.IndexOf("| Row 145 |", StringComparison.Ordinal)).LineNumber;
         ScrollEditorTo(w, tableLine);
+        var tableView = w.Editor.TextArea.TextView;
+        Assert.Equal(tableLine, tableView.GetDocumentLineByVisualTop(tableView.VerticalOffset + 0.01)?.LineNumber);
         WaitForPreview(w, "Value 145");
 
         // Queue a fresh large render, then switch documents before its result can be delivered.

@@ -275,7 +275,8 @@ give a shorter table. The work is bounded, so typing in a large table stays quic
   line break and its markers showed. The editor gets the style closed and opened again around the break
   (`==one==` / `==two==`), and saving joins it back where those markers are still as made, so the row is written as
   before. A change that would break the row is not written and
-  is reported on the status bar. Trailing spaces take their full character width and wrap during editing. The source
+  is reported on the status bar. Trailing spaces take their full character width and can widen the column during
+  editing. They wrap once the available width is used. The source
   treats spaces at the outer edges as cell padding and preserves spaces inside the content, including around a
   line break. The grid and cell editor use the same visual wrap positions. A visible cell opens at its current
   position. When it grows past the viewport, scroll the document
@@ -477,6 +478,9 @@ diff-friendly mode.
   would draw, and no library is added. The export pages stay without scripts.
 
 ## 10b. Preview (HTML and Markdown)
+
+The divider stores the preview's share of the available width. With the preview open, each pane has a minimum
+width of 200 device-independent pixels. The window minimum includes both panes, the divider and the sidebar.
 
 - View → HTML preview (Ctrl+Shift+V, as in VS Code) shows the current file rendered **on the right of the text**: an
   HTML file as itself, a Markdown file through `MarkdownHtml` (the same rendering rules as the export). While a diff

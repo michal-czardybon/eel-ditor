@@ -942,6 +942,7 @@ public partial class MainWindow : Window
             _settings.WindowY = Position.Y;
         }
         _settings.SidebarWidth = MainGrid.ColumnDefinitions[0].ActualWidth;
+        SavePreviewSplit();
         SettingsStore.Save(_settings);
         _monitor.Dispose();
         _closingConfirmed = true;

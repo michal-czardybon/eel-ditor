@@ -468,9 +468,12 @@ public class TableCellOperationsTests
         cell.TextArea.PerformTextInput("     ");
         w.UpdateLayout();
         tv.EnsureVisualLines();
-        Assert.Equal(2, tv.GetVisualLine(1).TextLines.Count);
+        Assert.Single(tv.GetVisualLine(1).TextLines);
         Assert.Equal("abcdefghijk     ", cell.Text);
         cell.TextArea.PerformTextInput("z");
+        w.UpdateLayout();
+        tv.EnsureVisualLines();
+        Assert.Single(tv.GetVisualLine(1).TextLines);
         Assert.Equal("abcdefghijk     z", GridRow(w, 3).Cells[0].Text);
         CellKey(w, Key.Enter);
         cell.TextArea.PerformTextInput("next");

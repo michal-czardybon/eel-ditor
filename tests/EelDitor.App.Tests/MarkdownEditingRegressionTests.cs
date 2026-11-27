@@ -57,6 +57,8 @@ public class MarkdownEditingRegressionTests
     [InlineData("a\n*b*", 3, true, "a*b*")]        // Backspace after the opening "*" at the start of a line: the same
     [InlineData("x\n## abc", 5, true, "x\nabc")]   // Backspace at the start of a heading's text: no longer a heading
     [InlineData("x\n## abc", 1, false, "xabc")]    // Delete before a heading: its text joins as ordinary text
+    [InlineData("x\n\n## abc", 2, false, "x\n## abc")]
+    [InlineData("x\r\n    \r\n  ## abc", 7, false, "x\r\n  ## abc")]
     public void DeleteAtTheEdgeOfALine(string text, int caret, bool backwards, string expected)
     {
         var (editor, view) = Edit(text);

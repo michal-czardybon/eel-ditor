@@ -39,6 +39,47 @@ public class SidebarAndMenuTests
     }
 
     [AvaloniaFact]
+    public void FolderContextMenu_CreatesAndOpensAFileInTheClickedDirectory()
+    {
+        string clickedDirectory = TestDirs.New();
+        string activeDirectory = TestDirs.New();
+        Directory.CreateDirectory(clickedDirectory);
+        Directory.CreateDirectory(activeDirectory);
+        string first = Path.Combine(clickedDirectory, "first.md");
+        string second = Path.Combine(activeDirectory, "second.md");
+        File.WriteAllText(first, "first");
+        File.WriteAllText(second, "second");
+        var w = Open(first, second);
+        try
+        {
+            var files = (OpenFilesModel)w.DataContext!;
+            Assert.Equal(second, files.Active?.FilePath);
+            var folder = w.GetVisualDescendants().OfType<TreeViewItem>()
+                .Single(item => item.DataContext is FileGroup group && group.Directory == clickedDirectory);
+            var menu = folder.ContextMenu!;
+            folder.RaiseEvent(new ContextRequestedEventArgs());
+            Dispatcher.UIThread.RunJobs();
+            var command = Assert.Single(menu.Items.OfType<MenuItem>(), i => (string?)i.Header == Loc.T("Panel.NewFile"));
+            command.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            menu.Close();
+            Dispatcher.UIThread.RunJobs();
+            var dialog = Assert.Single(w.OwnedWindows);
+            dialog.GetVisualDescendants().OfType<TextBox>().Single().Text = "created.md";
+            dialog.GetVisualDescendants().OfType<Button>().Single(b => b.IsDefault)
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            string path = Path.Combine(clickedDirectory, "created.md");
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (files.FindByPath(path) is null && DateTime.UtcNow < deadline) Pump(20);
+            var created = Assert.IsType<EditorDocument>(files.FindByPath(path));
+            Assert.Same(created, files.Active);
+            Assert.True(created.IsMarkdown);
+            Assert.Empty(File.ReadAllBytes(path));
+            Assert.False(File.Exists(Path.Combine(activeDirectory, "created.md")));
+        }
+        finally { w.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task RenameOpenFile_MovesTheDiskFileAndKeepsUnsavedText()
     {
         var (w, doc) = HtmlPreviewTests.Open("before.md", "# Saved\n");

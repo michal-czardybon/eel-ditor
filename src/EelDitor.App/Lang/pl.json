@@ -477,6 +477,7 @@
   "Menu.View.Preview": "Podgląd HTML",
   "Menu.View.PreviewTip": "Podgląd pliku HTML lub Markdown obok tekstu, rysowany przez sam Eel-ditor (bez przeglądarki: bez skryptów, CSS i treści z internetu). Odświeża się w trakcie pisania.",
   "Panel.RenameFile": "Zmień nazwę pliku…",
+  "Panel.NewFile": "Nowy plik…",
   "Panel.NewFileName": "Nowa nazwa pliku",
   "Panel.InvalidFileName": "Wpisz poprawną nazwę pliku.",
   "Panel.FileAlreadyOpen": "Plik o tej nazwie jest już otwarty.",

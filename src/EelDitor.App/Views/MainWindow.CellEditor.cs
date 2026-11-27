@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
+using AvaloniaEdit.Editing;
 using AvaloniaEdit.Rendering;
 using EelDitor.App.Editor;
 using EelDitor.App.Services;
@@ -40,6 +41,33 @@ public partial class MainWindow
     private WhitespaceMarks? _cellWhitespaceMarks;
     private MarkdownView? _cellView;
 
+    private sealed class CellTextEditor : TextEditor
+    {
+        private sealed class CellTextArea(CellTextView view) : TextArea(view)
+        {
+            protected override Type StyleKeyOverride => typeof(TextArea);
+        }
+
+        private sealed class CellTextView : TextView
+        {
+            protected override Type StyleKeyOverride => typeof(TextView);
+            public Action? RevealCaret { get; set; }
+
+            // AvaloniaEdit also calls MakeVisible directly, bypassing routed BringIntoView handlers.
+            public override void MakeVisible(Rect rectangle) => RevealCaret?.Invoke();
+        }
+
+        public CellTextEditor() : this(new CellTextView()) { }
+
+        private CellTextEditor(CellTextView view) : base(new CellTextArea(view))
+        {
+            view.RevealCaret = () => CaretRevealRequested?.Invoke();
+        }
+
+        public event Action? CaretRevealRequested;
+        protected override Type StyleKeyOverride => typeof(TextEditor);
+    }
+
     internal TextEditor? CellEditor => _cellEditor;
 
     internal MarkdownView? CellViewForTests => CellEditor is null ? null : _cellView;
@@ -53,7 +81,7 @@ public partial class MainWindow
     private void FocusEditor()
     {
         if (CellEditor is { } cell) cell.TextArea.Focus();
-        else Editor.Focus();
+        else Editor.TextArea.Focus();
     }
 
     /// <summary>
@@ -180,7 +208,7 @@ public partial class MainWindow
         // the text then lies exactly on the cell's text, inside the current cell's outline.
         Rect Place(Rect cellRect) =>
             new(cellRect.X + 2 * Editor.TextArea.TextView.WideSpaceWidth - horizontalPadding, cellRect.Y - 2, cellRect.Width, cellRect.Height);
-        var editor = new TextEditor
+        var editor = new CellTextEditor
         {
             Document = new TextDocument(original),
             FontFamily = Editor.FontFamily,
@@ -263,6 +291,7 @@ public partial class MainWindow
             RevealCellCaret();
         }, RoutingStrategies.Bubble);
         editor.TextArea.Caret.PositionChanged += (_, _) => RevealCellCaret();
+        editor.CaretRevealRequested += RevealCellCaret;
         CellEditorError = null;
         var mainDoc = Editor.Document;
         string originalLine = lineText;
@@ -327,7 +356,19 @@ public partial class MainWindow
         void Live()
         {
             if (!IsOpen() || saved || cancelled) return;
-            if (!Write(editor.Document.Text)) return;
+            string text = editor.Document.Text;
+            if (!Write(text)) return;
+            // Markdown treats the outer spaces as padding, but they still take up columns while typing.
+            int width = 0;
+            if (text.Length > 0 && (text[0] is ' ' or '\t' || text[^1] is ' ' or '\t'))
+                foreach (var line in editor.Document.Lines)
+                {
+                    string raw = editor.Document.GetText(line);
+                    var render = cellView.RenderFor(line);
+                    string shown = new(Enumerable.Range(0, raw.Length).Where(i => !render.IsHidden(i)).Select(i => raw[i]).ToArray());
+                    width = Math.Max(width, TextWidth.Of(shown));
+                }
+            view.SetDraftCellWidth(lineNumber, cellIndex, width);
             if (inPlace && view.Model.TableAtLine(lineNumber - 1) is { } t
                 && view.GridLayout(t) is { } grid && cellIndex < grid.Widths.Length)
             {
@@ -391,13 +432,19 @@ public partial class MainWindow
         _endCellEdit = () =>
         {
             _endCellEdit = null;
+            // Hand focus back before detaching the focused overlay, so Avalonia does not choose the menu.
+            if (host.IsKeyboardFocusWithin && Editor.IsEffectivelyVisible) Editor.TextArea.Focus();
             _cellEditorHost = null;
             _cellEditor = null;
             _cellView = null;
             _cellWhitespaceMarks = null;
             mainView.ScrollOffsetChanged -= scrolled;
             CellEditorLayer.Children.Remove(host);
-            if (inPlace) view.SetCellEditorRowHeight(lineNumber, 0);
+            if (inPlace)
+            {
+                view.SetDraftCellWidth(lineNumber, cellIndex, 0);
+                view.SetCellEditorRowHeight(lineNumber, 0);
+            }
             // Clicking elsewhere saves, like in a spreadsheet; if that is impossible, the edit is dropped and reported.
             if (!saved && !cancelled && !Save()) SetStatusMessage(Loc.T("Table.CellNotSaved", CellEditorError ?? ""));
             if (inPlace)
@@ -423,7 +470,6 @@ public partial class MainWindow
                     if (!Save()) cancelled = true;
                     CloseCellEditor();
                     if (cancelled) SetStatusMessage(Loc.T("Table.CellNotSaved", CellEditorError ?? ""));
-                    Editor.Focus();
                     break;
                 case Key.Enter:
                     break; // AvaloniaEdit inserts the line break, including for Shift+Enter.
@@ -439,7 +485,6 @@ public partial class MainWindow
                         Dispatcher.UIThread.Post(() => EditTableCell(target.Line, target.Cell, atOffset), DispatcherPriority.Background);
                     else
                     {
-                        Editor.TextArea.Focus();
                         MoveCaretBelowTable(tableAtCell!);
                     }
                     break;
@@ -480,8 +525,8 @@ public partial class MainWindow
                 double wanted = tv.DocumentHeight + editor.Padding.Top + editor.Padding.Bottom + 2;
                 // Spaces at the edge of the cell are padding in Markdown. The popup still needs its visual
                 // lines while typing them, so extend the drawn row without inserting anything into the source.
-                int lines = (int)Math.Ceiling((Math.Min(mainView.Bounds.Height, wanted) - editor.Padding.Top - editor.Padding.Bottom - 2)
-                    / Editor.TextArea.TextView.DefaultLineHeight);
+                int lines = (int)Math.Round((Math.Min(mainView.Bounds.Height, wanted) - editor.Padding.Top - editor.Padding.Bottom - 2)
+                    / mainView.DefaultLineHeight);
                 view.SetCellEditorRowHeight(lineNumber, Math.Max(1, lines));
                 double needed = Math.Min(wanted, mainView.Bounds.Height) - heightLimit;
                 if (needed > 0.5)
@@ -731,7 +776,7 @@ public partial class MainWindow
 
     private void MoveToCell(int lineNumber, int cellIndex, bool backwards)
     {
-        if (_markdown?.Model.TableAtLine(lineNumber - 1) is not { } table) { Editor.Focus(); return; }
+        if (_markdown?.Model.TableAtLine(lineNumber - 1) is not { } table) return;
         int row = lineNumber - 1 - table.FirstLine;
         int cell = cellIndex + (backwards ? -1 : 1);
         while (true)
@@ -739,7 +784,7 @@ public partial class MainWindow
             var r = table.Rows[row];
             if (r.Kind != MdLineKind.TableSeparator && cell >= 0 && cell < r.Cells.Count) break;
             row += backwards ? -1 : 1;
-            if (row < 0 || row >= table.Rows.Count) { Editor.Focus(); return; }
+            if (row < 0 || row >= table.Rows.Count) return;
             cell = backwards ? table.Rows[row].Cells.Count - 1 : 0;
         }
         int target = table.FirstLine + row + 1;

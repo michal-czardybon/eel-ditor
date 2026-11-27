@@ -477,6 +477,7 @@
   "Menu.View.Preview": "Подглед HTML",
   "Menu.View.PreviewTip": "Подглед фајла HTML или Markdown при тексту, показаны самым редактором (без прєгледкы: без скриптов, CSS и содржања из интернета). Обнавјаје се при писању.",
   "Panel.RenameFile": "Измєни назву фајла…",
+  "Panel.NewFile": "Новы фајл…",
   "Panel.NewFileName": "Нова назва фајла",
   "Panel.InvalidFileName": "Впиши правилну назву фајла.",
   "Panel.FileAlreadyOpen": "Фајл с такоју назвоју уже јест отворјены.",

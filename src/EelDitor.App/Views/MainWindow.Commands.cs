@@ -759,6 +759,8 @@ public partial class MainWindow
                 return mi;
             }
             var inGroup = group.AllFiles.ToHashSet();
+            if (group.Directory.Length > 0)
+                menu.Items.Add(M("Panel.NewFile", () => _ = NewFileInFolderAsync(group.Directory)));
             menu.Items.Add(M("Panel.CloseGroup", () => _ = CloseManyAsync(inGroup)));
             menu.Items.Add(M("Panel.CloseOtherGroups", () => _ = CloseManyAsync(_files.Documents.Where(d => !inGroup.Contains(d)))));
             menu.Items.Add(new Separator());

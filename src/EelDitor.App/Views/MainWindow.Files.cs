@@ -263,11 +263,39 @@ public partial class MainWindow
         if (name is not null) await RenameOpenFileAsync(doc, name);
     }
 
+    private async Task NewFileInFolderAsync(string directory)
+    {
+        const string title = "Panel.NewFile";
+        string? name = await Dialogs.Input(this, Loc.T(title), Loc.T("Panel.NewFileName"));
+        if (name is null) return;
+        if (!IsValidFileName(name))
+        {
+            await Dialogs.Info(this, Loc.T(title), Loc.T("Panel.InvalidFileName"));
+            return;
+        }
+
+        string path = Path.Combine(directory, name);
+        try
+        {
+            using var file = File.Open(path, FileMode.CreateNew, FileAccess.Write);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            await Dialogs.Info(this, Loc.T(title), Loc.T("Error.Save", path, ex.Message));
+            return;
+        }
+        if (await OpenFileAsync(path) is not null) Editor.TextArea.Focus();
+    }
+
+    private static bool IsValidFileName(string name) =>
+        !string.IsNullOrWhiteSpace(name) && name is not ("." or "..")
+        && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !name.Contains('/') && !name.Contains('\\')
+        && !(OperatingSystem.IsWindows() && (name.EndsWith('.') || name.EndsWith(' ')));
+
     internal async Task<bool> RenameOpenFileAsync(EditorDocument doc, string name)
     {
         if (doc.FilePath is not { } oldPath || !_files.Documents.Contains(doc)) return false;
-        if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
-            || name.Contains('/') || name.Contains('\\') || OperatingSystem.IsWindows() && (name.EndsWith('.') || name.EndsWith(' ')))
+        if (!IsValidFileName(name))
         {
             await Dialogs.Info(this, Loc.T("Panel.RenameFile"), Loc.T("Panel.InvalidFileName"));
             return false;

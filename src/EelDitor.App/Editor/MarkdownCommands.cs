@@ -948,13 +948,24 @@ public static class MarkdownCommands
             editor.CaretOffset = line.Offset + hp.Start;
             return true;
         }
-        // Delete at the end of the line before a heading: its text joins this line as ordinary text.
-        if (!backwards && SkipHiddenForward(render, col) >= line.Length && line.NextLine is { } next
-            && HeadingPrefix(view.RenderFor(next), doc.GetText(next)) is { Start: 0 } np)
+        // A blank line can be removed without joining any text into the heading.
+        if (!backwards && SkipHiddenForward(render, col) >= line.Length && line.NextLine is { } next)
         {
-            doc.Remove(line.EndOffset, line.DelimiterLength + np.Length);
-            editor.CaretOffset = line.EndOffset;
-            return true;
+            var nextRender = view.RenderFor(next);
+            if (nextRender.Kind == MdLineKind.Heading && string.IsNullOrWhiteSpace(text))
+            {
+                int start = line.Offset;
+                doc.Remove(start, line.TotalLength);
+                editor.CaretOffset = SkipHiddenForward(nextRender, 0) + start;
+                return true;
+            }
+            // Joining into a non-blank line keeps the heading's text as ordinary text.
+            if (nextRender.Kind == MdLineKind.Heading && HeadingPrefix(nextRender, doc.GetText(next)) is { Start: 0 } np)
+            {
+                doc.Remove(line.EndOffset, line.DelimiterLength + np.Length);
+                editor.CaretOffset = line.EndOffset;
+                return true;
+            }
         }
         if (render.Hidden.Count == 0) return false;
 

@@ -278,7 +278,10 @@ public class TableGridExtrasTests
             AssertCaretInside(editor);
             AssertGridFrameContainsEditor(w, editor, 3, 0);
 
+            double scrolled = tv.ScrollOffset.Y;
             editor.CaretOffset = 2;
+            editor.TextArea.Caret.BringCaretToView();
+            Assert.Equal(scrolled, tv.ScrollOffset.Y);
             editor.TextArea.PerformTextInput("!");
             Dispatcher.UIThread.RunJobs();
             w.UpdateLayout();
@@ -417,6 +420,13 @@ public class TableGridExtrasTests
                 {
                     var right = text.GetVisualPosition(new AvaloniaEdit.TextViewPosition(1, 3), VisualYPosition.LineTop);
                     Assert.Equal(2 * tv.WideSpaceWidth, right.X, 1);
+                    var editor = w.CellEditor!;
+                    editor.CaretOffset = editor.Document.TextLength;
+                    editor.TextArea.PerformTextInput(" ");
+                    Dispatcher.UIThread.RunJobs();
+                    w.UpdateLayout();
+                    var withSpace = tv.PointToClient(text.PointToScreen(default));
+                    Assert.InRange(Math.Abs(expected - tv.WideSpaceWidth - withSpace.X), 0, 1.5);
                 }
                 CellKey(w, Key.Enter, KeyModifiers.Control);
             }

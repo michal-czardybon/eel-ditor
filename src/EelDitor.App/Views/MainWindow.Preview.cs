@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -16,6 +17,9 @@ public partial class MainWindow
 {
     /// <summary>Longer documents are not previewed (building controls for them would block typing).</summary>
     internal const int PreviewMaxLength = 3_000_000;
+    private const double PreviewPaneMinimum = 200;
+    private const double PreviewSplitterWidth = 4;
+    private double _windowMinimumWithoutPreview;
 
     private HtmlPreview? _preview;
     private TextEditor? _previewEditor;
@@ -37,6 +41,11 @@ public partial class MainWindow
 
     private void SetupPreview()
     {
+        _windowMinimumWithoutPreview = MinWidth;
+        MainGrid.ColumnDefinitions[0].PropertyChanged += (_, e) =>
+        {
+            if (PreviewVisible && e.Property == ColumnDefinition.WidthProperty) UpdatePreviewMinimum();
+        };
         _preview = new HtmlPreview { IsVisible = false };
         _preview.LinkActivated += url => _ = OpenLinkAsync(url, _previewDirectory);
         _preview.SourceLineRequested += line =>
@@ -150,9 +159,16 @@ public partial class MainWindow
         if (visible)
         {
             if (_preview is not null) _preview.IsVisible = true;
-            double available = Math.Max(400, EditorArea.Bounds.Width);
-            columns[1].Width = new GridLength(4);
-            columns[2].Width = new GridLength(Math.Clamp(_settings.PreviewWidth, 200, Math.Max(200, available - 200)));
+            double editorAreaWidth = EditorArea.Bounds.Width > 0 ? EditorArea.Bounds.Width
+                : Width - MainGrid.ColumnDefinitions[0].Width.Value - MainGrid.ColumnDefinitions[1].Width.Value;
+            double available = Math.Max(2 * PreviewPaneMinimum, editorAreaWidth - PreviewSplitterWidth);
+            double fraction = Math.Clamp(_settings.PreviewFraction
+                ?? Math.Clamp(_settings.PreviewWidth, PreviewPaneMinimum, available - PreviewPaneMinimum) / available, 0.01, 0.99);
+            columns[0].MinWidth = columns[2].MinWidth = PreviewPaneMinimum;
+            columns[0].Width = new GridLength(1 - fraction, GridUnitType.Star);
+            columns[1].Width = new GridLength(PreviewSplitterWidth);
+            columns[2].Width = new GridLength(fraction, GridUnitType.Star);
+            UpdatePreviewMinimum();
             PreviewSplitter.IsVisible = true;
             UpdatePreviewNow();
         }
@@ -163,13 +179,31 @@ public partial class MainWindow
             _previewWait?.Stop();
             _previewNextAllowed = DateTime.MinValue;
             _previewHasContent = false;
-            if (columns[2].ActualWidth > 0) _settings.PreviewWidth = columns[2].ActualWidth;
+            SavePreviewSplit();
+            columns[0].MinWidth = columns[2].MinWidth = 0;
+            columns[0].Width = new GridLength(1, GridUnitType.Star);
             columns[1].Width = new GridLength(0);
             columns[2].Width = new GridLength(0);
             PreviewSplitter.IsVisible = false;
+            UpdatePreviewMinimum();
         }
         _settings.PreviewVisible = visible;
         RefreshCommandStates();
+    }
+
+    private void UpdatePreviewMinimum()
+    {
+        var columns = MainGrid.ColumnDefinitions;
+        columns[2].MinWidth = PreviewVisible ? 2 * PreviewPaneMinimum + PreviewSplitterWidth : 0;
+        MinWidth = Math.Max(_windowMinimumWithoutPreview, columns[0].Width.Value + columns[1].Width.Value + columns[2].MinWidth);
+        if (PreviewVisible && WindowState == WindowState.Normal && Width < MinWidth) Width = MinWidth;
+    }
+
+    private void SavePreviewSplit()
+    {
+        var columns = EditorArea.ColumnDefinitions;
+        if (PreviewVisible)
+            _settings.PreviewFraction = columns[2].Width.Value / (columns[0].Width.Value + columns[2].Width.Value);
     }
 
     /// <summary>

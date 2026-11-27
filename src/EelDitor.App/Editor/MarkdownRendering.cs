@@ -426,6 +426,20 @@ public sealed class MarkdownView : IDisposable
     /// <summary>Grid layout of a table, recomputed when the model or the available width changes.</summary>
     internal TableGridLayout? GridLayout(MarkdownTable table) => _grid.Layout(table);
 
+    internal (int Line, int Cell, int Width)? DraftCellWidth { get; private set; }
+
+    internal void SetDraftCellWidth(int line, int cell, int width)
+    {
+        var draft = width > 0 ? (line, cell, width) : ((int, int, int)?)null;
+        if (DraftCellWidth == draft) return;
+        DraftCellWidth = draft;
+        if (Model.TableAtLine(line - 1) is not { } table) return;
+        _grid.ForgetLayout(table);
+        var first = _document.GetLineByNumber(table.FirstLine + 1);
+        var last = _document.GetLineByNumber(table.LastLine + 1);
+        _editor.TextArea.TextView.Redraw(first.Offset, last.EndOffset - first.Offset);
+    }
+
     internal (int Line, int Lines)? CellEditorRowHeight { get; private set; }
 
     internal void SetCellEditorRowHeight(int lineNumber, int lines)
@@ -468,8 +482,9 @@ public sealed class MarkdownView : IDisposable
     internal int SingleLineCellIndent(int line, int cell)
     {
         var visual = _editor.TextArea.TextView.GetVisualLine(line);
+        int? draftWidth = DraftCellWidth is { } draft && draft.Line == line && draft.Cell == cell ? draft.Width : null;
         return visual is { Elements.Count: 1 } && visual.Elements[0] is TableRowElement row
-            ? row.SingleLineIndent(cell) : 0;
+            ? row.SingleLineIndent(cell, draftWidth) : 0;
     }
 
     /// <summary>The cell under the pointer of a table row drawn as a grid, or null.</summary>
@@ -1287,6 +1302,8 @@ internal sealed class TableGridGenerator(MarkdownView view) : VisualLineElementG
     private TableRow? _row;
     private DocumentLine? _line;
 
+    public void ForgetLayout(MarkdownTable table) => _layouts.Remove(table.FirstLine);
+
     public TableGridLayout Layout(MarkdownTable table)
     {
         var tv = view.Editor.TextArea.TextView;
@@ -1300,6 +1317,8 @@ internal sealed class TableGridGenerator(MarkdownView view) : VisualLineElementG
         if (!_layouts.TryGetValue(table.FirstLine, out var layout))
         {
             var columns = TableWrap.ColumnTexts(table, view.Source, view.Model.GetLine);
+            if (view.DraftCellWidth is { } draft && table.RowAtLine(draft.Line - 1) is not null && draft.Cell < columns.Length)
+                columns[draft.Cell].Natural = Math.Max(columns[draft.Cell].Natural, draft.Width);
             _layouts[table.FirstLine] = layout = new TableGridLayout(TableWrap.ColumnWidths(columns, available), available);
         }
         return layout;
@@ -1381,8 +1400,13 @@ internal sealed class TableRowElement(int documentLength, TableGridLayout layout
     private int ColumnOf(int cell, int line) =>
         Lines[TopLines + line].Cells is { } parts && cell < parts.Count ? parts[cell].Column : TableWrap.BorderAt(Layout.Widths, cell) + 2;
 
-    internal int SingleLineIndent(int cell) => cell < cells.Count && cells[cell].Ranges.Count == 1
-        ? ColumnOf(cell, 0) - TableWrap.BorderAt(Layout.Widths, cell) - 2 : 0;
+    internal int SingleLineIndent(int cell, int? draftWidth)
+    {
+        if (cell >= cells.Count || cells[cell].Ranges.Count != 1) return 0;
+        if (draftWidth is not int width) return ColumnOf(cell, 0) - TableWrap.BorderAt(Layout.Widths, cell) - 2;
+        int free = Math.Max(0, Layout.Widths[cell] - width);
+        return aligns[cell] switch { ColumnAlignment.Right => free, ColumnAlignment.Center => free / 2, _ => 0 };
+    }
 
     /// <summary>
     /// The cell and the position in its text at a point given in character columns and drawn line index from the

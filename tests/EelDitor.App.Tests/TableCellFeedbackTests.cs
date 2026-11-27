@@ -150,7 +150,7 @@ public class TableCellFeedbackTests
             Settle();
             w.EditTableCell(row, 0, 3);
             Settle();
-            var cell = Assert.IsType<AvaloniaEdit.TextEditor>(w.CellEditor);
+            var cell = Assert.IsAssignableFrom<AvaloniaEdit.TextEditor>(w.CellEditor);
             var wheel = overCell
                 ? cell.TranslatePoint(new Point(cell.Bounds.Width / 2, cell.Bounds.Height / 2), w)!.Value
                 : tv.TranslatePoint(new Point(tv.Bounds.Width - 12, tv.Bounds.Height / 2), w)!.Value;
@@ -172,6 +172,7 @@ public class TableCellFeedbackTests
                 Settle();
             }
             Assert.Null(w.CellEditor);
+            Assert.True(w.Editor.TextArea.IsFocused);
             Assert.Contains("!", Line(doc, row));
             doc.Document.UndoStack.MarkAsOriginalFile();
         }
@@ -195,7 +196,7 @@ public class TableCellFeedbackTests
                     w.MouseUp(point, MouseButton.Left);
                 }
                 Settle();
-                var editor = Assert.IsType<AvaloniaEdit.TextEditor>(w.CellEditor);
+                var editor = Assert.IsAssignableFrom<AvaloniaEdit.TextEditor>(w.CellEditor);
                 Assert.NotSame(previous, editor);
                 Assert.Same(w, TopLevel.GetTopLevel(editor));
                 Assert.Equal((line, line % 2), View(w).CurrentCell);
@@ -225,12 +226,14 @@ public class TableCellFeedbackTests
             return tv.GetVisualPosition(editor.TextArea.Caret.Position, VisualYPosition.LineTop) - tv.ScrollOffset;
         }
         var before = CaretPoint();
+        double originalHeight = editor.Height;
         editor.TextArea.PerformTextInput(" ");
         Settle();
         w.UpdateLayout();
         var afterOneSpace = CaretPoint();
-        Assert.True(afterOneSpace.Y > before.Y);
-        Assert.Equal(grid.WideSpaceWidth, afterOneSpace.X, 1);
+        Assert.Equal(before.Y, afterOneSpace.Y, 1);
+        Assert.InRange(Math.Abs(originalHeight - editor.Height), 0, 2);
+        Assert.Equal(grid.WideSpaceWidth, afterOneSpace.X - before.X, 1);
 
         string spaces = new(' ', 9);
         editor.TextArea.PerformTextInput(spaces[1..]);
@@ -240,11 +243,11 @@ public class TableCellFeedbackTests
         Assert.Equal("hello" + spaces, editor.Text);
         Assert.Equal("| left | hello |", Line(doc, 3));
         var cell = View(w).CellRect(3, 1)!.Value;
-        Assert.True(CaretPoint().Y > afterOneSpace.Y);
+        Assert.Equal(afterOneSpace.Y, CaretPoint().Y, 1);
         Assert.InRange(CaretPoint().X + 2 * grid.WideSpaceWidth, 0, cell.Width);
         Assert.True(tv.Bounds.Width - CaretPoint().X >= 2,
             $"The caret needs room inside the text viewport ({tv.Bounds.Width} DIPs).");
-        Assert.True(View(w).CellEditorRowHeight?.Lines >= 3);
+        Assert.Equal(1, View(w).CellEditorRowHeight?.Lines);
 
         w.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, null);
         Settle();
@@ -299,6 +302,32 @@ public class TableCellFeedbackTests
         if (!hasLineBelow) doc.Document.UndoStack.Undo();
         Assert.Equal(source, doc.Document.Text);
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public void EndingCellEditByKeyboard_ReturnsFocusToTheDocument()
+    {
+        var (w, _) = Open("| A | B |\n|---|---|\n| first | last |\n\nbelow\n");
+        try
+        {
+            foreach (var (key, modifiers, line, column) in new[]
+            {
+                (Key.Escape, RawInputModifiers.None, 3, 0),
+                (Key.Enter, RawInputModifiers.Control, 3, 1),
+                (Key.Tab, RawInputModifiers.None, 3, 1),
+                (Key.Tab, RawInputModifiers.Shift, 1, 0),
+            })
+            {
+                w.EditTableCell(line, column, 0);
+                Settle();
+                Assert.True(w.CellEditor?.TextArea.IsFocused);
+                w.KeyPress(key, modifiers, PhysicalKey.None, null);
+                Settle();
+                Assert.Null(w.CellEditor);
+                Assert.True(w.Editor.TextArea.IsFocused, $"{modifiers}+{key} lost document focus.");
+            }
+        }
+        finally { w.Close(); }
     }
 
     [AvaloniaFact]

@@ -45,7 +45,9 @@ public sealed class AppSettings
     public double SidebarWidth { get; set; } = 260;
     /// <summary>The HTML / Markdown preview on the right of the text, and its width.</summary>
     public bool PreviewVisible { get; set; }
+    // Used once to migrate settings that predate the proportional divider.
     public double PreviewWidth { get; set; } = 520;
+    public double? PreviewFraction { get; set; }
     public double WindowWidth { get; set; } = 1280;
     public double WindowHeight { get; set; } = 820;
     public double? WindowX { get; set; }
