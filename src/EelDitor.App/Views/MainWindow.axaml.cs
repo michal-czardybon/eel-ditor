@@ -1,3 +1,4 @@
+using Avalonia.VisualTree;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -411,6 +412,7 @@ public partial class MainWindow : Window
     internal void Activate(EditorDocument? doc)
     {
         if (ReferenceEquals(doc, _active)) return;
+        CloseCellEditor();
         // The comparison belongs to the document it was opened for; switching files closes it.
         if (_diffView is not null) CloseDiff();
         if (_active is not null)
@@ -568,6 +570,7 @@ public partial class MainWindow : Window
     private void SetSyntax(EditorDocument doc, string? syntax)
     {
         Activate(doc);
+        CloseCellEditor();
         doc.SyntaxOverride = syntax;
         doc.SyntaxName = "";
         _markdown?.Dispose();
@@ -655,6 +658,9 @@ public partial class MainWindow : Window
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled) return;
+        if (_cellEditorHost is { } cellHost && e.Source is Visual source
+            && cellHost.IsVisualAncestorOf(source) && e.Key is Key.Enter or Key.Escape)
+            return;
         if (e.Key == Key.Tab && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             ShowSwitcher(backwards: e.KeyModifiers.HasFlag(KeyModifiers.Shift));

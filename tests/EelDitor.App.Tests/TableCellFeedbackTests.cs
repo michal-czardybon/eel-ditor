@@ -91,6 +91,117 @@ public class TableCellFeedbackTests
     }
 
     [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TwoShiftEnters_KeepTheFirstWordVisible_AndMakeRoomInTheDocumentWhenNeeded(bool nearBottom)
+    {
+        string before = string.Concat(Enumerable.Repeat("before\n", 90));
+        string after = string.Concat(Enumerable.Repeat("after\n", 90));
+        var (w, doc) = Open(before + "\n| A | B |\n|---|---|\n| word | x |\n\n" + after);
+        try
+        {
+            const int row = 94;
+            var main = w.Editor.TextArea.TextView;
+            var outline = main.GetOrConstructVisualLine(doc.Document.GetLineByNumber(row));
+            double y = nearBottom ? main.Bounds.Height - 3 * main.DefaultLineHeight : 3 * main.DefaultLineHeight;
+            w.Editor.SetVerticalOffset(outline.VisualTop - y);
+            Settle();
+            double start = main.ScrollOffset.Y;
+
+            var point = GridPoint(w, row, 0, 3);
+            for (int click = 0; click < 2; click++)
+            {
+                w.MouseDown(point, MouseButton.Left);
+                w.MouseUp(point, MouseButton.Left);
+            }
+            Settle();
+            var editor = w.CellEditor!;
+            Assert.Equal(start, main.ScrollOffset.Y, 1);
+            editor.CaretOffset = editor.Document.TextLength;
+            CellKey(w, Key.Enter, KeyModifiers.Shift);
+            CellKey(w, Key.Enter, KeyModifiers.Shift);
+            var tv = editor.TextArea.TextView;
+            Assert.Equal("word\n\n", editor.Text.Replace("\r\n", "\n"));
+            Assert.Equal("| word<br><br> | x |", Line(doc, row));
+            Assert.Equal(0, tv.ScrollOffset.Y, 1);
+            tv.EnsureVisualLines();
+            Assert.Contains(tv.VisualLines, line => line.FirstDocumentLine.LineNumber == 1);
+            if (nearBottom) Assert.True(main.ScrollOffset.Y > start);
+            else Assert.Equal(start, main.ScrollOffset.Y, 1);
+            CellKey(w, Key.Enter, KeyModifiers.Control);
+            doc.Document.UndoStack.MarkAsOriginalFile();
+        }
+        finally { w.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void WheelOutsideTheCell_MovesTheEditorUntilTheRowLeavesTheViewport()
+    {
+        string rows = string.Concat(Enumerable.Range(0, 100).Select(i => $"| item{i} | x |\n"));
+        var (w, doc) = Open("| A | B |\n|---|---|\n" + rows);
+        try
+        {
+            var tv = w.Editor.TextArea.TextView;
+            const int row = 24;
+            double target = tv.GetVisualTopByDocumentLine(row) - tv.Bounds.Height / 2;
+            w.Editor.SetVerticalOffset(target);
+            Settle();
+            w.EditTableCell(row, 0, 3);
+            Settle();
+            var cell = Assert.IsType<AvaloniaEdit.TextEditor>(w.CellEditor);
+            var wheel = tv.TranslatePoint(new Point(tv.Bounds.Width - 12, tv.Bounds.Height / 2), w)!.Value;
+            double before = tv.ScrollOffset.Y;
+            var start = tv.PointToClient(cell.PointToScreen(default));
+            w.MouseWheel(wheel, new Vector(0, -1));
+            Settle();
+            Assert.Same(cell, w.CellEditor);
+            Assert.True(cell.TextArea.IsFocused);
+            double delta = tv.ScrollOffset.Y - before;
+            Assert.True(delta > 0);
+            var now = tv.PointToClient(cell.PointToScreen(default));
+            Assert.InRange(Math.Abs(start.Y - now.Y - delta), 0, 2);
+            cell.TextArea.PerformTextInput("!");
+            for (int i = 0; i < 20 && w.CellEditor is not null; i++)
+            {
+                w.MouseWheel(wheel, new Vector(0, -1));
+                Settle();
+            }
+            Assert.Null(w.CellEditor);
+            Assert.Contains("!", Line(doc, row));
+            doc.Document.UndoStack.MarkAsOriginalFile();
+        }
+        finally { w.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void DoubleClickingGridCellsFromBottomToTop_ReplacesEachEditorInsideTheMainWindow()
+    {
+        string rows = string.Concat(Enumerable.Range(0, 18).Select(i => $"| left{i} | right{i} |\n"));
+        var (w, doc) = Open("| A | B |\n|---|---|\n" + rows);
+        try
+        {
+            AvaloniaEdit.TextEditor? previous = null;
+            for (int line = 20; line >= 3; line--)
+            {
+                var point = GridPoint(w, line, line % 2, 1);
+                for (int click = 0; click < 2; click++)
+                {
+                    w.MouseDown(point, MouseButton.Left);
+                    w.MouseUp(point, MouseButton.Left);
+                }
+                Settle();
+                var editor = Assert.IsType<AvaloniaEdit.TextEditor>(w.CellEditor);
+                Assert.NotSame(previous, editor);
+                Assert.Same(w, TopLevel.GetTopLevel(editor));
+                Assert.Equal((line, line % 2), View(w).CurrentCell);
+                previous = editor;
+            }
+            Assert.Equal("| A | B |\n|---|---|\n" + rows, doc.Document.Text);
+        }
+        finally { w.Close(); }
+    }
+
+    [AvaloniaTheory]
     [InlineData(13)]
     [InlineData(6)]
     public void TrailingSpaces_KeepTheCaretInsideTheGrid_AndAreKeptWhenTypingContinues(int fontSize)
@@ -103,22 +214,20 @@ public class TableCellFeedbackTests
         var editor = w.CellEditor!;
         var grid = w.Editor.TextArea.TextView;
         var tv = editor.TextArea.TextView;
-        double CaretX()
+        Point CaretPoint()
         {
             tv.EnsureVisualLines();
-            var caret = tv.GetVisualPosition(editor.TextArea.Caret.Position, VisualYPosition.LineTop);
-            return caret.X - tv.HorizontalOffset + 2 * grid.WideSpaceWidth;
+            return tv.GetVisualPosition(editor.TextArea.Caret.Position, VisualYPosition.LineTop) - tv.ScrollOffset;
         }
-        double before = CaretX();
+        var before = CaretPoint();
         editor.TextArea.PerformTextInput(" ");
         Settle();
         w.UpdateLayout();
-        double afterOneSpace = CaretX();
-        double minimumStep = fontSize == 13 ? grid.WideSpaceWidth / 2 : 0;
-        Assert.True(afterOneSpace > before + minimumStep,
-            $"Caret moved from {before} to {afterOneSpace}, character width {grid.WideSpaceWidth}, offset {editor.CaretOffset}.");
+        var afterOneSpace = CaretPoint();
+        Assert.True(afterOneSpace.Y > before.Y);
+        Assert.Equal(grid.WideSpaceWidth, afterOneSpace.X, 1);
 
-        string spaces = new(' ', 20);
+        string spaces = new(' ', 9);
         editor.TextArea.PerformTextInput(spaces[1..]);
         Settle();
         w.UpdateLayout();
@@ -126,17 +235,30 @@ public class TableCellFeedbackTests
         Assert.Equal("hello" + spaces, editor.Text);
         Assert.Equal("| left | hello |", Line(doc, 3));
         var cell = View(w).CellRect(3, 1)!.Value;
-        Assert.InRange(CaretX(), before + minimumStep, cell.Width);
-        Assert.True(tv.Bounds.Width - (CaretX() - 2 * grid.WideSpaceWidth) >= 2,
+        Assert.True(CaretPoint().Y > afterOneSpace.Y);
+        Assert.InRange(CaretPoint().X + 2 * grid.WideSpaceWidth, 0, cell.Width);
+        Assert.True(tv.Bounds.Width - CaretPoint().X >= 2,
             $"The caret needs room inside the text viewport ({tv.Bounds.Width} DIPs).");
+        Assert.True(View(w).CellEditorRowHeight?.Lines >= 3);
 
-        CellKey(w, Key.Left);
-        Assert.Equal(24, editor.CaretOffset);
-        CellKey(w, Key.Right);
-        Assert.Equal(25, editor.CaretOffset);
-        editor.TextArea.PerformTextInput("world");
+        w.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, null);
         Settle();
-        Assert.Equal("| left | hello" + spaces + "world |", Line(doc, 3));
+        Assert.Equal(13, editor.CaretOffset);
+        w.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+        Settle();
+        Assert.Equal(14, editor.CaretOffset);
+        editor.TextArea.PerformTextInput("n");
+        Settle();
+        Assert.Equal("hello" + spaces + "n", editor.Text);
+        Assert.Equal("| left | hello" + spaces + "n |", Line(doc, 3));
+        CellKey(w, Key.Enter, KeyModifiers.Control);
+        grid.EnsureVisualLines();
+        var row = Assert.IsType<TableRowElement>(Assert.Single(grid.GetVisualLine(3).Elements));
+        Assert.Equal(9, WhitespaceMarks.GridMarks(row, spaces: true, lineEnds: false).Count(m => m.Character == ' '));
+        w.EditTableCell(3, 1, 0);
+        Assert.Equal("hello" + spaces + "n", w.CellEditor!.Text);
+        CellKey(w, Key.Enter, KeyModifiers.Control);
+        doc.Document.UndoStack.MarkAsOriginalFile();
         w.Close();
     }
 
@@ -172,6 +294,25 @@ public class TableCellFeedbackTests
         if (!hasLineBelow) doc.Document.UndoStack.Undo();
         Assert.Equal(source, doc.Document.Text);
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public void RepeatedDownFromAnEditedCell_ContinuesIntoTheDocument()
+    {
+        var (w, _) = Open("| A | B |\n|---|---|\n| first | x |\n| last | y |\n\nbelow\nnext\n");
+        try
+        {
+            w.EditTableCell(3, 0, 0);
+            Settle();
+            for (int line = 4; line <= 7; line++)
+            {
+                w.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                Settle();
+                Assert.Equal(line, w.Editor.TextArea.Caret.Line);
+                if (line >= 5) Assert.True(w.Editor.TextArea.IsFocused);
+            }
+        }
+        finally { w.Close(); }
     }
 
     [AvaloniaTheory]

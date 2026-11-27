@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.3.4
+
+- **NEW:** Rename files from the Open Files panel and compare the editor buffer directly with the file on disk.
+- **FIXED:** The HTML preview follows the visible Markdown lines and updates the affected sections. Large files load without waiting for a full preview layout, and switching documents clears the old preview.
+- **FIXED:** Opening a table cell keeps its wrapping. Spaces use their full width, wrap normally, and remain visible with Show All Characters. The editor keeps the caret and cell outline visible as the cell grows.
+- **FIXED:** Double-clicking successive cells no longer opens separate popup windows. The cell editor follows document scrolling and finishes editing when its anchor leaves the viewport.
+- **FIXED:** Down continues through the document after leaving a table. Cut transfers the selected cells to the clipboard and clears their contents.
+- **FIXED:** Typing in a fixed-width paragraph moves overflow into the following line when it fits.
+
 ## 0.3.3
 
 - **NEW:** Shift-click and Shift+arrow select rectangular blocks in wrapped tables. Ctrl-click starts a fresh cell selection or opens the link under the pointer.

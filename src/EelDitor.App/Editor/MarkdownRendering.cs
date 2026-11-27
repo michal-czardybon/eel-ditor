@@ -61,15 +61,18 @@ public sealed class MarkdownView : IDisposable
     private readonly LongLineGenerators _longLines;
     private readonly GridTextSelection _gridSelection;
     private readonly IBrush? _caretBrush;
+    private readonly bool _cellContent;
     private bool _disposed;
 
-    public MarkdownView(TextEditor editor, TextDocument document, EditorPalette palette, string? baseDirectory = null)
+    public MarkdownView(TextEditor editor, TextDocument document, EditorPalette palette, string? baseDirectory = null,
+        bool cellContent = false)
     {
         _editor = editor;
         _document = document;
+        _cellContent = cellContent;
         BaseDirectory = baseDirectory;
         Source = new DocumentLineSource(document);
-        Model = MarkdownDocument.Parse(Source);
+        Model = ParseModel();
         _padding = new PaddingGenerator(this);
         _hidden = new HiddenMarkupGenerator(this);
         _colorizer = new MarkdownColorizer(this, palette);
@@ -423,9 +426,18 @@ public sealed class MarkdownView : IDisposable
     /// <summary>Grid layout of a table, recomputed when the model or the available width changes.</summary>
     internal TableGridLayout? GridLayout(MarkdownTable table) => _grid.Layout(table);
 
-    /// <summary>
-    /// The rectangle of a cell in text-view coordinates (for the cell editor), or null when the row is not visible.
-    /// </summary>
+    internal (int Line, int Lines)? CellEditorRowHeight { get; private set; }
+
+    internal void SetCellEditorRowHeight(int lineNumber, int lines)
+    {
+        var height = lines > 0 ? (lineNumber, lines) : ((int, int)?)null;
+        if (CellEditorRowHeight == height) return;
+        CellEditorRowHeight = height;
+        if (lineNumber <= _document.LineCount)
+            _editor.TextArea.TextView.Redraw(_document.GetLineByNumber(lineNumber));
+    }
+
+    /// <summary>The rectangle of a cell in text-view coordinates, or null when the row is not visible.</summary>
     public Rect? CellRect(int lineNumber, int cellIndex)
     {
         var tv = _editor.TextArea.TextView;
@@ -554,13 +566,12 @@ public sealed class MarkdownView : IDisposable
         if (e.KeyModifiers == KeyModifiers.None && e.ClickCount == 2 && GridCellAt(e) is { } cell
             && Model.TableAtLine(cell.Line - 1)?.RowAtLine(cell.Line - 1)?.Kind != MdLineKind.TableSeparator)
         {
-            // The caret goes into the edited cell's text, so that cell stays the current one.
-            var line = _document.GetLineByNumber(cell.Line);
-            int column = Model.TableAtLine(cell.Line - 1)?.RowAtLine(cell.Line - 1) is { } row && cell.Cell < row.Cells.Count
-                ? row.Cells[cell.Cell].ContentStart(_document.GetText(line)) : 0;
-            _editor.TextArea.Caret.Offset = line.Offset + column;
-            CellEditRequested?.Invoke(cell.Line, cell.Cell, cell.Offset);
             e.Handled = true;
+            // Finish routing the pointer event before changing focus or the popup tree.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_disposed) CellEditRequested?.Invoke(cell.Line, cell.Cell, cell.Offset);
+            }, DispatcherPriority.Input);
             return;
         }
         if (e.KeyModifiers == KeyModifiers.None)
@@ -625,12 +636,14 @@ public sealed class MarkdownView : IDisposable
             if (_modelStale)
             {
                 _modelStale = false;
-                _model = MarkdownDocument.Parse(Source);
+                _model = ParseModel();
             }
             return _model;
         }
         private set { _model = value; _modelStale = false; }
     }
+
+    private MarkdownDocument ParseModel() => _cellContent ? MarkdownDocument.ParseCell(Source) : MarkdownDocument.Parse(Source);
 
     public event EventHandler? ModelChanged;
 
@@ -887,57 +900,46 @@ internal sealed class HiddenElement(int documentLength) : WholeElement(documentL
         new ZeroWidthRun(TextRunProperties, 0, RunLength(startVisualColumn));
 }
 
-/// <summary>
-/// The grid trims trailing whitespace. Draw it at its regular width until it reaches the available space.
-/// </summary>
-internal sealed class CellTrailingWhitespaceGenerator(MarkdownView view, int columns) : VisualLineElementGenerator
+/// <summary>Gives each space its own full-width, wrappable caret stop in the cell editor.</summary>
+internal sealed class CellSpaceGenerator : VisualLineElementGenerator
 {
-    internal const double ExtraWrapColumns = 0.9;
-    public int Columns { get; set; } = columns;
-
-    private int _start;
-    private int _length;
-    private double _scale;
+    private int _lineOffset;
+    private string _text = "";
 
     public override void StartGeneration(ITextRunConstructionContext context)
     {
         base.StartGeneration(context);
         var line = context.VisualLine.FirstDocumentLine;
-        var text = context.Document.GetText(line.Offset, line.Length);
-        int trimmedLength = text.AsSpan().TrimEnd().Length;
-        _start = line.Offset + trimmedLength;
-        _length = line.Length - trimmedLength;
-        if (_length == 0) return;
-
-        var render = view.RenderFor(line);
-        string shown = new(Enumerable.Range(0, trimmedLength).Where(i => !render.IsHidden(i)).Select(i => text[i]).ToArray());
-        var (start, length) = TableWrap.WrapRanges(shown, Columns)[^1];
-        int used = TextWidth.Of(shown.AsSpan(start, length));
-        // Reserve a fixed amount for the caret and layout rounding, even at small font sizes.
-        double charWidth = Math.Max(1, context.TextView.WideSpaceWidth);
-        double allowance = Math.Clamp(ExtraWrapColumns - 3 / charWidth, 0.1, 0.6);
-        _scale = Math.Min(1, (Math.Max(0, Columns - used) + allowance) / _length);
+        _lineOffset = line.Offset;
+        _text = context.Document.GetText(line);
     }
 
-    public override int GetFirstInterestedOffset(int startOffset) =>
-        _length > 0 && _scale < 1 && startOffset <= _start ? _start : -1;
-
-    public override VisualLineElement? ConstructElement(int offset) =>
-        offset == _start && _length > 0 && _scale < 1 ? new TrailingWhitespaceElement(CurrentContext.VisualLine, _length, _scale) : null;
-
-    private sealed class TrailingWhitespaceElement(VisualLine line, int length, double scale) : VisualLineText(line, length)
+    public override int GetFirstInterestedOffset(int startOffset)
     {
-        // One run per space gives the formatter a caret stop at each offset.
-        public override TextRun CreateTextRun(int startVisualColumn, ITextRunConstructionContext context) =>
-            new TrailingSpaceRun(TextRunProperties, scale * context.TextView.WideSpaceWidth);
+        for (int i = startOffset - _lineOffset; i < _text.Length; i++)
+            if (_text[i] == ' ' && (i == 0 || _text[i - 1] == ' ' || i == _text.Length - 1 || _text[i + 1] == ' '))
+                return _lineOffset + i;
+        return -1;
     }
 
-    private sealed class TrailingSpaceRun(TextRunProperties properties, double width) : DrawableTextRun
+    public override VisualLineElement ConstructElement(int offset) =>
+        new CellSpaceElement(CurrentContext.VisualLine);
+
+    private sealed class CellSpaceElement(VisualLine line) : VisualLineText(line, 1)
+    {
+        public override TextRun CreateTextRun(int startVisualColumn, ITextRunConstructionContext context)
+        {
+            var view = context.TextView;
+            return new CellSpaceRun(TextRunProperties, view.WideSpaceWidth, view.DefaultLineHeight, view.DefaultBaseline);
+        }
+    }
+
+    private sealed class CellSpaceRun(TextRunProperties properties, double width, double height, double baseline) : DrawableTextRun
     {
         public override int Length => 1;
         public override TextRunProperties Properties => properties;
-        public override Size Size => new(width, 0);
-        public override double Baseline => 0;
+        public override Size Size => new(width, height);
+        public override double Baseline => baseline;
         public override void Draw(DrawingContext drawingContext, Point origin) { }
     }
 }
@@ -1302,7 +1304,9 @@ internal sealed class TableGridGenerator(MarkdownView view) : VisualLineElementG
             aligns.Add(c < _table.Alignments.Count ? _table.Alignments[c] : ColumnAlignment.None);
         }
         bool first = _row.LineIndex == _table.FirstLine, last = _row.LineIndex == _table.LastLine;
-        return new TableRowElement(_lineLength, layout, cells, aligns, _row.Kind, first, last, view.Palette, view.CurrentCellOf(_line));
+        int minimumLines = view.CellEditorRowHeight is { } edit && edit.Line == _line.LineNumber ? edit.Lines : 0;
+        return new TableRowElement(_lineLength, layout, cells, aligns, _row.Kind, first, last, view.Palette,
+            view.CurrentCellOf(_line), minimumLines);
     }
 }
 
@@ -1317,7 +1321,8 @@ internal sealed record GridCell(string Text, MdStyle[] Styles, List<(int Start, 
 }
 
 internal sealed class TableRowElement(int documentLength, TableGridLayout layout, List<GridCell> cells,
-    List<ColumnAlignment> aligns, MdLineKind kind, bool first, bool last, EditorPalette palette, int? currentCell = null) : VisualLineElement(1, documentLength)
+    List<ColumnAlignment> aligns, MdLineKind kind, bool first, bool last, EditorPalette palette, int? currentCell = null,
+    int minimumLines = 0) : VisualLineElement(1, documentLength)
 {
     /// <summary>The cell the caret is in (highlighted), or null.</summary>
     public int? CurrentCell { get; } = currentCell;
@@ -1331,7 +1336,8 @@ internal sealed class TableRowElement(int documentLength, TableGridLayout layout
     public MdLineKind Kind => kind;
 
     /// <summary>The drawn lines (borders and text lines).</summary>
-    public List<BoxLines.Line> Lines => _lines ??= BoxLines.For(Layout.Widths, cells.Select(c => c.Lines).ToList(), aligns, kind, first, last);
+    public List<BoxLines.Line> Lines => _lines ??= BoxLines.For(Layout.Widths, cells.Select(c => c.Lines).ToList(),
+        aligns, kind, first, last, minimumLines);
 
     /// <summary>Drawn lines above the first text line (the table's top border).</summary>
     private int TopLines => kind != MdLineKind.TableSeparator && first ? 1 : 0;
@@ -1443,7 +1449,8 @@ internal static class BoxLines
     /// <summary>One drawn line: the text, and whether it is a border (drawn dim) or a text line (cells).</summary>
     public readonly record struct Line(string Text, bool Border, List<(int Column, StyledLine Text)>? Cells);
 
-    public static List<Line> For(int[] widths, List<List<StyledLine>> cells, List<ColumnAlignment> aligns, MdLineKind kind, bool first, bool last)
+    public static List<Line> For(int[] widths, List<List<StyledLine>> cells, List<ColumnAlignment> aligns, MdLineKind kind,
+        bool first, bool last, int minimumLines)
     {
         string Rule(char left, char fill, char cross, char right) =>
             left + string.Join(cross, widths.Select(w => new string(fill, w + 2))) + right;
@@ -1454,7 +1461,7 @@ internal static class BoxLines
             return lines;
         }
         if (first) lines.Add(new Line(Rule('+', '-', '+', '+'), true, null));
-        int height = Math.Max(1, cells.Max(c => c.Count));
+        int height = Math.Max(Math.Max(1, minimumLines), cells.Max(c => c.Count));
         for (int l = 0; l < height; l++)
         {
             var parts = new List<(int, StyledLine)>();

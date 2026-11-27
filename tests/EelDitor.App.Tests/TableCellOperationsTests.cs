@@ -450,7 +450,7 @@ public class TableCellOperationsTests
     }
 
     [AvaloniaFact]
-    public void WrappedCell_ColumnGrowsInTheInputTurn_AndOnlyExplicitNewlinesBreakShortText()
+    public void WrappedCell_ColumnGrowsInTheInputTurn_AndSpacesWrapAtFullWidth()
     {
         var (w, doc) = Open("| a | b |\n|---|---|\n| x | keep |\n", wrap: true);
         w.EditTableCell(3, 0);
@@ -468,7 +468,7 @@ public class TableCellOperationsTests
         cell.TextArea.PerformTextInput("     ");
         w.UpdateLayout();
         tv.EnsureVisualLines();
-        Assert.Single(tv.GetVisualLine(1).TextLines);
+        Assert.Equal(2, tv.GetVisualLine(1).TextLines.Count);
         Assert.Equal("abcdefghijk     ", cell.Text);
         cell.TextArea.PerformTextInput("z");
         Assert.Equal("abcdefghijk     z", GridRow(w, 3).Cells[0].Text);

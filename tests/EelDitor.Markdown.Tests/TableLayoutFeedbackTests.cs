@@ -101,7 +101,7 @@ public class TableLayoutFeedbackTests
         const string line = "| a <br/> b |";
         var doc = MarkdownDocument.Parse("| h |\n|---|\n" + line);
         var (text, splits) = TableCellEdit.CellEditorText(line, doc.Tables[0].Rows[2].Cells[0], doc.GetLine(2));
-        Assert.Equal("a\nb", text);
+        Assert.Equal("a \n b", text);
         Assert.Empty(splits);
     }
 }

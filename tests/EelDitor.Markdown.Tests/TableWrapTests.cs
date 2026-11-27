@@ -69,7 +69,8 @@ public class TableWrapStyleTests
     public void WrapRanges_PointIntoTheText()
     {
         var r = TableWrap.WrapRanges("ala ma  kota", 6);
-        Assert.Equal([(0, 6), (8, 4)], r);
+        Assert.Equal([(0, 6), (6, 6)], r);
+        Assert.Equal(["word    ", "     n"], TableWrap.WrapCell("word" + new string(' ', 9) + "n", 8));
     }
 
     [Theory]
@@ -90,11 +91,11 @@ public class TableWrapStyleTests
         var row = md.Tables[0].Rows[2];
         var render = md.GetLine(2);
         var (text, styles) = TableWrap.StyledCellText(line, row.Cells[0], render);
-        Assert.Equal("jeden\ndwa\ntrzy", text);
+        Assert.Equal("jeden \n dwa\ntrzy", text);
         Assert.Equal(MdStyle.Bold, styles[text.IndexOf("dwa", StringComparison.Ordinal)]);
         Assert.Equal("x<br>y", TableWrap.CellText(line, row.Cells[1], render));
-        Assert.Equal([5, 6], TableWrap.NaturalWidths(md.Tables[0], new StringLineSource("| a | b |\n|---|---|\n" + line), md.GetLine));
-        Assert.Equal(["jeden", "dwa", "trzy"], TableWrap.WrapCell(text, 10));
+        Assert.Equal([6, 6], TableWrap.NaturalWidths(md.Tables[0], new StringLineSource("| a | b |\n|---|---|\n" + line), md.GetLine));
+        Assert.Equal(["jeden ", " dwa", "trzy"], TableWrap.WrapCell(text, 10));
         Assert.Equal(["ab", "cd", "", "e"], TableWrap.WrapCell("ab cd\n\ne", 2));
     }
 }

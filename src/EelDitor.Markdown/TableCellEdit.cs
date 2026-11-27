@@ -34,7 +34,6 @@ public static partial class TableCellEdit
         foreach (var br in render.Breaks.Where(b => b.Start >= cs && b.End <= ce).OrderBy(b => b.Start))
         {
             sb.Append(line, at, br.Start - at);
-            while (sb.Length > 0 && sb[^1] == ' ') sb.Length--;
             // The styles running over the break, outermost first, with their markers as written.
             var open = render.Styles
                 .Where(s => s.Start <= br.Start && s.End >= br.End && (s.Style & SplittableAtBreak) != 0 && (s.Style & (MdStyle.Code | MdStyle.Link)) == 0)
@@ -46,12 +45,18 @@ public static partial class TableCellEdit
                 .ToList();
             string close = string.Concat(Enumerable.Reverse(open).Select(x => line.Substring(x.Closing.Start, x.Closing.Length)));
             string reopen = string.Concat(open.Select(x => line.Substring(x.Opening.Start, x.Opening.Length)));
-            sb.Append(close);
+            int closeAt = sb.Length;
+            while (closeAt > 0 && sb[closeAt - 1] == ' ') closeAt--;
+            sb.Insert(closeAt, close);
             int newline = sb.Length;
-            sb.Append('\n').Append(reopen);
+            sb.Append('\n');
             if (open.Count > 0) splits.Add(new SplitBreak(newline, close, reopen));
             at = br.End;
-            while (at < ce && line[at] == ' ') at++;
+            if (reopen.Length > 0)
+            {
+                while (at < ce && line[at] == ' ') sb.Append(line[at++]);
+                sb.Append(reopen);
+            }
         }
         sb.Append(line, at, ce - at);
         return (sb.ToString(), splits);
@@ -67,10 +72,14 @@ public static partial class TableCellEdit
         foreach (var s in newlines.OrderByDescending(s => s.Newline))
         {
             int n = s.Newline;
-            if (n < s.Close.Length || n >= text.Length || text[n] != '\n') continue;
-            if (string.CompareOrdinal(text, n - s.Close.Length, s.Close, 0, s.Close.Length) != 0) continue;
-            if (n + 1 + s.Open.Length > text.Length || string.CompareOrdinal(text, n + 1, s.Open, 0, s.Open.Length) != 0) continue;
-            text = text[..(n - s.Close.Length)] + "\n" + text[(n + 1 + s.Open.Length)..];
+            if (n < 0 || n >= text.Length || text[n] != '\n') continue;
+            int before = n, after = n + 1;
+            while (before > 0 && text[before - 1] == ' ') before--;
+            while (after < text.Length && text[after] == ' ') after++;
+            int close = before - s.Close.Length;
+            if (close < 0 || string.CompareOrdinal(text, close, s.Close, 0, s.Close.Length) != 0) continue;
+            if (after + s.Open.Length > text.Length || string.CompareOrdinal(text, after, s.Open, 0, s.Open.Length) != 0) continue;
+            text = text.Remove(after, s.Open.Length).Remove(close, s.Close.Length);
         }
         return text;
     }
@@ -91,9 +100,9 @@ public static partial class TableCellEdit
         var (row, _) = ParseRow(line, headerLine, separatorLine, isHeader);
         if (row is null || cellIndex >= row.Cells.Count) return new Result(null, Problem.CellCount);
         var cell = row.Cells[cellIndex];
-        // Keep blank lines at either end so the rendered row grows as soon as the user presses Enter.
-        string source = EscapeBarePipes(string.Join("<br>", newSource.Replace("\r\n", "\n").Replace('\r', '\n')
-            .Split('\n').Select(part => part.Trim())));
+        // Outer spaces are Markdown cell padding. Spaces next to an internal break belong to the cell.
+        // Encode the breaks before trimming so that blank lines at either end are preserved.
+        string source = EscapeBarePipes(newSource.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "<br>").Trim());
         var problem = Problem.CellCount;
         string safe = EscapeUnmatchedBackticks(source);
         foreach (string body in new[] { source, safe, DoubleTrailingBackslash(safe) })

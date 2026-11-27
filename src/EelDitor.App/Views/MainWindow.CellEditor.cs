@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -35,22 +34,20 @@ namespace EelDitor.App.Views;
 /// </summary>
 public partial class MainWindow
 {
-    private Popup? _cellPopup;
+    private Border? _cellEditorHost;
+    private Action? _endCellEdit;
     private TextEditor? _cellEditor;
     private WhitespaceMarks? _cellWhitespaceMarks;
     private MarkdownView? _cellView;
 
-    internal TextEditor? CellEditor => _cellPopup is { IsOpen: true } ? _cellEditor : null;
+    internal TextEditor? CellEditor => _cellEditor;
 
     internal MarkdownView? CellViewForTests => CellEditor is null ? null : _cellView;
 
     internal string? CellEditorError { get; private set; }
 
     /// <summary>Ends a cell edit (keeping it, as a click elsewhere does).</summary>
-    private void CloseCellEditor()
-    {
-        if (_cellPopup is { IsOpen: true } popup) popup.IsOpen = false;
-    }
+    private void CloseCellEditor() => _endCellEdit?.Invoke();
 
     /// <summary>The keyboard goes back to the text: the cell being edited, or the editor.</summary>
     private void FocusEditor()
@@ -67,19 +64,47 @@ public partial class MainWindow
     /// </summary>
     private void SetupCellEditorDismiss()
     {
+        ScrollViewer.SetBringIntoViewOnFocusChange(Editor.TextArea, false);
+        bool gridCaretScrollPosted = false;
+        Editor.TextArea.AddHandler(RequestBringIntoViewEvent, (_, e) =>
+        {
+            if (_markdown?.CaretGridRow is null) return;
+            e.Handled = true;
+            if (gridCaretScrollPosted || CellEditor is not null) return;
+            gridCaretScrollPosted = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                gridCaretScrollPosted = false;
+                if (CellEditor is null && _markdown?.CaretGridRow is { } row)
+                    RevealGridRow(row.LineNumber);
+            }, DispatcherPriority.Background);
+        }, RoutingStrategies.Bubble);
         AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (_cellPopup is not { IsOpen: true } popup || e.Source is not Avalonia.Visual source) return;
+            if (_cellEditorHost is not { } host || e.Source is not Avalonia.Visual source) return;
             // A click in a popup (the cell editor itself, an open menu's items, a context menu) reaches this window's
             // handlers too, but it is not a click elsewhere in the window: the menu items are in a popup of their own,
             // not under the menu bar, so they closed the editor and a style from the menu went to the whole cell.
             if (TopLevel.GetTopLevel(source) is { } top && !ReferenceEquals(top, this)) return;
-            if (popup.Child is { } child && (ReferenceEquals(child, source) || child.IsVisualAncestorOf(source))) return;
+            if (ReferenceEquals(host, source) || host.IsVisualAncestorOf(source)) return;
             if (Toolbar.IsVisualAncestorOf(source) || MainMenu.IsVisualAncestorOf(source)) return;
-            popup.IsOpen = false;
+            // Let Avalonia finish routing the click before removing the focused overlay.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_cellEditorHost, host)) CloseCellEditor();
+            }, DispatcherPriority.Input);
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
-        // The popup is a window of its own, above the others: it must not stay when the user goes to another program.
+        // Leaving the window ends the edit, just like clicking outside the cell.
         Deactivated += (_, _) => Dispatcher.UIThread.Post(() => { if (!IsActive) CloseCellEditor(); });
+    }
+
+    private void RevealGridRow(int lineNumber)
+    {
+        var tv = Editor.TextArea.TextView;
+        double top = tv.GetVisualTopByDocumentLine(lineNumber);
+        double offset = tv.ScrollOffset.Y;
+        double target = top < offset ? top : Math.Max(offset, top - tv.Bounds.Height + tv.DefaultLineHeight);
+        if (Math.Abs(target - offset) > 0.5) Editor.SetVerticalOffset(target);
     }
 
     /// <summary>F2: edit the current cell.</summary>
@@ -100,7 +125,7 @@ public partial class MainWindow
     /// <param name="shownOffset">Where the caret goes in the cell's shown text (a double click); null: all selected.</param>
     internal void EditTableCell(int lineNumber, int cellIndex, int? shownOffset = null)
     {
-        if (_cellPopup is { IsOpen: true }) _cellPopup.IsOpen = false; // saves the open one
+        CloseCellEditor();
         if (_markdown is not { } view || Editor.IsReadOnly || lineNumber < 1 || lineNumber > Editor.Document.LineCount) return;
         var row = view.Model.TableAtLine(lineNumber - 1)?.RowAtLine(lineNumber - 1);
         if (row is null || row.Kind == MdLineKind.TableSeparator || row.Cells.Count == 0) return;
@@ -112,9 +137,15 @@ public partial class MainWindow
             Editor.CaretOffset = l.Offset + row.Cells[cellIndex].ContentStart(Editor.Document.GetText(l));
         }
 
-        Editor.ScrollTo(lineNumber, 1);
         Editor.TextArea.TextView.EnsureVisualLines();
-        if (view.CellRect(lineNumber, cellIndex) is not { } rect) return;
+        var bounds = view.CellRect(lineNumber, cellIndex);
+        if (bounds is null)
+        {
+            RevealGridRow(lineNumber);
+            Editor.UpdateLayout();
+            bounds = view.CellRect(lineNumber, cellIndex);
+        }
+        if (bounds is not { } rect) return;
         var line = Editor.Document.GetLineByNumber(lineNumber);
         string lineText = Editor.Document.GetText(line);
         var cell = row.Cells[cellIndex];
@@ -127,28 +158,44 @@ public partial class MainWindow
         var table = view.Model.TableAtLine(lineNumber - 1);
         int? gridColumns = view.TablesAsGrid && table is not null && view.GridLayout(table) is { } layout && cellIndex < layout.Widths.Length
             ? layout.Widths[cellIndex] : null;
+        var mainView = Editor.TextArea.TextView;
+        if (gridColumns is not null && rect.Y < 2)
+        {
+            // Scrolling to a tall row can leave its first visual line above the viewport.
+            // Anchor the popup at the first line, then scroll to the requested caret inside it.
+            Editor.SetVerticalOffset(mainView.ScrollOffset.Y + rect.Y - mainView.DefaultLineHeight);
+            Editor.UpdateLayout();
+            if (view.CellRect(lineNumber, cellIndex) is { } visible) rect = visible;
+        }
         var (width, height) = gridColumns is int columns ? GridCellEditorSize(original, columns) : CellEditorSize(original, rect.Width);
         bool inPlace = gridColumns is not null;
         double horizontalPadding = inPlace ? GridCellEditorPadding() : 4;
+        double GridHeightLimit(Rect cellRect) => Math.Max(mainView.DefaultLineHeight + 6,
+            mainView.Bounds.Height - cellRect.Y + 2);
+        double heightLimit = inPlace ? GridHeightLimit(rect) : height;
+        height = Math.Min(height, heightLimit);
+        bool gridHeader = inPlace && row.Kind == MdLineKind.TableHeader;
         // The editor's padding puts the text that far from the popup's corner;
         // the text then lies exactly on the cell's text, inside the current cell's outline.
         Rect Place(Rect cellRect) =>
             new(cellRect.X + 2 * Editor.TextArea.TextView.WideSpaceWidth - horizontalPadding, cellRect.Y - 2, cellRect.Width, cellRect.Height);
-        if (inPlace) rect = Place(rect);
         var editor = new TextEditor
         {
             Document = new TextDocument(original),
             FontFamily = Editor.FontFamily,
             FontSize = Editor.FontSize,
+            FontWeight = gridHeader ? Avalonia.Media.FontWeight.Bold : Editor.FontWeight,
             WordWrap = true,
             ShowLineNumbers = false,
             Width = width,
             Height = height,
+            MaxHeight = inPlace ? heightLimit : double.PositiveInfinity,
             Padding = new Thickness(horizontalPadding, 2),
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = gridColumns is null ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            // Hidden still permits scrolling. A visible bar would steal text columns from the grid cell.
+            VerticalScrollBarVisibility = inPlace ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto,
             Background = Palette.Background,
-            Foreground = Palette.Foreground,
+            Foreground = gridHeader ? Palette.Accent : Palette.Foreground,
         };
         editor.Options.EnableHyperlinks = false;
         editor.Options.HighlightCurrentLine = false;
@@ -160,9 +207,8 @@ public partial class MainWindow
         editor.TextArea.SelectionBrush = Palette.Selection;
         // After typing, the next vertical move starts from the caret's new visual column.
         editor.TextChanged += (_, _) => editor.TextArea.Caret.DesiredXPos = double.NaN;
-        var cellView = new MarkdownView(editor, editor.Document, Palette, _active?.DirectoryPath) { ShowImages = false };
-        var trailingWhitespace = gridColumns is int cellColumns ? new CellTrailingWhitespaceGenerator(cellView, cellColumns) : null;
-        if (trailingWhitespace is not null) editor.TextArea.TextView.ElementGenerators.Add(trailingWhitespace);
+        var cellView = new MarkdownView(editor, editor.Document, Palette, _active?.DirectoryPath, cellContent: true) { ShowImages = false };
+        editor.TextArea.TextView.ElementGenerators.Add(new CellSpaceGenerator());
         // Ctrl+click on a link (and its tooltip) works in the cell being edited too.
         var fromDocument = _active;
         cellView.LinkActivated += url => { if (fromDocument is not null) _ = OpenLinkAsync(url, fromDocument); };
@@ -174,25 +220,44 @@ public partial class MainWindow
         panel.Children.Add(editor);
         if (!inPlace) panel.Children.Add(error);
 
-        var popup = new Popup
+        var host = inPlace
+            ? new Border { Child = panel, Background = Palette.Background }
+            : new Border { Child = panel, Padding = new Thickness(3), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3) }
+                .Res(Border.BackgroundProperty, "PanelBrush").Res(Border.BorderBrushProperty, "AccentTextBrush");
+        bool IsOpen() => ReferenceEquals(_cellEditorHost, host);
+        ScrollViewer.SetBringIntoViewOnFocusChange(editor, false);
+        ScrollViewer.SetBringIntoViewOnFocusChange(editor.TextArea, false);
+
+        bool caretScrollPosted = false;
+        void RevealCellCaret()
         {
-            PlacementTarget = Editor.TextArea.TextView,
-            Placement = PlacementMode.AnchorAndGravity,
-            PlacementRect = rect,
-            PlacementAnchor = PopupAnchor.TopLeft,
-            PlacementGravity = PopupGravity.BottomRight,
-            IsLightDismissEnabled = false, // see SetupCellEditorDismiss
-            Child = inPlace
-                ? new Border { Child = panel, Background = Palette.Background }
-                : new Border { Child = panel, Padding = new Thickness(3), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3) }
-                    .Res(Border.BackgroundProperty, "PanelBrush").Res(Border.BorderBrushProperty, "AccentTextBrush"),
-        };
+            if (!IsOpen() || caretScrollPosted) return;
+            caretScrollPosted = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                caretScrollPosted = false;
+                if (!IsOpen()) return;
+                var tv = editor.TextArea.TextView;
+                tv.EnsureVisualLines();
+                double top = tv.GetVisualPosition(editor.TextArea.Caret.Position, VisualYPosition.LineTop).Y;
+                double bottom = tv.GetVisualPosition(editor.TextArea.Caret.Position, VisualYPosition.LineBottom).Y;
+                double y = tv.ScrollOffset.Y;
+                if (top < y) editor.SetVerticalOffset(top);
+                else if (bottom > y + tv.Bounds.Height) editor.SetVerticalOffset(Math.Min(top, bottom - tv.Bounds.Height));
+            }, DispatcherPriority.Background);
+        }
+        // Keep the request out of the enclosing scroll presenter and update the offset after input and layout.
+        editor.TextArea.AddHandler(RequestBringIntoViewEvent, (_, e) =>
+        {
+            e.Handled = true;
+            RevealCellCaret();
+        }, RoutingStrategies.Bubble);
+        editor.TextArea.Caret.PositionChanged += (_, _) => RevealCellCaret();
         CellEditorError = null;
         var mainDoc = Editor.Document;
         string originalLine = lineText;
         string committed = original;
         bool liveChanged = false;
-        long quietScrollUntil = 0;
         // In place: the whole edit is one undo step (each change is written into the row as it is typed).
         if (inPlace) mainDoc.UndoStack.StartUndoGroup();
 
@@ -251,25 +316,69 @@ public partial class MainWindow
         // In place: the row follows the typing; the editor follows the cell (its column can get wider).
         void Live()
         {
-            if (!popup.IsOpen || saved || cancelled) return;
-            quietScrollUntil = Environment.TickCount64 + 500;
+            if (!IsOpen() || saved || cancelled) return;
             if (!Write(editor.Document.Text)) return;
-            if (trailingWhitespace is not null && view.Model.TableAtLine(lineNumber - 1) is { } t
+            if (inPlace && view.Model.TableAtLine(lineNumber - 1) is { } t
                 && view.GridLayout(t) is { } grid && cellIndex < grid.Widths.Length)
             {
-                trailingWhitespace.Columns = grid.Widths[cellIndex];
-                editor.Width = GridCellEditorSize(editor.Document.Text, trailingWhitespace.Columns).Width;
+                editor.Width = GridCellEditorSize(editor.Document.Text, grid.Widths[cellIndex]).Width;
             }
-            if (view.CellRect(lineNumber, cellIndex) is { } now) popup.PlacementRect = Place(now);
+            Reposition();
+        }
+
+        void Reposition()
+        {
+            if (view.CellRect(lineNumber, cellIndex) is { } now)
+            {
+                PositionHost(now);
+            }
+        }
+
+        void PositionHost(Rect cellRect)
+        {
+            if (inPlace)
+            {
+                heightLimit = GridHeightLimit(cellRect);
+                editor.MaxHeight = heightLimit;
+                cellRect = Place(cellRect);
+            }
+            if (mainView.TranslatePoint(cellRect.TopLeft, CellEditorLayer) is not { } at) return;
+            if (!inPlace)
+                at = new Point(Math.Clamp(at.X, 0, Math.Max(0, CellEditorLayer.Bounds.Width - editor.Width - 8)),
+                    Math.Clamp(at.Y, 0, Math.Max(0, CellEditorLayer.Bounds.Height - editor.Height - 8)));
+            Canvas.SetLeft(host, at.X);
+            Canvas.SetTop(host, at.Y);
         }
         // Update the column and the popup in the same input turn, before Avalonia lays out the inserted text.
         if (inPlace) editor.TextChanged += (_, _) => Live();
 
-        EventHandler scrolled = (_, _) => { if (popup.IsOpen && Environment.TickCount64 > quietScrollUntil) popup.IsOpen = false; };
-        Editor.TextArea.TextView.ScrollOffsetChanged += scrolled;
-        popup.Closed += (_, _) =>
+        bool positionPosted = false;
+        EventHandler scrolled = (_, _) =>
         {
-            Editor.TextArea.TextView.ScrollOffsetChanged -= scrolled;
+            if (!IsOpen() || positionPosted) return;
+            positionPosted = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                positionPosted = false;
+                if (!IsOpen()) return;
+                if (view.CellRect(lineNumber, cellIndex) is { } current
+                    && current.Y >= 0 && current.Y < mainView.Bounds.Height
+                    && current.Right > 0 && current.X < mainView.Bounds.Width)
+                    PositionHost(current);
+                else CloseCellEditor();
+            }, DispatcherPriority.Background);
+        };
+        mainView.ScrollOffsetChanged += scrolled;
+        _endCellEdit = () =>
+        {
+            _endCellEdit = null;
+            _cellEditorHost = null;
+            _cellEditor = null;
+            _cellView = null;
+            _cellWhitespaceMarks = null;
+            mainView.ScrollOffsetChanged -= scrolled;
+            CellEditorLayer.Children.Remove(host);
+            if (inPlace) view.SetCellEditorRowHeight(lineNumber, 0);
             // Clicking elsewhere saves, like in a spreadsheet; if that is impossible, the edit is dropped and reported.
             if (!saved && !cancelled && !Save()) SetStatusMessage(Loc.T("Table.CellNotSaved", CellEditorError ?? ""));
             if (inPlace)
@@ -279,13 +388,6 @@ public partial class MainWindow
                 if (cancelled && liveChanged && mainDoc.UndoStack.CanUndo) mainDoc.UndoStack.Undo();
             }
             cellView.Dispose();
-            if (ReferenceEquals(_cellPopup, popup))
-            {
-                _cellPopup = null;
-                _cellEditor = null;
-                _cellView = null;
-                _cellWhitespaceMarks = null;
-            }
         };
         editor.TextArea.AddHandler(KeyDownEvent, (_, e) =>
         {
@@ -300,32 +402,32 @@ public partial class MainWindow
                 case Key.Enter when ctrl:
                     e.Handled = true;
                     if (!Save()) cancelled = true;
-                    popup.IsOpen = false;
+                    CloseCellEditor();
                     if (cancelled) SetStatusMessage(Loc.T("Table.CellNotSaved", CellEditorError ?? ""));
                     Editor.Focus();
                     break;
                 case Key.Enter:
-                    break; // a new line: a <br> in the cell (Shift+Enter too)
+                    break; // AvaloniaEdit inserts the line break, including for Shift+Enter.
                 case Key.Left or Key.Right or Key.Up or Key.Down when e.KeyModifiers == KeyModifiers.None && AtCellEdge(editor, cellView, e.Key):
                     var next = NeighbourCell(lineNumber, cellIndex, e.Key);
                     var tableAtCell = view.Model.TableAtLine(lineNumber - 1);
                     if (next is null && (e.Key is not (Key.Right or Key.Down) || tableAtCell is null)) break;
                     e.Handled = true;
                     if (!Save()) return;
-                    popup.IsOpen = false;
+                    CloseCellEditor();
                     int atOffset = e.Key is Key.Left or Key.Up ? int.MaxValue : 0;
                     if (next is { } target)
                         Dispatcher.UIThread.Post(() => EditTableCell(target.Line, target.Cell, atOffset), DispatcherPriority.Background);
                     else
                     {
+                        Editor.TextArea.Focus();
                         MoveCaretBelowTable(tableAtCell!);
-                        Editor.Focus();
                     }
                     break;
                 case Key.Tab:
                     e.Handled = true;
                     if (!Save()) return;
-                    popup.IsOpen = false;
+                    CloseCellEditor();
                     MoveToCell(lineNumber, cellIndex, shift);
                     break;
                 // The Markdown styles, as in the main editor.
@@ -346,35 +448,53 @@ public partial class MainWindow
             }
         }, RoutingStrategies.Tunnel);
 
-        if (gridColumns is not null)
+        Action? fitOnOpen = null;
+        if (inPlace)
         {
-            // The real height once laid out (hidden markup, wide characters): the whole text plus a line, growing while
-            // typing; a scroll bar only past most of the window.
-            double maxHeight = Math.Max(4 * Editor.TextArea.TextView.DefaultLineHeight, Editor.TextArea.TextView.Bounds.Height * 0.75);
+            // Fit the viewport to the text and keep the caret visible after the final arrangement.
             void Fit()
             {
+                if (!IsOpen()) return;
                 var tv = editor.TextArea.TextView;
+                editor.UpdateLayout();
                 tv.EnsureVisualLines();
-                // Just the text: the row grows with it (it is written through), so no spare line is needed.
                 double wanted = tv.DocumentHeight + editor.Padding.Top + editor.Padding.Bottom + 2;
-                editor.Height = Math.Min(maxHeight, wanted);
-                editor.VerticalScrollBarVisibility = wanted > maxHeight
-                    ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
+                // Spaces at the edge of the cell are padding in Markdown. The popup still needs its visual
+                // lines while typing them, so extend the drawn row without inserting anything into the source.
+                int lines = (int)Math.Ceiling((Math.Min(mainView.Bounds.Height, wanted) - editor.Padding.Top - editor.Padding.Bottom - 2)
+                    / Editor.TextArea.TextView.DefaultLineHeight);
+                view.SetCellEditorRowHeight(lineNumber, Math.Max(1, lines));
+                double needed = Math.Min(wanted, mainView.Bounds.Height) - heightLimit;
+                if (needed > 0.5)
+                {
+                    Editor.UpdateLayout();
+                    Editor.SetVerticalOffset(mainView.ScrollOffset.Y + needed);
+                    Editor.UpdateLayout();
+                    Reposition();
+                }
+                editor.Height = Math.Min(heightLimit, wanted);
+                editor.UpdateLayout();
+                if (wanted > heightLimit + 0.5) RevealCellCaret();
+                else editor.SetVerticalOffset(0);
             }
             editor.TextChanged += (_, _) => Dispatcher.UIThread.Post(Fit, DispatcherPriority.Background);
-            popup.Opened += (_, _) => Dispatcher.UIThread.Post(Fit, DispatcherPriority.Background);
+            fitOnOpen = Fit;
         }
 
-        _cellPopup = popup;
+        _cellEditorHost = host;
         _cellEditor = editor;
         _cellWhitespaceMarks = whitespaceMarks;
         _cellView = cellView;
-        ((ISetLogicalParent)popup).SetParent(this);
-        popup.IsOpen = true;
-        editor.Focus();
-        editor.TextArea.Focus();
+        PositionHost(rect);
+        CellEditorLayer.Children.Add(host);
+        editor.ApplyTemplate();
         if (shownOffset is int shown) editor.CaretOffset = EditorOffsetOfShown(editor.Document, cellView, shown);
         else editor.SelectAll();
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (IsOpen()) editor.TextArea.Focus();
+        }, DispatcherPriority.Loaded);
+        if (fitOnOpen is not null) Dispatcher.UIThread.Post(fitOnOpen, DispatcherPriority.Background);
     }
 
     /// <summary>The offset in the cell editor's text of the <paramref name="shown"/>-th shown character (markup hidden).</summary>
@@ -407,7 +527,7 @@ public partial class MainWindow
         double charWidth = Math.Max(1, tv.WideSpaceWidth), lineHeight = tv.DefaultLineHeight;
         // A fractional column gives the caret and trailing spaces room, including layout rounding.
         // A whole extra column changes where the next word wraps.
-        double width = (columns + CellTrailingWhitespaceGenerator.ExtraWrapColumns) * charWidth + 2 * GridCellEditorPadding();
+        double width = (columns + 0.9) * charWidth + 2 * GridCellEditorPadding();
         double height = WrappedLineCount(text, Math.Max(1, columns)) * lineHeight + 2 * 2 + 2;
         return (width, height);
     }
@@ -431,24 +551,7 @@ public partial class MainWindow
     }
 
     /// <summary>How many lines <paramref name="text"/> takes when word-wrapped at <paramref name="columns"/>.</summary>
-    internal static int WrappedLineCount(string text, int columns)
-    {
-        int count = 0;
-        foreach (var para in text.Split('\n'))
-        {
-            int col = 0;
-            count++;
-            foreach (var word in para.Split(' '))
-            {
-                int len = word.Length;
-                if (col > 0 && col + 1 + len > columns) { count++; col = 0; }
-                else if (col > 0) col++;
-                while (len > columns) { count++; len -= columns; }
-                col += len;
-            }
-        }
-        return Math.Max(1, count);
-    }
+    internal static int WrappedLineCount(string text, int columns) => TableWrap.WrapRanges(text, columns).Count;
 
     /// <summary>
     /// On a grid row, like in a spreadsheet: Left / Right go to the neighbouring cell (stopping at the row's edge),

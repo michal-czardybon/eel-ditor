@@ -266,14 +266,19 @@ give a shorter table. The work is bounded, so typing in a large table stays quic
   the cell editor. Copy, paste and Select all also operate inside the cell editor. Copy balances style markers
   around the selection so pasted paragraphs keep their formatting. (The popup's light dismiss is not used: it swallowed the
   click, so such a click only closed the editor and the style went to the whole cell. A menu's items are in a popup of
-  their own, whose clicks reach the window too: clicks in any popup do not end the edit.) The edit also ends when the
-  window is left (the popup is a window above the others).
+  their own, whose clicks reach the window too.) The cell editor is a child of a clipped canvas above the document.
+  Opening or dismissing it from a pointer event is deferred until the event has finished routing. Caret requests
+  adjust the scroll offset after input. Document scrolling moves the editor with its cell and ends the edit when
+  the editor's anchor leaves the viewport. Leaving the window also ends the edit.
 - **A style over a `<br>`** (`==one<br>two==`) is one span in the row, but in the cell editor a span cannot cross a
   line break and its markers showed. The editor gets the style closed and opened again around the break
   (`==one==` / `==two==`), and saving joins it back where those markers are still as made, so the row is written as
   before. A change that would break the row is not written and
-  is reported on the status bar. Trailing spaces stay editable and occupy the available room inside the cell. They
-  regain their normal width when another character follows. There are no hints in the editor. True in-place editing would need
+  is reported on the status bar. Trailing spaces take their full character width and wrap during editing. The source
+  treats spaces at the outer edges as cell padding and preserves spaces inside the content, including around a
+  line break. A visible cell opens at its current position. When it grows past the viewport, scroll the document
+  first to make room. The editor itself scrolls once the document cannot make enough room, with the same wrap width.
+  True in-place editing would need
   a caret, selection, input and IME of our own for grid rows — AvaloniaEdit lays a line out as one flow of elements,
   and cells side by side cannot be expressed — so it is not done.
 - **Clipboard:** copying selected cells puts Markdown rows (plain text with outer pipes, a header with a

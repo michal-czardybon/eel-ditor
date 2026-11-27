@@ -153,6 +153,7 @@
                          Padding="4,0,0,0" />
           <TextBlock x:Name="LoadingText" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center"
                      Foreground="{DynamicResource DimTextBrush}" />
+          <Canvas x:Name="CellEditorLayer" ClipToBounds="True" />
         </Panel>
         <GridSplitter Grid.Column="1" x:Name="PreviewSplitter" IsVisible="False" Background="{DynamicResource BorderSubtleBrush}" ResizeDirection="Columns" />
         <Border Grid.Column="2" x:Name="PreviewHost" Background="{DynamicResource EditorBrush}" ClipToBounds="True" />

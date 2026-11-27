@@ -45,6 +45,20 @@ public sealed partial class MarkdownDocument
 
     public static MarkdownDocument Parse(string text) => Parse(new StringLineSource(text));
 
+    /// <summary>A table cell has inline formatting on each line, without document-level block syntax.</summary>
+    public static MarkdownDocument ParseCell(ILineSource source)
+    {
+        var lines = new LineRender[source.LineCount];
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string text = source.GetLine(i);
+            var render = new LineRender();
+            InlineParser.Parse(text, 0, text.Length, render);
+            lines[i] = render;
+        }
+        return new MarkdownDocument(lines, []);
+    }
+
     public static MarkdownDocument Parse(ILineSource source)
     {
         int n = source.LineCount;

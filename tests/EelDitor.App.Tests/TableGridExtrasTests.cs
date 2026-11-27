@@ -4,6 +4,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
+using AvaloniaEdit.Rendering;
 using EelDitor.App.Documents;
 using EelDitor.App.Editor;
 using EelDitor.App.Services;
@@ -36,6 +37,7 @@ public class TableGridExtrasTests
 
     private static void CellKey(MainWindow w, Key key, KeyModifiers mods = KeyModifiers.None)
     {
+        Dispatcher.UIThread.RunJobs();
         w.CellEditor!.TextArea.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = mods });
         Dispatcher.UIThread.RunJobs();
     }
@@ -158,10 +160,10 @@ public class TableGridExtrasTests
     {
         var (w, doc) = Open("| a | b |\n|---|---|\n| jeden<br>dwa <br/> trzy | x |\n");
         var row = Assert.IsType<TableRowElement>(Assert.Single(Line(w, 3).Elements));
-        Assert.Equal(["jeden", "dwa", "trzy"], row.Cells[0].Lines.Select(l => l.Text));
+        Assert.Equal(["jeden", "dwa ", " trzy"], row.Cells[0].Lines.Select(l => l.Text));
 
         w.EditTableCell(3, 0);
-        Assert.Equal("jeden\ndwa\ntrzy", w.CellEditor!.Text);
+        Assert.Equal("jeden\ndwa \n trzy", w.CellEditor!.Text);
         // Unchanged: the tags stay as written.
         CellKey(w, Key.Enter, KeyModifiers.Control);
         Assert.Contains("| jeden<br>dwa <br/> trzy | x |", doc.Document.Text);
@@ -177,7 +179,7 @@ public class TableGridExtrasTests
         w.CellEditor.Document.Insert(w.CellEditor.CaretOffset, "pięć");
         CellKey(w, Key.Enter, KeyModifiers.Control);
         Assert.Null(w.CellEditor);
-        Assert.Contains("| jeden<br>dwa<br>trzy<br>cztery<br>pięć | x |", doc.Document.Text);
+        Assert.Equal("| jeden<br>dwa <br> trzy<br> cztery<br> pięć | x |", doc.Document.GetText(doc.Document.GetLineByNumber(3)));
     }
 
     [AvaloniaFact]
@@ -247,6 +249,141 @@ public class TableGridExtrasTests
         w.MouseUp(at, MouseButton.Right);
         Dispatcher.UIThread.RunJobs();
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public void ManyLineFeeds_KeepTheCaretVisibleWithoutChangingTheCellWidth()
+    {
+        var (w, doc) = Open("| heading | B |\n|---|---|\n| heading | neighbor |\n| next | row |\n");
+        try
+        {
+            w.EditTableCell(3, 0, 7);
+            var editor = w.CellEditor!;
+            var tv = editor.TextArea.TextView;
+            w.UpdateLayout();
+            double width = tv.Bounds.Width;
+            string breaks = new('\n', 100);
+            editor.TextArea.PerformTextInput(breaks + "tail");
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            tv.EnsureVisualLines();
+
+            Assert.Same(editor, w.CellEditor);
+            Assert.Equal("heading" + breaks + "tail", editor.Text);
+            Assert.Equal("| heading" + string.Concat(Enumerable.Repeat("<br>", 100)) + "tail | neighbor |",
+                doc.Document.GetText(doc.Document.GetLineByNumber(3)));
+            Assert.Equal(width, tv.Bounds.Width, 1);
+            Assert.True(tv.DocumentHeight > tv.Bounds.Height);
+            Assert.True(tv.ScrollOffset.Y > 0);
+            AssertCaretInside(editor);
+            AssertGridFrameContainsEditor(w, editor, 3, 0);
+
+            editor.CaretOffset = 2;
+            editor.TextArea.PerformTextInput("!");
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            AssertCaretInside(editor);
+            Assert.StartsWith("he!ading\n", editor.Text);
+            string edited = editor.Text;
+            CellKey(w, Key.Enter, KeyModifiers.Control);
+            w.EditTableCell(3, 0, edited.Length);
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            editor = w.CellEditor!;
+            Assert.Equal(edited, editor.Text);
+            Assert.Equal(edited.Length, editor.CaretOffset);
+            AssertCaretInside(editor);
+            AssertGridFrameContainsEditor(w, editor, 3, 0);
+            CellKey(w, Key.Enter, KeyModifiers.Control);
+            doc.Document.UndoStack.MarkAsOriginalFile();
+        }
+        finally { w.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, "", "neighbor")]
+    [InlineData(true, "tiny", "long")]
+    [InlineData(true, "long", "x")]
+    [InlineData(true, "one<br>two<br><br>four", "")]
+    [InlineData(false, "one<br>two<br><br>four", "")]
+    [InlineData(true, "# literal<br>---<br>plain", "long")]
+    [InlineData(false, "# literal<br>---<br>plain", "long")]
+    [InlineData(false, "", "neighbor")]
+    [InlineData(false, "tiny", "long")]
+    [InlineData(false, "long", "x")]
+    public void CellEditor_OpensAndEditsEmptyShortAndLongCells(bool wrap, string first, string second)
+    {
+        string Expand(string value) => value == "long" ? string.Join(' ', Enumerable.Repeat("word", 75)) : value;
+        string content = Expand(first);
+        string source = "| A | B | C |\n|---|---|---|\n| " + content + " | " + Expand(second) + " | z |\n";
+        var (w, doc) = Open(source, wrap);
+        try
+        {
+            var grid = Line(w, 3).Elements.OfType<TableRowElement>().SingleOrDefault();
+            w.EditTableCell(3, 0, 0);
+            var editor = w.CellEditor!;
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            Assert.Equal(source, doc.Document.Text);
+            Assert.Equal(content.Replace("<br>", "\n"), editor.Text);
+            Assert.All(editor.Document.Lines, line =>
+            {
+                var render = w.CellViewForTests!.RenderFor(line);
+                Assert.Equal(EelDitor.Markdown.MdLineKind.Normal, render.Kind);
+                Assert.Empty(render.Hidden);
+            });
+            if (grid is not null)
+            {
+                var tv = editor.TextArea.TextView;
+                var lines = editor.Document.Lines.SelectMany(line =>
+                {
+                    var visual = tv.GetOrConstructVisualLine(line);
+                    var text = editor.Document.GetText(line);
+                    return visual.TextLines.Select(run =>
+                    {
+                        int start = visual.GetTextLineVisualStartColumn(run);
+                        return text.Substring(start, Math.Min(run.Length, text.Length - start)).TrimEnd();
+                    });
+                });
+                Assert.Equal(grid.Cells[0].Lines.Select(line => line.Text.TrimEnd()), lines);
+                AssertGridFrameContainsEditor(w, editor, 3, 0);
+            }
+
+            foreach (bool atEnd in new[] { false, true })
+            {
+                editor.CaretOffset = atEnd ? editor.Document.TextLength : editor.Document.TextLength / 2;
+                editor.TextArea.PerformTextInput("x");
+                Dispatcher.UIThread.RunJobs();
+                w.UpdateLayout();
+                AssertCaretInside(editor);
+                if (wrap) AssertGridFrameContainsEditor(w, editor, 3, 0);
+            }
+            CellKey(w, Key.Enter, KeyModifiers.Control);
+            Assert.EndsWith(" | " + Expand(second) + " | z |\n", doc.Document.Text);
+            doc.Document.UndoStack.MarkAsOriginalFile();
+        }
+        finally { w.Close(); }
+    }
+
+    private static void AssertCaretInside(AvaloniaEdit.TextEditor editor)
+    {
+        var tv = editor.TextArea.TextView;
+        tv.EnsureVisualLines();
+        var caret = tv.GetVisualPosition(editor.TextArea.Caret.Position, VisualYPosition.LineTop) - tv.ScrollOffset;
+        Assert.InRange(caret.X, -0.5, tv.Bounds.Width - 1);
+        Assert.InRange(caret.Y, -0.5, tv.Bounds.Height - tv.DefaultLineHeight + 1);
+    }
+
+    private static void AssertGridFrameContainsEditor(MainWindow window, AvaloniaEdit.TextEditor editor, int line, int cell)
+    {
+        var tv = window.Editor.TextArea.TextView;
+        tv.EnsureVisualLines();
+        var frame = new CurrentCellRenderer(View(window), tv).FrameBounds(line, cell)!.Value;
+        var origin = tv.PointToClient(editor.PointToScreen(default));
+        Assert.True(origin.X > frame.Left && origin.X + editor.Bounds.Width < frame.Right,
+            $"Editor X={origin.X}, width={editor.Bounds.Width}, frame={frame}.");
+        Assert.True(origin.Y >= frame.Top - 1 && origin.Y + editor.Bounds.Height <= frame.Bottom + 1,
+            $"Editor Y={origin.Y}, height={editor.Bounds.Height}, frame={frame}.");
     }
 
     [AvaloniaFact]

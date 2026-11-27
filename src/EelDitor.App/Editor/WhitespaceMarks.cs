@@ -150,13 +150,16 @@ public sealed class WhitespaceMarks : Control
                     }
                 }
                 var gridCell = row.Cells[cell];
-                if (lineEnds && cellLine < gridCell.Ranges.Count)
+                if (cellLine < gridCell.Ranges.Count)
                 {
                     var (start, length) = gridCell.Ranges[cellLine];
                     int end = start + length;
-                    while (end < gridCell.Text.Length && gridCell.Text[end] == ' ') end++;
-                    if (end < gridCell.Text.Length && gridCell.Text[end] == '\n')
-                        yield return (column + TextWidth.Of(styled.Text), line, '\n');
+                    if (end == gridCell.Text.Length) continue;
+                    char boundary = gridCell.Text[end];
+                    bool skippedSpace = spaces && boundary == ' ' && cellLine + 1 < gridCell.Ranges.Count
+                        && gridCell.Ranges[cellLine + 1].Start > end;
+                    if (lineEnds && boundary == '\n' || skippedSpace)
+                        yield return (column + TextWidth.Of(styled.Text), line, boundary);
                 }
             }
             cellLine++;

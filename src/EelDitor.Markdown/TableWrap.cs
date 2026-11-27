@@ -20,7 +20,7 @@ public static class TableWrap
         var sb = new StringBuilder(end - start);
         for (int i = start; i < end; i++)
         {
-            if (render.BreakAt(i) is { } br) { TrimEndSpaces(sb); sb.Append('\n'); i = br.End - 1; SkipSpaces(line, ref i, end); continue; }
+            if (render.BreakAt(i) is { } br) { sb.Append('\n'); i = br.End - 1; continue; }
             if (render.IsHidden(i)) continue;
             if (line[i] == '\\' && i + 1 < end && line[i + 1] == '|') continue; // \| shows as |
             sb.Append(line[i]);
@@ -99,12 +99,14 @@ public static class TableWrap
             for (int c = 0; c < columns.Length; c++)
             {
                 string text = c < row.Cells.Count ? CellText(line, row.Cells[c], r) : "";
-                var lines = text.Split('\n').Select(part => part.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => TextWidth.Of(w)).ToArray()).ToArray();
+                var parts = text.Split('\n');
+                var lines = parts.Select(part => part.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => TextWidth.Of(w)).ToArray()).ToArray();
                 var column = columns[c];
                 column.Cells.Add(lines);
-                foreach (var words in lines)
+                for (int i = 0; i < lines.Length; i++)
                 {
-                    int width = words.Sum() + Math.Max(0, words.Length - 1);
+                    var words = lines[i];
+                    int width = TextWidth.Of(parts[i]);
                     column.Natural = Math.Max(column.Natural, width);
                     column.Amount += width;
                     if (words.Length > 0) column.LongestWord = Math.Max(column.LongestWord, words.Max());
@@ -254,7 +256,26 @@ public static class TableWrap
         int lineStart = -1, lineEnd = -1, lineWidth = 0, i = 0;
         while (i < text.Length)
         {
-            if (text[i] == ' ') { i++; continue; }
+            int gapStart = i;
+            while (i < text.Length && text[i] == ' ') i++;
+            // Keep runs of spaces at their full width, even if they use a line of their own.
+            // A single separator between words still supplies an ordinary word-break opportunity.
+            if (i - gapStart > 1 || gapStart == 0 && i > 0 || i == text.Length)
+            {
+                for (int at = gapStart; at < i; at++)
+                {
+                    if (lineWidth == width)
+                    {
+                        lines.Add((lineStart, lineEnd - lineStart));
+                        lineStart = -1;
+                        lineWidth = 0;
+                    }
+                    if (lineStart < 0) lineStart = at;
+                    lineEnd = at + 1;
+                    lineWidth++;
+                }
+            }
+            if (i == text.Length) break;
             int ws = i;
             while (i < text.Length && text[i] != ' ') i++;
             int we = i;
@@ -265,6 +286,7 @@ public static class TableWrap
                 if (lineWidth + gap + ww <= width) { lineEnd = we; lineWidth += gap + ww; continue; }
                 lines.Add((lineStart, lineEnd - lineStart));
                 lineStart = -1;
+                lineWidth = 0;
             }
             while (ww > width) // a long word (URL): cut it
             {
@@ -292,11 +314,9 @@ public static class TableWrap
         {
             if (render.BreakAt(i) is { } br)
             {
-                while (sb.Length > 0 && sb[^1] == ' ') { sb.Length--; styles.RemoveAt(styles.Count - 1); }
                 sb.Append('\n');
                 styles.Add(MdStyle.None);
                 i = br.End - 1;
-                SkipSpaces(line, ref i, end);
                 continue;
             }
             if (render.IsHidden(i)) continue;
@@ -318,35 +338,19 @@ public static class TableWrap
     {
         int start = cell.ContentStart(line), end = cell.ContentEnd(line);
         var map = new List<int>();
-        var shown = new StringBuilder();
         for (int i = start; i < end; i++)
         {
             if (render.BreakAt(i) is { } br)
             {
-                while (shown.Length > 0 && shown[^1] == ' ') { shown.Length--; map.RemoveAt(map.Count - 1); }
-                shown.Append('\n');
                 map.Add(i);
                 i = br.End - 1;
-                SkipSpaces(line, ref i, end);
                 continue;
             }
             if (render.IsHidden(i)) continue;
             if (line[i] == '\\' && i + 1 < end && line[i + 1] == '|') continue;
-            shown.Append(line[i]);
             map.Add(i);
         }
         return map;
-    }
-
-    private static void TrimEndSpaces(StringBuilder sb)
-    {
-        while (sb.Length > 0 && sb[^1] == ' ') sb.Length--;
-    }
-
-    /// <summary>Moves <paramref name="i"/> (the last character handled) over the spaces that follow it.</summary>
-    private static void SkipSpaces(string line, ref int i, int end)
-    {
-        while (i + 1 < end && line[i + 1] == ' ') i++;
     }
 
     /// <summary>The widest line of a cell's text (its lines are separated by '\n').</summary>
