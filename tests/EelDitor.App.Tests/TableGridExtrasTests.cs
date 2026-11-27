@@ -252,6 +252,52 @@ public class TableGridExtrasTests
     }
 
     [AvaloniaFact]
+    public void CaretRevealFromAScrollCallback_DoesNotReenterTheScrollHandler()
+    {
+        string content = "top" + string.Concat(Enumerable.Repeat("<br>row", 100)) + "bottom";
+        var (w, _) = Open("| A | B |\n|---|---|\n| " + content + " | x |\n");
+        try
+        {
+            w.EditTableCell(3, 0, 0);
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            var editor = w.CellEditor!;
+            var tv = editor.TextArea.TextView;
+            Assert.Equal(0, tv.VerticalOffset);
+
+            int depth = 0, maxDepth = 0, callbacks = 0;
+            double bottom = 0;
+            void OnScroll(object? sender, EventArgs e)
+            {
+                depth++;
+                try
+                {
+                    maxDepth = Math.Max(maxDepth, depth);
+                    // Bound the feedback so old builds fail this assertion without killing the test runner.
+                    if (++callbacks != 1) return;
+                    bottom = tv.VerticalOffset;
+                    editor.CaretOffset = 0;
+                    editor.TextArea.Caret.BringCaretToView();
+                }
+                finally { depth--; }
+            }
+            tv.ScrollOffsetChanged += OnScroll;
+            try
+            {
+                editor.CaretOffset = editor.Document.TextLength;
+                editor.TextArea.Caret.BringCaretToView();
+                for (int i = 0; i < 5; i++) Dispatcher.UIThread.RunJobs();
+                Assert.True(bottom > 0);
+                Assert.Equal(1, maxDepth);
+                Assert.Equal(0, tv.VerticalOffset, 1);
+                AssertCaretInside(editor);
+            }
+            finally { tv.ScrollOffsetChanged -= OnScroll; }
+        }
+        finally { w.Close(); }
+    }
+
+    [AvaloniaFact]
     public void ManyLineFeeds_KeepTheCaretVisibleWithoutChangingTheCellWidth()
     {
         var (w, doc) = Open("| heading | B |\n|---|---|\n| heading | neighbor |\n| next | row |\n");

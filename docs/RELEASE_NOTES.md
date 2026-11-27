@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.3.6
+
+- **NEW:** Create and open a file from a folder's context menu in Open Files.
+- **FIXED:** The Markdown editor and HTML preview keep their proportions when resizing. Each pane has a minimum width of 200 pixels.
+- **FIXED:** Trailing spaces widen the active table column when space permits, avoiding an extra row that disappeared after the next letter.
+- **FIXED:** Closing a table cell returns keyboard focus to the document. Caret scrolling in a cell is deferred to prevent a scroll callback from re-entering itself.
+- **FIXED:** Delete removes a blank line before a Markdown heading while preserving the heading's formatting.
+
 ## 0.3.5
 
 - **FIXED:** Wrapped table cells use the same line breaks before and during editing, including in narrow columns with long text.

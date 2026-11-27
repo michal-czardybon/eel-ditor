@@ -208,6 +208,83 @@ public class TableCellFeedbackTests
     }
 
     [AvaloniaTheory]
+    [InlineData(3, 2, 0)]
+    [InlineData(12, 5, 8)]
+    [InlineData(50, 8, 14)]
+    public void RepeatedTableDoubleClicks_SurviveTypingScrollingAndResizing(int rows, int columns, int words)
+    {
+        string Row(IEnumerable<string> cells) => "| " + string.Join(" | ", cells) + " |\n";
+        string source = Row(Enumerable.Range(0, columns).Select(i => $"Header {i}"))
+            + Row(Enumerable.Repeat("---", columns))
+            + string.Concat(Enumerable.Range(0, rows).Select(row => Row(Enumerable.Range(0, columns).Select(column =>
+                $"R{row}C{column}" + (words > 0 ? " " + string.Join(' ', Enumerable.Repeat("long-word", words + column)) : "")))));
+        var (w, doc) = Open(source);
+        try
+        {
+            var tv = w.Editor.TextArea.TextView;
+            var rowOrder = Enumerable.Range(3, rows).Reverse().ToArray();
+            int step = 0;
+            foreach (int row in rowOrder.Concat(rowOrder.Reverse()))
+            {
+                if (step % 7 == 0)
+                {
+                    w.Width = step % 2 == 0 ? 860 : 1020;
+                    w.UpdateLayout();
+                    Settle();
+                }
+                // Open each target through the pointer route, including rows outside the current viewport.
+                bool TargetVisible()
+                {
+                    tv.EnsureVisualLines();
+                    return tv.GetVisualLine(row) is { } target && target.VisualTop >= tv.VerticalOffset
+                        && target.VisualTop + tv.DefaultLineHeight <= tv.VerticalOffset + tv.Bounds.Height;
+                }
+                if (!TargetVisible())
+                {
+                    // Measure before jumping across the whole table. Otherwise the scroll extent can
+                    // still be based on one line per row while the height primer is running.
+                    foreach (var line in doc.Document.Lines) tv.GetOrConstructVisualLine(line);
+                    tv.InvalidateMeasure();
+                    w.UpdateLayout();
+                }
+                for (int attempt = 0; attempt < 5 && !TargetVisible(); attempt++)
+                {
+                    double top = tv.GetVisualTopByDocumentLine(row);
+                    w.Editor.SetVerticalOffset(Math.Max(0, top - 2 * tv.DefaultLineHeight));
+                    Settle();
+                }
+                Assert.True(TargetVisible(), $"Could not scroll to row {row} at step {step}.");
+                int column = step % 2 == 0 ? 0 : columns - 1;
+                var point = GridPoint(w, row, column, 0);
+                var previous = w.CellEditor;
+                for (int click = 0; click < 2; click++)
+                {
+                    w.MouseDown(point, MouseButton.Left);
+                    w.MouseUp(point, MouseButton.Left);
+                }
+                Settle();
+                var cell = Assert.IsAssignableFrom<AvaloniaEdit.TextEditor>(w.CellEditor);
+                Assert.NotSame(previous, cell);
+                Assert.Equal((row, column), View(w).CurrentCell);
+                Assert.True(cell.TextArea.IsFocused);
+                cell.CaretOffset = cell.Document.TextLength;
+                cell.TextArea.PerformTextInput(step % 3 == 0 ? "\n\nextra" : " more");
+                cell.TextArea.Caret.BringCaretToView();
+                Settle();
+                Assert.Contains(step % 3 == 0 ? "extra" : "more", Line(doc, row));
+                if (step++ % 2 == 0 && w.CellEditor is not null)
+                    CellKey(w, Key.Enter, KeyModifiers.Control);
+            }
+        }
+        finally
+        {
+            if (w.CellEditor is not null) CellKey(w, Key.Enter, KeyModifiers.Control);
+            doc.Document.UndoStack.MarkAsOriginalFile();
+            w.Close();
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(13)]
     [InlineData(6)]
     public void TrailingSpaces_KeepTheCaretInsideTheGrid_AndAreKeptWhenTypingContinues(int fontSize)
