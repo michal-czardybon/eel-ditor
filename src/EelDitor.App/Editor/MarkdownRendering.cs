@@ -892,7 +892,7 @@ internal sealed class HiddenElement(int documentLength) : WholeElement(documentL
 /// </summary>
 internal sealed class CellTrailingWhitespaceGenerator(MarkdownView view, int columns) : VisualLineElementGenerator
 {
-    private const double TrailingSpaceAllowance = 0.6;
+    internal const double ExtraWrapColumns = 0.9;
     public int Columns { get; set; } = columns;
 
     private int _start;
@@ -913,7 +913,10 @@ internal sealed class CellTrailingWhitespaceGenerator(MarkdownView view, int col
         string shown = new(Enumerable.Range(0, trimmedLength).Where(i => !render.IsHidden(i)).Select(i => text[i]).ToArray());
         var (start, length) = TableWrap.WrapRanges(shown, Columns)[^1];
         int used = TextWidth.Of(shown.AsSpan(start, length));
-        _scale = Math.Min(1, (Math.Max(0, Columns - used) + TrailingSpaceAllowance) / _length);
+        // Reserve a fixed amount for the caret and layout rounding, even at small font sizes.
+        double charWidth = Math.Max(1, context.TextView.WideSpaceWidth);
+        double allowance = Math.Clamp(ExtraWrapColumns - 3 / charWidth, 0.1, 0.6);
+        _scale = Math.Min(1, (Math.Max(0, Columns - used) + allowance) / _length);
     }
 
     public override int GetFirstInterestedOffset(int startOffset) =>

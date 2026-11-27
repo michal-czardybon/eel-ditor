@@ -370,6 +370,11 @@ public partial class MainWindow
     {
         _whitespaceMarks!.Spaces = spaces;
         _whitespaceMarks.LineEnds = eol;
+        if (_cellWhitespaceMarks is { } marks)
+        {
+            marks.Spaces = spaces;
+            marks.LineEnds = eol;
+        }
         _settings.ShowSpacesAndTabs = spaces;
         _settings.ShowEndOfLine = eol;
         RefreshCommandStates();

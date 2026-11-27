@@ -63,7 +63,7 @@ public class TableGridTests
     }
 
     [AvaloniaFact]
-    public void WithAllCharactersShown_TheEndOfLineMarkStaysOnTheGridsLine()
+    public void ShowingEndOfLineMarksDoesNotChangeGridLayout()
     {
         var (w, _) = Open(wrap: true);
         Assert.False(w.ShowsEndOfLine);
@@ -73,11 +73,32 @@ public class TableGridTests
         w.Editor.TextArea.TextView.Redraw();
         Dispatcher.UIThread.RunJobs();
         w.Editor.TextArea.TextView.EnsureVisualLines();
-        // The mark follows the grid on the same text line instead of wrapping onto a line of its own.
+        // Each grid row still occupies one formatter line, including rows with wrapped cells.
         for (int n = 3; n <= 6; n++) Assert.Single(Line(w, n).TextLines);
-        // The grid fits the view (no room is kept for a mark: grid rows get none).
+        // The grid still fits the view. Cell break marks are painted over the existing layout.
         var tv = w.Editor.TextArea.TextView;
         for (int n = 3; n <= 6; n++) Assert.True(Line(w, n).TextLines[0].WidthIncludingTrailingWhitespace <= tv.Bounds.Width);
+    }
+
+    [AvaloniaFact]
+    public void GridWhitespaceMarksFollowCellTextAndExplicitBreaks()
+    {
+        var (w, _) = OpenText("| Header | B |\n|---|---:|\n| a  b<br>c | x\ty |\n");
+        var row = Assert.IsType<TableRowElement>(Assert.Single(Line(w, 3).Elements));
+        var marks = WhitespaceMarks.GridMarks(row, spaces: true, lineEnds: true).ToArray();
+        int secondCell = row.Lines[0].Cells![1].Column;
+        Assert.Equal(new[] { (3, 0, ' '), (4, 0, ' '), (6, 0, '\n'), (secondCell + 1, 0, '\t') }, marks);
+        Assert.Empty(WhitespaceMarks.GridMarks(row, spaces: false, lineEnds: false));
+
+        w.EditTableCell(3, 0, 0);
+        var editor = w.CellEditor!;
+        var overlay = Assert.Single(editor.TextArea.TextView.Layers.OfType<WhitespaceMarks>());
+        Assert.False(overlay.Spaces);
+        w.RunCommand("view.allChars");
+        Assert.Same(editor, w.CellEditor);
+        Assert.True(overlay.Spaces);
+        Assert.True(overlay.LineEnds);
+        w.Close();
     }
 
     [AvaloniaFact]

@@ -37,6 +37,7 @@ public partial class MainWindow
 {
     private Popup? _cellPopup;
     private TextEditor? _cellEditor;
+    private WhitespaceMarks? _cellWhitespaceMarks;
     private MarkdownView? _cellView;
 
     internal TextEditor? CellEditor => _cellPopup is { IsOpen: true } ? _cellEditor : null;
@@ -151,6 +152,7 @@ public partial class MainWindow
         };
         editor.Options.EnableHyperlinks = false;
         editor.Options.HighlightCurrentLine = false;
+        var whitespaceMarks = new WhitespaceMarks(editor) { Spaces = ShowsSpaces, LineEnds = ShowsEndOfLine };
         var splitAnchors = splits.Select(sp => (Anchor: editor.Document.CreateAnchor(sp.Newline), Split: sp)).ToList();
         // The editor's text as it goes into the row: the styles split at line breaks joined again.
         string ForRow(string text) => splitAnchors.Count == 0 ? text
@@ -277,7 +279,13 @@ public partial class MainWindow
                 if (cancelled && liveChanged && mainDoc.UndoStack.CanUndo) mainDoc.UndoStack.Undo();
             }
             cellView.Dispose();
-            if (ReferenceEquals(_cellPopup, popup)) { _cellPopup = null; _cellEditor = null; _cellView = null; }
+            if (ReferenceEquals(_cellPopup, popup))
+            {
+                _cellPopup = null;
+                _cellEditor = null;
+                _cellView = null;
+                _cellWhitespaceMarks = null;
+            }
         };
         editor.TextArea.AddHandler(KeyDownEvent, (_, e) =>
         {
@@ -325,6 +333,7 @@ public partial class MainWindow
                 case Key.I when ctrl && !shift: MarkdownCommands.ToggleStyle(editor, cellView, "*", MdStyle.Italic); e.Handled = true; break;
                 case Key.X when ctrl && shift: MarkdownCommands.ToggleStyle(editor, cellView, "~~", MdStyle.Strike); e.Handled = true; break;
                 case Key.A when ctrl && shift: MarkdownCommands.ToggleStyle(editor, cellView, "==", MdStyle.Highlight); e.Handled = true; break;
+                case Key.D8 when ctrl && shift: ToggleAllCharacters(); e.Handled = true; break;
                 case Key.OemTilde when ctrl: MarkdownCommands.ToggleStyle(editor, cellView, "`", MdStyle.Code); e.Handled = true; break;
                 case Key.Left when plain:
                 case Key.Right when plain:
@@ -358,6 +367,7 @@ public partial class MainWindow
 
         _cellPopup = popup;
         _cellEditor = editor;
+        _cellWhitespaceMarks = whitespaceMarks;
         _cellView = cellView;
         ((ISetLogicalParent)popup).SetParent(this);
         popup.IsOpen = true;
@@ -397,7 +407,7 @@ public partial class MainWindow
         double charWidth = Math.Max(1, tv.WideSpaceWidth), lineHeight = tv.DefaultLineHeight;
         // A fractional column gives the caret and trailing spaces room, including layout rounding.
         // A whole extra column changes where the next word wraps.
-        double width = (columns + 0.9) * charWidth + 2 * GridCellEditorPadding();
+        double width = (columns + CellTrailingWhitespaceGenerator.ExtraWrapColumns) * charWidth + 2 * GridCellEditorPadding();
         double height = WrappedLineCount(text, Math.Max(1, columns)) * lineHeight + 2 * 2 + 2;
         return (width, height);
     }

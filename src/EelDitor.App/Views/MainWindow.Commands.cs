@@ -71,7 +71,7 @@ public partial class MainWindow
     /// <summary>Commands that apply to the cell editor's text while a table cell is edited (from the menu or toolbar).</summary>
     private static readonly HashSet<string> CellEditorCommands =
         ["md.bold", "md.italic", "md.strike", "md.code", "md.highlight", "md.sub", "md.sup", "md.clearFormat",
-            "edit.copy", "edit.paste", "edit.selectAll"];
+            "edit.copy", "edit.paste", "edit.selectAll", "view.whitespace", "view.eol", "view.allChars"];
 
     private void Add(string id, string labelKey, Action execute, string[]? gestures = null, Func<bool>? canExecute = null, Func<bool>? isChecked = null, string? tooltipKey = null)
     {

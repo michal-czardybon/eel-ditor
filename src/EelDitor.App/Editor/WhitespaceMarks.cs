@@ -1,8 +1,10 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using AvaloniaEdit;
 using AvaloniaEdit.Rendering;
+using EelDitor.Markdown;
 
 namespace EelDitor.App.Editor;
 
@@ -11,10 +13,9 @@ namespace EelDitor.App.Editor;
 /// text, outside its layout, instead of AvaloniaEdit's ShowSpaces / ShowTabs / ShowEndOfLine. Those are elements in
 /// the line, and they changed it: ␍ ␊ are missing from the editor fonts (Consolas…), so a fallback font with a taller
 /// line made line endings taller; a space mark has the width of a space in the normal size, so a heading (drawn larger)
-/// got narrower. Drawn here, the marks change no line height, width or wrapping. Not drawn on table rows shown as grids
-/// or on hidden markup.
+/// got narrower. Drawn here, the marks change no line height, width or wrapping.
 /// </summary>
-public sealed class WhitespaceMarks : IBackgroundRenderer
+public sealed class WhitespaceMarks : Control
 {
     private readonly TextEditor _editor;
     private bool _spaces, _lineEnds;
@@ -24,7 +25,12 @@ public sealed class WhitespaceMarks : IBackgroundRenderer
         _editor = editor;
         var o = editor.Options;
         o.ShowSpaces = o.ShowTabs = o.ShowEndOfLine = false;
-        editor.TextArea.TextView.BackgroundRenderers.Add(this);
+        IsHitTestVisible = false;
+        ClipToBounds = true;
+        var view = editor.TextArea.TextView;
+        view.InsertLayer(this, KnownLayer.Text, LayerInsertionPosition.Above);
+        view.ScrollOffsetChanged += Redraw;
+        view.VisualLinesChanged += Redraw;
     }
 
     /// <summary>The brush of the marks (the whitespace colour).</summary>
@@ -34,34 +40,53 @@ public sealed class WhitespaceMarks : IBackgroundRenderer
     public bool Spaces
     {
         get => _spaces;
-        set { if (_spaces != value) { _spaces = value; Invalidate(); } }
+        set { if (_spaces != value) { _spaces = value; InvalidateVisual(); } }
     }
 
     /// <summary>Marks for line endings.</summary>
     public bool LineEnds
     {
         get => _lineEnds;
-        set { if (_lineEnds != value) { _lineEnds = value; Invalidate(); } }
+        set { if (_lineEnds != value) { _lineEnds = value; InvalidateVisual(); } }
     }
 
-    private void Invalidate() => _editor.TextArea.TextView.InvalidateLayer(Layer);
-
-    public KnownLayer Layer => KnownLayer.Selection;
-
-    public void Draw(TextView textView, DrawingContext drawingContext)
+    private void Redraw(object? sender, EventArgs e)
     {
+        if (_spaces || _lineEnds) InvalidateVisual();
+    }
+
+    public override void Render(DrawingContext drawingContext)
+    {
+        var textView = _editor.TextArea.TextView;
         if (!_spaces && !_lineEnds || textView.Document is not { } doc || !textView.VisualLinesValid) return;
         var typeface = new Typeface(_editor.FontFamily);
         double size = _editor.FontSize;
         var culture = System.Globalization.CultureInfo.CurrentCulture;
         FormattedText Glyph(string text) => new(text, culture, FlowDirection.LeftToRight, typeface, size, Brush);
-        FormattedText? dot = null, arrow = null;
+        FormattedText? dot = null, arrow = null, cellBreak = null;
         double viewTop = textView.ScrollOffset.Y, viewBottom = viewTop + textView.Bounds.Height;
 
         foreach (var visual in textView.VisualLines)
         {
-            // A table row drawn as a grid replaces the whole line with one element: no characters to mark.
-            if (visual.Elements.Count == 1 && visual.Elements[0] is TableRowElement) continue;
+            if (visual.Elements.Count == 1 && visual.Elements[0] is TableRowElement row)
+            {
+                var origin = visual.GetVisualPosition(0, VisualYPosition.LineTop) - textView.ScrollOffset;
+                double width = textView.WideSpaceWidth, height = textView.DefaultLineHeight;
+                foreach (var (column, line, character) in GridMarks(row, _spaces, _lineEnds))
+                {
+                    double top = origin.Y + line * height;
+                    if (top + height < 0 || top > textView.Bounds.Height) continue;
+                    var glyph = character switch
+                    {
+                        ' ' => dot ??= Glyph("·"),
+                        '\t' => arrow ??= Glyph("→"),
+                        _ => cellBreak ??= Glyph("␊"),
+                    };
+                    drawingContext.DrawText(glyph, new Point(origin.X + column * width + (width - glyph.Width) / 2,
+                        top + (height - glyph.Height) / 2));
+                }
+                continue;
+            }
             var first = visual.FirstDocumentLine;
 
             if (_spaces)
@@ -103,6 +128,38 @@ public sealed class WhitespaceMarks : IBackgroundRenderer
                 // Centred on the text row, whatever the height of the font the glyphs come from.
                 drawingContext.DrawText(mark, new Point(end.X + 1, (end.Y + bottom.Y - mark.Height) / 2));
             }
+        }
+    }
+
+    internal static IEnumerable<(int Column, int Line, char Character)> GridMarks(TableRowElement row, bool spaces, bool lineEnds)
+    {
+        int cellLine = 0;
+        for (int line = 0; line < row.Lines.Count; line++)
+        {
+            if (row.Lines[line].Cells is not { } parts) continue;
+            for (int cell = 0; cell < parts.Count; cell++)
+            {
+                var (column, styled) = parts[cell];
+                if (spaces && (styled.Text.Contains(' ') || styled.Text.Contains('\t')))
+                {
+                    int x = column;
+                    foreach (var rune in styled.Text.EnumerateRunes())
+                    {
+                        if (rune.Value is ' ' or '\t') yield return (x, line, (char)rune.Value);
+                        x += TextWidth.Of(rune);
+                    }
+                }
+                var gridCell = row.Cells[cell];
+                if (lineEnds && cellLine < gridCell.Ranges.Count)
+                {
+                    var (start, length) = gridCell.Ranges[cellLine];
+                    int end = start + length;
+                    while (end < gridCell.Text.Length && gridCell.Text[end] == ' ') end++;
+                    if (end < gridCell.Text.Length && gridCell.Text[end] == '\n')
+                        yield return (column + TextWidth.Of(styled.Text), line, '\n');
+                }
+            }
+            cellLine++;
         }
     }
 

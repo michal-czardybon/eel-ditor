@@ -90,10 +90,14 @@ public class TableCellFeedbackTests
         w.Close();
     }
 
-    [AvaloniaFact]
-    public void TrailingSpaces_KeepTheCaretInsideTheGrid_AndAreKeptWhenTypingContinues()
+    [AvaloniaTheory]
+    [InlineData(13)]
+    [InlineData(6)]
+    public void TrailingSpaces_KeepTheCaretInsideTheGrid_AndAreKeptWhenTypingContinues(int fontSize)
     {
         var (w, doc) = Open("| A | B |\n|---|---|\n| left | hello |\n");
+        w.Editor.FontSize = fontSize;
+        w.UpdateLayout();
         w.EditTableCell(3, 1, 5);
         Settle();
         var editor = w.CellEditor!;
@@ -110,7 +114,8 @@ public class TableCellFeedbackTests
         Settle();
         w.UpdateLayout();
         double afterOneSpace = CaretX();
-        Assert.True(afterOneSpace > before + grid.WideSpaceWidth / 2,
+        double minimumStep = fontSize == 13 ? grid.WideSpaceWidth / 2 : 0;
+        Assert.True(afterOneSpace > before + minimumStep,
             $"Caret moved from {before} to {afterOneSpace}, character width {grid.WideSpaceWidth}, offset {editor.CaretOffset}.");
 
         string spaces = new(' ', 20);
@@ -121,7 +126,9 @@ public class TableCellFeedbackTests
         Assert.Equal("hello" + spaces, editor.Text);
         Assert.Equal("| left | hello |", Line(doc, 3));
         var cell = View(w).CellRect(3, 1)!.Value;
-        Assert.InRange(CaretX(), before + grid.WideSpaceWidth / 2, cell.Width);
+        Assert.InRange(CaretX(), before + minimumStep, cell.Width);
+        Assert.True(tv.Bounds.Width - (CaretX() - 2 * grid.WideSpaceWidth) >= 2,
+            $"The caret needs room inside the text viewport ({tv.Bounds.Width} DIPs).");
 
         CellKey(w, Key.Left);
         Assert.Equal(24, editor.CaretOffset);

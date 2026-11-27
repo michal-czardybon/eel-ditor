@@ -94,7 +94,7 @@ public class TabsAndLineEndingsTests
         var tv = editor.TextArea.TextView;
         tv.EnsureVisualLines();
         using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(500, 400));
-        using (var context = bitmap.CreateDrawingContext()) marks.Draw(tv, context);
+        using (var context = bitmap.CreateDrawingContext()) marks.Render(context);
         view.Dispose();
         window.Close();
     }
