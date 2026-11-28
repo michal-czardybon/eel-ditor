@@ -45,11 +45,13 @@ public class ToolbarAndViewTests
     {
         var (w, doc) = Open("states.txt", "abc");
         Assert.False(Tool(w, "edit.cut").IsEnabled);
+        Assert.True(ToolTip.GetShowOnDisabled(Tool(w, "edit.cut")));
         Assert.True(Tool(w, "edit.copy").IsEnabled); // Copy with no selection copies a line.
         Assert.True(Tool(w, "edit.paste").IsEnabled);
         Assert.False(Tool(w, "edit.undo").IsEnabled);
         Assert.False(Tool(w, "file.saveAll").IsEnabled);
         Assert.False(Tool(w, "md.raw").IsEnabled);
+        Assert.True(ToolTip.GetShowOnDisabled(Tool(w, "md.raw")));
         w.Editor.Select(0, 1);
         Assert.True(Tool(w, "edit.cut").IsEnabled);
         doc.Document.Insert(0, "x");
