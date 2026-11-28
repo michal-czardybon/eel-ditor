@@ -95,9 +95,7 @@ public partial class MainWindow
         if (selected.Length > 0 && multiLine)
         {
             // A multi-line selection becomes the search scope, like in Visual Studio.
-            _scopeStart = Editor.Document.CreateAnchor(Editor.SelectionStart);
-            _scopeEnd = Editor.Document.CreateAnchor(Editor.SelectionStart + Editor.SelectionLength);
-            _scopeEnd.MovementType = AnchorMovementType.AfterInsertion;
+            SetSearchScope(Editor.SelectionStart, Editor.SelectionStart + Editor.SelectionLength);
             bar.Scope = SearchScope.Selection;
         }
         else if (bar.Scope == SearchScope.Selection) bar.Scope = SearchScope.Document;
@@ -107,6 +105,16 @@ public partial class MainWindow
         if (selected.Length > 0 && !multiLine) bar.FindText = selected;
         bar.FocusFind(replace && bar.FindText.Length > 0);
         UpdateFindBar(incremental: false);
+    }
+
+    private void SetSearchScope(int start, int end)
+    {
+        _scopeStart = Editor.Document.CreateAnchor(start);
+        _scopeStart.MovementType = AnchorMovementType.BeforeInsertion;
+        _scopeStart.SurviveDeletion = true;
+        _scopeEnd = Editor.Document.CreateAnchor(end);
+        _scopeEnd.MovementType = AnchorMovementType.AfterInsertion;
+        _scopeEnd.SurviveDeletion = true;
     }
 
     private void CloseFindBar()
@@ -122,8 +130,9 @@ public partial class MainWindow
     /// <summary>The text range searched by the bar: the remembered selection, or the whole document.</summary>
     private (int Start, int End) BarRange()
     {
-        if (_findBar?.Scope == SearchScope.Selection && _scopeStart is { IsDeleted: false } s && _scopeEnd is { IsDeleted: false } e && e.Offset > s.Offset)
-            return (s.Offset, e.Offset);
+        if (_findBar?.Scope == SearchScope.Selection)
+            return _scopeStart is { IsDeleted: false } s && _scopeEnd is { IsDeleted: false } e
+                ? (s.Offset, Math.Max(s.Offset, e.Offset)) : (0, 0);
         return (0, Editor.Document.TextLength);
     }
 
@@ -140,7 +149,12 @@ public partial class MainWindow
         }
         Regex regex;
         try { regex = options.ToRegex(); }
-        catch (ArgumentException) { bar.SetStatus(Loc.T("Find.InvalidRegexShort"), error: true); return; }
+        catch (ArgumentException)
+        {
+            Highlight(options);
+            bar.SetStatus(Loc.T("Find.InvalidRegexShort"), error: true);
+            return;
+        }
         _lastSearch = options;
         Highlight(options);
         if (incremental && bar.IsFocusWithin)
@@ -195,8 +209,7 @@ public partial class MainWindow
     private void FindFromBar(bool forward)
     {
         if (_findBar is null || _findBar.FindText.Length == 0) return;
-        _lastSearch = _findBar.Options;
-        Find(_lastSearch, forward);
+        Find(_findBar.Options, forward);
         _incrementalFrom = Editor.SelectionStart;
         UpdateFindBar(incremental: false);
     }
@@ -227,6 +240,7 @@ public partial class MainWindow
     private int ReplaceInRange(SearchOptions options, string replacement)
     {
         var (s, e) = BarRange();
+        if (s == e) return 0;
         var doc = Editor.Document;
         var (text, count) = TextSearch.ReplaceAll(doc.GetText(s, e - s), options, replacement);
         if (count > 0) doc.Replace(s, e - s, text);
@@ -239,7 +253,8 @@ public partial class MainWindow
         var options = _findBar.Options;
         try { options.ToRegex(); } catch (ArgumentException) { return; }
         if (_findBar.Scope == SearchScope.OpenDocuments) ShowHitsForDocuments(_files.Documents.ToList(), options);
-        else if (_active is not null) ShowHitsForDocuments([_active], options);
+        else if (_active is not null)
+            ShowHitsForDocuments([_active], options, _findBar.Scope == SearchScope.Selection ? BarRange() : null);
     }
 
     // ---------------------------------------------------------------- find and replace in files (Ctrl+Shift+F / H)
@@ -301,6 +316,7 @@ public partial class MainWindow
         var doc = Editor.Document;
         string text = doc.Text;
         var (rs, re) = _findBar is { IsVisible: true } ? BarRange() : (0, text.Length);
+        if (rs == re && _findBar?.Scope == SearchScope.Selection) return false;
         int start = forward ? Editor.SelectionStart + Editor.SelectionLength : Editor.SelectionStart;
         Match? m;
         try
@@ -317,6 +333,7 @@ public partial class MainWindow
             }
         }
         catch (RegexMatchTimeoutException) { SetStatusMessage(Loc.T("Find.Timeout")); return false; }
+        catch (ArgumentException) { return false; }
         Highlight(options);
         if (m is null) return false;
         SelectMatch(m.Index, m.Length);
@@ -353,17 +370,24 @@ public partial class MainWindow
     private void ReplaceOne(SearchOptions options, string replacement, bool forward)
     {
         var doc = Editor.Document;
-        if (Editor.SelectionLength > 0)
+        var (start, end) = BarRange();
+        int offset = Editor.SelectionStart, length = Editor.SelectionLength;
+        if (length > 0 && offset >= start && offset + length <= end)
         {
             // Replace the current selection if it is a match.
-            var regex = options.ToRegex();
-            var m = regex.Match(doc.Text, Editor.SelectionStart, Editor.SelectionLength);
-            if (m.Success && m.Index == Editor.SelectionStart && m.Length == Editor.SelectionLength)
+            try
             {
-                string r = m.Result(options.PrepareReplacement(replacement));
-                doc.Replace(m.Index, m.Length, r);
-                Editor.Select(m.Index + r.Length, 0);
+                var regex = options.ToRegex();
+                var m = regex.Match(doc.GetText(start, end - start), offset - start);
+                if (m.Success && m.Index == offset - start && m.Length == length)
+                {
+                    string r = m.Result(options.PrepareReplacement(replacement));
+                    doc.Replace(offset, length, r);
+                    Editor.Select(offset + r.Length, 0);
+                }
             }
+            catch (ArgumentException) { return; }
+            catch (RegexMatchTimeoutException) { SetStatusMessage(Loc.T("Find.Timeout")); return; }
         }
         if (!Find(options, forward)) SetStatusMessage(Loc.T("Find.NotFound", options.Pattern));
     }
@@ -392,14 +416,14 @@ public partial class MainWindow
 
     // ---------------------------------------------------------------- find all / in files
 
-    private void ShowHitsForDocuments(IReadOnlyList<EditorDocument> docs, SearchOptions options)
+    private void ShowHitsForDocuments(IReadOnlyList<EditorDocument> docs, SearchOptions options, (int Start, int End)? range = null)
     {
         FindWindow.Push(_settings.FindHistory, options.Pattern);
         ShowSearchResults();
         var set = Results.Begin(Loc.T("Results.Header", options.Pattern, docs.Count == 1 ? docs[0].FileName : Loc.T("Results.OpenDocs")));
         foreach (var d in docs)
         {
-            var hits = TextSearch.FindAll(d.Document.Text, options, d.FilePath, d);
+            var hits = TextSearch.FindAll(d.Document.Text, options, d.FilePath, d, range: range);
             if (hits.Count > 0)
                 Results.AddHits(set, d.FilePath is null ? hits.Select(h => h with { FilePath = null, DocumentKey = d }).ToList() : hits);
         }
@@ -538,7 +562,14 @@ public partial class MainWindow
         Editor.TextArea.TextView.InvalidateLayer(KnownLayer.Selection);
     }
 
-    private void OnActiveDocumentChangedForSearch() => Editor.TextArea.TextView.InvalidateLayer(KnownLayer.Selection);
+    private void OnActiveDocumentChangedForSearch()
+    {
+        _scopeStart = _scopeEnd = null;
+        _incrementalFrom = Editor.SelectionStart;
+        if (_findBar?.Scope == SearchScope.Selection) _findBar.Scope = SearchScope.Document;
+        else UpdateFindBar(incremental: false);
+        Editor.TextArea.TextView.InvalidateLayer(KnownLayer.Selection);
+    }
 
     /// <summary>Marks all matches in the visible lines only, so it costs nothing for big files.</summary>
     private sealed class SearchHighlighter(IBrush brush) : IBackgroundRenderer

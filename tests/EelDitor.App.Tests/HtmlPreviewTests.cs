@@ -161,6 +161,42 @@ public class HtmlPreviewTests
         return (w, ((OpenFilesModel)w.DataContext!).Documents.Single(d => d.FilePath == path));
     }
 
+    [AvaloniaFact]
+    public void RawHtmlEditsMadeWhileHiddenAppearWhenPreviewReopens()
+    {
+        const string source = "<h1>Community kitchen</h1>\n<p>Wash the jars.</p>\n<p>Chill overnight.</p>";
+        var (w, doc) = Open("kitchen.html", source);
+        w.RunCommand("view.preview");
+        WaitForPreview(w, "Wash the jars.");
+        w.RunCommand("view.preview");
+        Assert.False(w.PreviewVisible);
+        int at = source.IndexOf("<p>Chill", StringComparison.Ordinal);
+        doc.Document.Insert(at, "<p>Label each jar.</p>\n");
+        w.RunCommand("view.preview");
+        WaitForPreview(w, "Label each jar.");
+        at = doc.Document.Text.IndexOf("each jar", StringComparison.Ordinal);
+        doc.Document.Replace(at, "each jar".Length, "the lids");
+        WaitForPreview(w, "Label the lids.");
+    }
+
+    [AvaloniaFact]
+    public void ALocalMarkdownEditStillHonorsThePreviewSizeLimit()
+    {
+        string source = "# Field notes\n\n" +
+            string.Concat(Enumerable.Range(1, 80).Select(day => $"Weather log {day}\n\n"));
+        var (w, doc) = Open("weather.md", source);
+        w.Editor.WordWrap = false;
+        w.RunCommand("view.preview");
+        WaitForPreview(w, "Field notes");
+        doc.Document.Insert(source.Length - 2, new string('a', MainWindow.PreviewMaxLength));
+        string message = Loc.T("Preview.TooLarge");
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            Dispatcher.UIThread.RunJobs();
+            return w.Preview!.Content.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == message);
+        }, TimeSpan.FromSeconds(5)));
+    }
+
     [AvaloniaTheory]
     [InlineData(-120)]
     [InlineData(120)]

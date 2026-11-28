@@ -109,31 +109,36 @@ public static class TextSearch
         return m.Success ? m : null;
     }
 
-    public static List<SearchHit> FindAll(string text, SearchOptions options, string? filePath = null, object? key = null, CancellationToken ct = default)
+    public static List<SearchHit> FindAll(string text, SearchOptions options, string? filePath = null, object? key = null,
+        CancellationToken ct = default, (int Start, int End)? range = null)
     {
         var hits = new List<SearchHit>();
         if (options.Pattern.Length == 0) return hits;
         var regex = options.ToRegex();
         var lineStarts = LineIndex.Build(text);
-        foreach (Match m in regex.Matches(text))
+        var (start, end) = range ?? (0, text.Length);
+        if (range is not null && start == end) return hits;
+        string searchedText = start == 0 && end == text.Length ? text : text[start..end];
+        foreach (Match m in regex.Matches(searchedText))
         {
             ct.ThrowIfCancellationRequested();
-            if (m.Length == 0 && options.Mode == SearchMode.Regex && hits.Count > 0 && hits[^1].Offset == m.Index) continue;
-            int line = lineStarts.LineOf(m.Index);
+            int offset = start + m.Index;
+            if (m.Length == 0 && options.Mode == SearchMode.Regex && hits.Count > 0 && hits[^1].Offset == offset) continue;
+            int line = lineStarts.LineOf(offset);
             int ls = lineStarts.Start(line);
             int le = lineStarts.End(line, text);
-            int col = m.Index - ls;
+            int col = offset - ls;
             // Long lines: show a window around the match.
             int previewStart = ls, previewEnd = le;
             if (le - ls > MaxPreview)
             {
-                previewStart = Math.Max(ls, m.Index - 80);
+                previewStart = Math.Max(ls, offset - 80);
                 previewEnd = Math.Min(le, previewStart + MaxPreview);
             }
             string preview = text[previewStart..previewEnd].Replace('\t', ' ');
-            int ms = m.Index - previewStart;
-            int ml = Math.Min(m.Length, Math.Max(0, previewEnd - m.Index));
-            hits.Add(new SearchHit(filePath, m.Index, m.Length, line + 1, col + 1, preview, ms, ml) { DocumentKey = key });
+            int ms = offset - previewStart;
+            int ml = Math.Min(m.Length, Math.Max(0, previewEnd - offset));
+            hits.Add(new SearchHit(filePath, offset, m.Length, line + 1, col + 1, preview, ms, ml) { DocumentKey = key });
             if (hits.Count >= MaxHitsPerFile) break;
         }
         return hits;

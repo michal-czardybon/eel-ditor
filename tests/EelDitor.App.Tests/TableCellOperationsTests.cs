@@ -1,9 +1,11 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AvaloniaEdit.Rendering;
 using EelDitor.App.Documents;
 using EelDitor.App.Editor;
@@ -50,6 +52,115 @@ public class TableCellOperationsTests
     {
         w.RunCommand(command);
         Dispatcher.UIThread.RunJobs();
+    }
+
+    private static void FindKey(FindBar bar, Key key, KeyModifiers modifiers = KeyModifiers.None) =>
+        Assert.True(bar.HandleKey(new KeyEventArgs { Key = key, KeyModifiers = modifiers }));
+
+    [AvaloniaFact]
+    public void InvalidRegexDoesNotBreakNavigationOrReplace()
+    {
+        var (w, doc) = Open("# Observatory\n\nRecord the moonrise.", wrap: false);
+        Run(w, "search.replace");
+        var bar = w.FindBarControl!;
+        bar.FindText = "moonrise";
+        FindKey(bar, Key.Enter, KeyModifiers.Shift);
+        Assert.Equal("moonrise", w.Editor.SelectedText);
+        FindKey(bar, Key.E, KeyModifiers.Alt);
+        bar.FindText = "[";
+        bar.ReplaceText = "sunrise";
+        FindKey(bar, Key.Enter, KeyModifiers.Shift);
+        FindKey(bar, Key.R, KeyModifiers.Alt);
+        Run(w, "search.next");
+        Assert.Contains("moonrise", doc.Document.Text);
+        Assert.DoesNotContain("sunrise", doc.Document.Text);
+    }
+
+    [AvaloniaFact]
+    public void SelectionSearchKeepsItsScopeAndReportsDocumentCoordinates()
+    {
+        const string source = "# Orchard\nripe outside\nripe north\nripe south\nripe outside";
+        var (w, doc) = Open(source, wrap: false);
+        int start = source.IndexOf("ripe north", StringComparison.Ordinal);
+        int end = source.LastIndexOf("ripe outside", StringComparison.Ordinal);
+        w.Editor.Select(start, end - start);
+        Run(w, "search.replace");
+        var bar = w.FindBarControl!;
+        bar.FindText = "ripe";
+        FindKey(bar, Key.Enter, KeyModifiers.Alt);
+        var results = Assert.Single(w.GetVisualDescendants().OfType<ResultsPanel>());
+        Assert.Equal(new[] { 3, 4 }, results.Current!.Rows.Where(r => r.Hit is not null).Select(r => r.Hit!.Line));
+
+        w.Editor.Select(source.IndexOf("ripe outside", StringComparison.Ordinal), 4);
+        bar.ReplaceText = "ready";
+        FindKey(bar, Key.R, KeyModifiers.Alt);
+        Assert.Equal(source, doc.Document.Text);
+        FindKey(bar, Key.A, KeyModifiers.Alt);
+        Assert.Equal("# Orchard\nripe outside\nready north\nready south\nripe outside", doc.Document.Text);
+        bar.FindText = "ready";
+        bar.ReplaceText = "picked";
+        FindKey(bar, Key.A, KeyModifiers.Alt);
+        Assert.Equal("# Orchard\nripe outside\npicked north\npicked south\nripe outside", doc.Document.Text);
+
+        Run(w, "file.new");
+        Assert.Equal(SearchScope.Document, bar.Scope);
+    }
+
+    [AvaloniaFact]
+    public void ReplaceOneChecksTheTextAroundAMatch()
+    {
+        const string source = "# Sound check\nMicrophones and a microphone.";
+        var (w, doc) = Open(source, wrap: false);
+        Run(w, "search.replace");
+        var bar = w.FindBarControl!;
+        bar.FindText = "microphone";
+        bar.ReplaceText = "speaker";
+        FindKey(bar, Key.W, KeyModifiers.Alt);
+        w.Editor.Select(source.IndexOf("Microphones", StringComparison.Ordinal), "Microphone".Length);
+        FindKey(bar, Key.R, KeyModifiers.Alt);
+        Assert.Equal(source, doc.Document.Text);
+        Assert.Equal("microphone", w.Editor.SelectedText);
+        FindKey(bar, Key.R, KeyModifiers.Alt);
+        Assert.Equal("# Sound check\nMicrophones and a speaker.", doc.Document.Text);
+    }
+
+    [AvaloniaFact]
+    public void TravelItineraryEditsSurvivePreviewTogglesAndDiskComparison()
+    {
+        const string source = "# Coastal itinerary\n\nBring water.\n\n| Stop | Notes |\n| --- | --- |\n| Pier | ferry |\n| Dunes | picnic |\n";
+        var (w, doc) = Open(source, wrap: true);
+        Run(w, "view.preview");
+        Assert.True(w.PreviewVisible);
+        doc.Document.Insert(source.IndexOf("Bring", StringComparison.Ordinal), "Check tide times.\n\n");
+        w.UpdateLayout();
+        foreach (var (row, replacement) in new[] { (9, "first ferry"), (10, "packed lunch"), (9, "last ferry") })
+        {
+            var at = CellPoint(w, row, 1);
+            w.MouseDown(at, MouseButton.Left);
+            w.MouseUp(at, MouseButton.Left);
+            w.EditTableCell(row, 1);
+            var cell = Assert.IsAssignableFrom<AvaloniaEdit.TextEditor>(w.CellEditor);
+            cell.SelectAll();
+            cell.TextArea.PerformTextInput(replacement);
+            CellKey(w, Key.Enter, KeyModifiers.Control);
+            Run(w, "view.preview");
+        }
+        Assert.False(w.PreviewVisible);
+        Assert.Contains("| Pier | last ferry |\n| Dunes | packed lunch |", doc.Document.Text);
+        Assert.Contains("Check tide times.", doc.Document.Text);
+        Run(w, "diff.disk");
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            Dispatcher.UIThread.RunJobs();
+            return w.GetVisualDescendants().OfType<DiffView>().Any(d => d.IsVisible);
+        }, TimeSpan.FromSeconds(5)));
+        var diff = Assert.Single(w.GetVisualDescendants().OfType<DiffView>(), d => d.IsVisible);
+        Assert.Equal(source, diff.LeftEditor.Document.Text);
+        Assert.Same(doc.Document, diff.RightEditor.Document);
+        Run(w, "view.preview");
+        Run(w, "diff.close");
+        Assert.True(w.PreviewVisible);
+        Assert.Equal(source, File.ReadAllText(doc.FilePath!));
     }
 
     public static TheoryData<bool, string, string> StyleCases()

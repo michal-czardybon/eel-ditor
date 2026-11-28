@@ -228,7 +228,7 @@ public partial class MainWindow
             _preview.ShowMessage(Loc.T("Preview.Loading"), Palette);
         }
         if (_previewWork is not null) return;
-        if (tryLocalEdit && _previewSource is { } source && TryUpdatePreviewLine(_preview, source, source.Text,
+        if (tryLocalEdit && _previewSource is { TextLength: <= PreviewMaxLength } source && TryUpdatePreviewLine(_preview, source, source.Text,
                 _previewDirectory, Palette, Editor.FontSize, new FontFamily(_settings.FontFamily)))
         {
             _previewDirty = false;

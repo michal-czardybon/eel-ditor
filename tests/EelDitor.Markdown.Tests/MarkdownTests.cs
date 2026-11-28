@@ -160,6 +160,61 @@ public class TableEditTests
         return (MarkdownDocument.Parse(src).Tables[0], src);
     }
 
+    [Theory]
+    [InlineData(0, false, 0)]
+    [InlineData(1, true, 2)]
+    public void InsertColumnWithoutOuterPipes_KeepsTheBlankColumn(int column, bool right, int blank)
+    {
+        const string source = "Species | Count\n--- | ---\nPine | 4";
+        var (table, src) = Parse(source);
+        string updated = Apply(source, TableEditor.InsertColumn(table, src, column, right));
+        var (result, lines) = Parse(updated);
+        Assert.Equal(3, result.ColumnCount);
+        Assert.Equal(3, result.Rows[2].Cells.Count);
+        var cell = result.Rows[2].Cells[blank];
+        Assert.Equal("", lines.GetLine(2)[cell.Start..cell.End].Trim());
+    }
+
+    [Fact]
+    public void InsertAfterTheLastColumn_PreservesMissingCellsInShortRows()
+    {
+        const string source = "| Trail | Elevation | Notes |\n| --- | --- | --- |\n| Ridge |";
+        var (table, src) = Parse(source);
+        var (result, _) = Parse(Apply(source, TableEditor.InsertColumn(table, src, 2, right: true)));
+        Assert.Equal(4, result.Rows[2].Cells.Count);
+    }
+
+    [Theory]
+    [InlineData("| Guitar |", 0, "Guitar")]
+    [InlineData("Guitar |   | Amplifier", 0, "Guitar")]
+    [InlineData("Microphone |   | Cable", 1, "Cable")]
+    public void MovingColumnsKeepsBlankCellsAndMovesValuesInShortRows(string body, int column, string value)
+    {
+        string source = "| First | Second | Third |\n| --- | --- | --- |\n" + body;
+        var (table, src) = Parse(source);
+        var (result, lines) = Parse(Apply(source, TableEditor.MoveColumn(table, src, column, right: true)));
+        var cells = result.Rows[2].Cells;
+        Assert.Equal(value, lines.GetLine(2)[cells[1].Start..cells[1].End].Trim());
+        if (column == 1) Assert.Equal("", lines.GetLine(2)[cells[2].Start..cells[2].End].Trim());
+    }
+
+    [Fact]
+    public void SeparatorNavigationInAHeaderOnlyTable()
+    {
+        const string source = "| Item | Total |\n| --- | --- |";
+        var (table, src) = Parse(source);
+        Assert.Null(TableEditor.AdjacentCell(table, src, 1, 2, forward: true));
+        Assert.Equal((0, 14), TableEditor.AdjacentCell(table, src, 1, 2, forward: false));
+    }
+
+    [Fact]
+    public void PastingAnEmptyRectangularSelectionDoesNothing()
+    {
+        var (table, src) = Parse(Table);
+        Assert.Empty(TableEditor.PasteCells(table, src, 2, 0, []));
+        Assert.Empty(TableEditor.PasteCells(table, src, 2, 0, [[]]));
+    }
+
     [Fact]
     public void InsertColumnRight_AddsOneCellPerRow_LeavesOtherCellsUntouched()
     {

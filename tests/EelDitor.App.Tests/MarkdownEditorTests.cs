@@ -114,6 +114,20 @@ public class MarkdownEditorTests
     }
 
     [AvaloniaFact]
+    public void HeaderOnlyTableWithoutOuterPipesSupportsTabInBothDirections()
+    {
+        const string source = "Item | Count\n--- | ---";
+        var (editor, view, _) = Create(source);
+        editor.CaretOffset = editor.Document.GetLineByNumber(2).Offset + 1;
+        Assert.True(MarkdownCommands.HandleTab(editor, view, backwards: true));
+        Assert.Equal(source.IndexOf('\n'), editor.CaretOffset);
+        Assert.True(MarkdownCommands.HandleTab(editor, view, backwards: false));
+        Assert.Equal(source + "\n|   |   |", editor.Document.Text);
+        Assert.Equal(2, view.Model.Tables[0].Rows[2].Cells.Count);
+        Assert.Equal(3, editor.TextArea.Caret.Line);
+    }
+
+    [AvaloniaFact]
     public void EditingInsideTable_KeepsRenderingConsistent()
     {
         var (editor, view, _) = Create("| a | b |\n|---|---|\n| 1 | 2 |");

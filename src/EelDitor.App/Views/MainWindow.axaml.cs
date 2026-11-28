@@ -431,6 +431,7 @@ public partial class MainWindow : Window
         {
             Editor.Document = _emptyDocument;
             Editor.IsReadOnly = true;
+            OnActiveDocumentChangedForSearch();
             UpdateTitle();
             UpdateStatus();
             UpdateInfoBar();

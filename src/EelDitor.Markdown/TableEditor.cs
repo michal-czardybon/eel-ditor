@@ -64,7 +64,7 @@ public static class TableEditor
                 if (!right)
                 {
                     if (cell.Start == 0 && !row.HasLeadingPipe)
-                        edits.Add(TableEdit.Insert(row.LineIndex, 0, (sep ? "---" : "  ") + " |"));
+                        edits.Add(TableEdit.Insert(row.LineIndex, 0, sep ? "--- |" : "|   |"));
                     else
                         edits.Add(TableEdit.Insert(row.LineIndex, cell.Start, cellText));
                 }
@@ -74,14 +74,19 @@ public static class TableEditor
                 }
                 else
                 {
-                    edits.Add(TableEdit.Insert(row.LineIndex, line.Length, sep ? " | ---" : " |  "));
+                    edits.Add(TableEdit.Insert(row.LineIndex, line.Length, " |" + cellText));
                 }
             }
             else
             {
                 // Short row: append a cell at the end.
-                bool trailingPipe = line.TrimEnd().EndsWith('|');
-                edits.Add(TableEdit.Insert(row.LineIndex, line.TrimEnd().Length, trailingPipe ? cellText : " |" + cellText));
+                int target = column + (right ? 1 : 0);
+                int end = row.Cells.Count == 0 ? line.TrimEnd().Length : row.Cells[^1].End;
+                bool closed = row.Cells.Count == 0 || row.Cells[^1].HasClosingPipe;
+                if (closed && row.Cells.Count > 0) end++;
+                var suffix = new StringBuilder(closed ? "" : " |");
+                for (int c = row.Cells.Count; c <= target; c++) suffix.Append(cellText);
+                edits.Add(TableEdit.Insert(row.LineIndex, end, suffix.ToString()));
             }
         }
         return edits;
@@ -124,14 +129,15 @@ public static class TableEditor
         return edits;
     }
 
-    /// <summary>Builds an empty row matching the header's pipe style.</summary>
+    /// <summary>Builds an empty row with explicit boundaries for every blank cell.</summary>
     public static string NewRow(MarkdownTable table, ILineSource src)
     {
         var header = table.Header;
         string headerText = src.GetLine(header.LineIndex);
         var sb = new StringBuilder();
         if (header.HasLeadingPipe) sb.Append(headerText, 0, header.LeadingPipe + 1);
-        foreach (var cell in header.Cells) sb.Append(cell.HasClosingPipe ? NewBodyCell : "   ");
+        else sb.Append('|');
+        for (int column = 0; column < header.Cells.Count; column++) sb.Append(NewBodyCell);
         return sb.ToString();
     }
 
@@ -195,7 +201,8 @@ public static class TableEditor
     public static IReadOnlyList<TableEdit> PasteCells(MarkdownTable table, ILineSource source, int firstLine, int firstColumn,
         IReadOnlyList<List<string>> contents)
     {
-        int width = contents.Max(row => row.Count);
+        int width = contents.Count == 0 ? 0 : contents.Max(row => row.Count);
+        if (width == 0) return [];
         int endColumn = firstColumn + width;
         int columns = Math.Max(table.ColumnCount, endColumn);
         bool grows = columns > table.ColumnCount;
@@ -278,13 +285,24 @@ public static class TableEditor
         var edits = new List<TableEdit>();
         foreach (var row in table.Rows)
         {
-            if (left + 1 >= row.Cells.Count) continue;
+            if (left >= row.Cells.Count) continue;
             var c1 = row.Cells[left];
+            string line = src.GetLine(row.LineIndex);
+            if (left + 1 == row.Cells.Count)
+            {
+                // The cell on the right is implicit in a short body row.
+                string first = left == 0 && !row.HasLeadingPipe ? "|" : "";
+                int end = c1.HasClosingPipe ? c1.ClosingPipe + 1 : c1.End;
+                edits.Add(TableEdit.Replace(row.LineIndex, c1.Start, end - c1.Start,
+                    first + NewBodyCell + line[c1.Start..c1.End] + "|"));
+                continue;
+            }
             var c2 = row.Cells[left + 1];
             if (!c1.HasClosingPipe) continue;
-            string line = src.GetLine(row.LineIndex);
             string s1 = line[c1.Start..c1.End], s2 = line[c2.Start..c2.End];
-            edits.Add(TableEdit.Replace(row.LineIndex, c1.Start, c2.End - c1.Start, s2 + "|" + s1));
+            string leading = left == 0 && !row.HasLeadingPipe && string.IsNullOrWhiteSpace(s2) ? "|" : "";
+            string trailing = !c2.HasClosingPipe && string.IsNullOrWhiteSpace(s1) ? "|" : "";
+            edits.Add(TableEdit.Replace(row.LineIndex, c1.Start, c2.End - c1.Start, leading + s2 + "|" + s1 + trailing));
         }
         return edits;
     }
@@ -331,10 +349,17 @@ public static class TableEditor
             for (int c = 0; c < table.Rows[r].Cells.Count; c++) cells.Add((r, c));
         }
         int curRow = line - table.FirstLine;
-        if (curRow == 1) curRow = forward ? 0 : 2;
-        int cur = cells.FindIndex(x => x.Row == curRow && x.Cell == CellIndexAt(table.Rows[curRow], column));
-        int next = cur + (forward ? 1 : -1);
-        if (cur < 0 || next < 0 || next >= cells.Count) return null;
+        if (curRow < 0 || curRow >= table.Rows.Count) return null;
+        int next;
+        if (curRow == 1)
+            next = forward ? cells.FindIndex(x => x.Row > curRow) : cells.FindLastIndex(x => x.Row < curRow);
+        else
+        {
+            int cur = cells.FindIndex(x => x.Row == curRow && x.Cell == CellIndexAt(table.Rows[curRow], column));
+            if (cur < 0) return null;
+            next = cur + (forward ? 1 : -1);
+        }
+        if (next < 0 || next >= cells.Count) return null;
         var (nr, nc) = cells[next];
         var row = table.Rows[nr];
         var cell = row.Cells[nc];
