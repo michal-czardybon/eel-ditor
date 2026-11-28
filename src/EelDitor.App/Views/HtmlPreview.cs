@@ -97,7 +97,7 @@ public sealed partial class HtmlPreview : Border
 
         ResetSections();
         _page++;
-        Background = palette.Background;
+        Background = palette.ReadOnlyBackground;
         var controls = staging.Children.ToArray();
         staging.Children.Clear();
         _content.Children.Clear();
@@ -113,7 +113,7 @@ public sealed partial class HtmlPreview : Border
     {
         ResetSections();
         _page++;
-        Background = palette.Background;
+        Background = palette.ReadOnlyBackground;
         _content.Children.Clear();
         _anchors.Clear();
         _sourceBlocks = [];

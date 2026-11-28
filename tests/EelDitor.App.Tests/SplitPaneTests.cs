@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
@@ -21,6 +22,37 @@ public class SplitPaneTests
         window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
+    }
+
+    [AvaloniaFact]
+    public void SidebarAndPreviewsUseTheSameReadOnlyBackgroundInBothThemes()
+    {
+        static Color ColorOf(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+
+        App.ApplyTheme(AppTheme.Dark);
+        var (window, doc) = HtmlPreviewTests.Open("colors.md", "# Notes\n");
+        try
+        {
+            window.OpenSecondaryPane(doc);
+            Assert.Equal(ColorOf(EditorPalette.Dark.Background), ColorOf(window.Editor.Background));
+            Assert.Equal(ColorOf(EditorPalette.Dark.ReadOnlyBackground), ColorOf(window.SecondaryEditor!.TextArea.Background));
+            Assert.Equal(ColorOf(window.SecondaryEditor.Background), ColorOf(window.SideTabs.Background));
+            App.ApplyTheme(AppTheme.Light);
+            Layout(window);
+            Assert.Equal(ColorOf(EditorPalette.Light.Background), ColorOf(window.Editor.Background));
+            Assert.Equal(ColorOf(EditorPalette.Light.ReadOnlyBackground), ColorOf(window.SecondaryEditor!.Background));
+            window.RunCommand("view.preview");
+            Assert.Equal(ColorOf(EditorPalette.Light.ReadOnlyBackground), ColorOf(window.Preview!.Background));
+            Assert.Equal(ColorOf(window.Preview.Background), ColorOf(window.SideTabs.Background));
+            App.ApplyTheme(AppTheme.Dark);
+            Layout(window);
+            Assert.Equal(ColorOf(EditorPalette.Dark.ReadOnlyBackground), ColorOf(window.Preview.Background));
+        }
+        finally
+        {
+            window.Close();
+            App.ApplyTheme(AppTheme.Dark);
+        }
     }
 
     [AvaloniaFact]

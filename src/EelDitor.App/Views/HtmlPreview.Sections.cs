@@ -54,7 +54,7 @@ public sealed partial class HtmlPreview
         }
 
         _sections = next;
-        Background = palette.Background;
+        Background = palette.ReadOnlyBackground;
         if (_sections.Count == 0)
         {
             ResetSections();

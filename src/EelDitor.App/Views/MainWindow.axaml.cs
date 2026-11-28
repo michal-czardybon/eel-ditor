@@ -361,7 +361,11 @@ public partial class MainWindow : Window
             if (e.Property == AvaloniaEdit.TextEditor.FontSizeProperty || e.Property == AvaloniaEdit.TextEditor.ShowLineNumbersProperty) ApplyLineNumberFont(Editor);
             if (e.Property == TextEditor.FontSizeProperty || e.Property == TextEditor.FontFamilyProperty
                 || e.Property == TextEditor.ShowLineNumbersProperty) SyncSecondaryOptions();
-            if (e.Property == TextEditor.IsReadOnlyProperty) RefreshToolbarStates();
+            if (e.Property == TextEditor.IsReadOnlyProperty)
+            {
+                Palette.ApplyEditorBackground(Editor);
+                RefreshToolbarStates();
+            }
         };
         DocHeader.CloseButton.Click += (_, _) => { if (_active is not null) CloseByUser(_active); };
         // Ctrl+wheel zooms the editor and both sides of a comparison.
@@ -398,7 +402,9 @@ public partial class MainWindow : Window
         _textMate.SetTheme(_textMateRegistry.LoadTheme(tmTheme));
         ApplySecondaryPalette();
         // TextMate applies the theme's own background; keep ours so the editor matches the window chrome.
-        Editor.Background = p.Background;
+        p.ApplyEditorBackground(Editor);
+        SideTabs.Background = p.ReadOnlyBackground;
+        if (_preview is not null) _preview.Background = p.ReadOnlyBackground;
         if (_markdown is not null) _markdown.Palette = p;
         _diffView?.ApplyPalette(p, tmTheme);
         if (_diffView is not null) _diffLinePanel?.Show(_diffView);

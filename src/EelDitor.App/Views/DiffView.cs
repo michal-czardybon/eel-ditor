@@ -324,7 +324,7 @@ public sealed partial class DiffView : Grid
         foreach (var e in new[] { _left, _right, _words })
         {
             // Set after TextMate, which applies the theme's own editor colors.
-            e.Background = palette.Background;
+            palette.ApplyEditorBackground(e);
             e.Foreground = palette.Foreground;
             e.LineNumbersForeground = palette.LineNumbers;
             e.TextArea.SelectionBrush = palette.Selection;

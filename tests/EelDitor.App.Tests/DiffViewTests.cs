@@ -42,10 +42,26 @@ public class DiffViewTests
     public void DiffView_FollowsThemeChange()
     {
         var (view, w) = Show(DiffView.ReadOnlyDocument("a"), false, new TextDocument("b"), ".cs");
+        Assert.Same(EditorPalette.Dark.ReadOnlyBackground, view.LeftEditor.Background);
+        Assert.Same(EditorPalette.Dark.Background, view.RightEditor.Background);
         view.ApplyPalette(EditorPalette.Light, TextMateSharp.Grammars.ThemeName.LightPlus);
         Dispatcher.UIThread.RunJobs();
+        Assert.Same(EditorPalette.Light.ReadOnlyBackground, view.LeftEditor.TextArea.Background);
         Assert.Same(EditorPalette.Light.Background, view.RightEditor.Background);
+        view.WordMode = true;
+        Assert.Same(EditorPalette.Light.Background, view.WordsEditor.Background);
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public void DiffBackgroundFollowsEditabilityOnEitherSide()
+    {
+        var view = new DiffView("Editable", new TextDocument("a"), true, "Snapshot", DiffView.ReadOnlyDocument("b"), false,
+            EditorPalette.Dark, new FontFamily("Consolas"), 13, null, TextMateSharp.Grammars.ThemeName.DarkPlus);
+        Assert.Same(EditorPalette.Dark.Background, view.LeftEditor.Background);
+        Assert.Same(EditorPalette.Dark.ReadOnlyBackground, view.RightEditor.Background);
+        view.WordMode = true;
+        Assert.Same(EditorPalette.Dark.ReadOnlyBackground, view.WordsEditor.Background);
     }
 
     [AvaloniaTheory]

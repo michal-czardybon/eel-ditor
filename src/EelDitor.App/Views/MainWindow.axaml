@@ -53,7 +53,7 @@
 
     <Grid x:Name="MainGrid" ColumnDefinitions="260,4,*">
       <!-- Sidebar: open files (grouped by directory) with the document map, and the git changes tab -->
-      <TabControl x:Name="SideTabs" Classes="side" Background="{DynamicResource PanelBrush}" Padding="0">
+      <TabControl x:Name="SideTabs" Classes="side" Padding="0">
         <TabItem Header="{loc:T Side.Files}" x:Name="FilesTab">
           <Grid x:Name="FilesTabGrid" RowDefinitions="Auto,Auto,*">
             <Border Padding="6,6,6,6">

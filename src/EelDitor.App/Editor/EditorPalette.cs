@@ -1,4 +1,5 @@
 using Avalonia.Media;
+using AvaloniaEdit;
 
 namespace EelDitor.App.Editor;
 
@@ -6,6 +7,7 @@ namespace EelDitor.App.Editor;
 public sealed class EditorPalette
 {
     public required IBrush Background { get; init; }
+    public required IBrush ReadOnlyBackground { get; init; }
     public required IBrush Foreground { get; init; }
     public required IBrush Dim { get; init; }
     public required IBrush Accent { get; init; }
@@ -27,9 +29,17 @@ public sealed class EditorPalette
 
     private static SolidColorBrush B(uint argb) => new(Color.FromUInt32(argb));
 
+    public void ApplyEditorBackground(TextEditor editor)
+    {
+        var background = editor.IsReadOnly ? ReadOnlyBackground : Background;
+        editor.Background = background;
+        editor.TextArea.Background = background;
+    }
+
     public static EditorPalette Dark { get; } = new()
     {
         Background = B(0xFF1E1F22),
+        ReadOnlyBackground = B(0xFF292B30),
         Foreground = B(0xFFD4D4D4),
         Dim = B(0xFF6E7681),
         Accent = B(0xFF6CB6FF),
@@ -53,6 +63,7 @@ public sealed class EditorPalette
     public static EditorPalette Light { get; } = new()
     {
         Background = B(0xFFFFFFFF),
+        ReadOnlyBackground = B(0xFFEDF0F4),
         Foreground = B(0xFF1F2328),
         Dim = B(0xFF8C959F),
         Accent = B(0xFF0969DA),

@@ -92,6 +92,7 @@ public sealed partial class DiffView
         _runs = new TextSegmentCollection<RunSegment>(_wordsDocument!);
         foreach (var s in result.Spans) _runs.Add(new RunSegment { StartOffset = s.Start, Length = s.Length, Kind = s.Kind });
         _words.IsReadOnly = !RightEditable;
+        Palette.ApplyEditorBackground(_words);
         _words.TextArea.ReadOnlySectionProvider = new RemovedRunsReadOnly(this);
         if (!sameText)
         {

@@ -186,7 +186,7 @@ public partial class MainWindow
         var palette = Palette;
         var theme = palette == EditorPalette.Light ? ThemeName.LightPlus : ThemeName.DarkPlus;
         _secondaryTextMate!.SetTheme(_textMateRegistry.LoadTheme(theme));
-        editor.Background = palette.Background;
+        palette.ApplyEditorBackground(editor);
         editor.Foreground = palette.Foreground;
         editor.LineNumbersForeground = palette.LineNumbers;
         editor.TextArea.SelectionBrush = palette.Selection;
