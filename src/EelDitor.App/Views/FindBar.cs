@@ -75,7 +75,7 @@ public sealed class FindBar : Border
         // Row 3: scope, find all, link to the files window.
         _scope.ItemsSource = new[] { Loc.T("Find.Scope.Document"), Loc.T("Find.Scope.Selection"), Loc.T("Find.Scope.Open") };
         _scope.SelectedIndex = 0;
-        _scope.SelectionChanged += (_, _) => OptionsChanged?.Invoke();
+        _scope.SelectionChanged += (_, _) => { ScopeChanged?.Invoke(); OptionsChanged?.Invoke(); };
         var findAll = new Button { Content = Loc.T("Find.FindAll"), FontSize = 12, Padding = new Thickness(8, 2) };
         ToolTip.SetTip(findAll, Loc.T("Find.FindAll") + " (Alt+Enter)");
         findAll.Click += (_, _) => FindAllRequested?.Invoke();
@@ -105,6 +105,8 @@ public sealed class FindBar : Border
     }
 
     public event Action? OptionsChanged;
+    /// <summary>"Look in" changed (raised before <see cref="OptionsChanged"/>).</summary>
+    public event Action? ScopeChanged;
     public event Action<bool>? NextRequested;
     public event Action? ReplaceRequested;
     public event Action? ReplaceAllRequested;

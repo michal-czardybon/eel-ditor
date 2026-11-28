@@ -114,6 +114,8 @@ internal sealed class GridTextSelection : IBackgroundRenderer, IDisposable
     internal bool ExtendWithArrow(Key key)
     {
         if (!_view.TablesAsGrid || CaretCell() is not { } caret || TableOf(caret.Line) is not { } table) return false;
+        // A row without cells (a lone "|") has nothing to select.
+        if (table.RowAtLine(caret.Line - 1) is not { Cells.Count: > 0 }) return false;
         var active = Active ?? caret;
         var anchor = Anchor ?? caret;
         int line = active.Line;

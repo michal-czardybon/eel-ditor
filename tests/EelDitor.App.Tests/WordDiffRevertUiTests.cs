@@ -65,6 +65,28 @@ public class WordDiffRevertUiTests
     }
 
     [AvaloniaFact]
+    public void AnEditMadeWhileTheDiffIsComputed_IsNotOverwrittenByTheOlderResult()
+    {
+        // Under load the full suite once typed a line break 4 characters too early: a diff computed on a worker
+        // before an edit replaced the word view after it, so the next edit was mapped with the old positions.
+        var right = new TextDocument("Ala ma psa.\r\nPies jest mały.\r\n");
+        var (view, w) = Show("Ala ma kota.\r\nPies jest duży.\r\n", right);
+        view.WordMode = true;
+        Settle();
+        string Words() => view.WordsEditor.Document.Text;
+
+        var pending = view.RefreshSnapshotsAsync("Ala ma kota!\r\nPies jest duży.\r\n", null);
+        Type(view, Words().IndexOf("Pies", StringComparison.Ordinal) + 4, " nie");
+        Assert.True(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return pending.IsCompleted; }, TimeSpan.FromSeconds(10)));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Contains("Pies nie jest", Words());
+        Type(view, Words().IndexOf("jest", StringComparison.Ordinal), "\n");
+        Assert.Equal("Ala ma psa.\r\nPies nie \r\njest mały.\r\n", right.Text);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void TheWordView_CanBeEdited_AndTheEditGoesIntoTheFile()
     {
         var right = new TextDocument("Ala ma psa.\r\nPies jest mały.\r\n");

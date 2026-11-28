@@ -377,7 +377,8 @@ diff-friendly mode.
   itself, so an edit there is made in the working copy at the same line and column (its line endings kept) and the
   word diff follows. Removed runs are not in the file and are read-only; a deletion over them takes only the file's text.
   The runs are text segments that move with the edits until the diff is computed again after a pause; a recomputed word
-  view with the same text is not replaced, so the caret and the view stay.
+  view with the same text is not replaced, so the caret and the view stay. Any edit of either side discards a diff
+  still being computed on a worker: its runs are of the old text and would map the next edit to the wrong place.
 - **The document map follows the comparison**: it shows the working side (or the word view) and marks the changed
   lines — added green, removed red (a line where lines are missing), changed amber — above the frame of the visible part.
 - **Next / previous change brings the change itself into view:** the caret goes to the block's first changed character
@@ -439,6 +440,11 @@ diff-friendly mode.
   Greek, Cyrillic, box drawing, shapes, symbols, technical, emoji), never all mixed together as in Word; recently used
   first; a search takes the character itself or its code (U+2713). A click inserts at the caret and the window stays
   open. .NET has no Unicode character names, so there is no search by name.
+- **Find bar scope "Selection"** is a remembered range (anchors that survive Replace All inside it), set from a
+  multi-line selection when the bar opens, or from the editor's selection when "Selection" is chosen by hand (an empty
+  selection keeps the remembered range). Find, Find All, Replace and Replace All stay inside it; switching documents
+  drops it and goes back to "Document". A selected match is replaced only if it is a match in the whole text (a
+  whole-word match must not continue past the selection) and lies inside the scope.
 - Comparison commands say what they do: "Diff vs HEAD", "Diff vs version on disk", "Diff vs another file…".
 - **Menus are shallow where work happens often:** tables have a top-level Table menu; the Markdown menu lists the
   heading levels in place (no submenu); the plain-text view of Markdown is a View option.

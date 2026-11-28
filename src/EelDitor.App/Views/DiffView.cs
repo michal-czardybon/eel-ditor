@@ -331,6 +331,8 @@ public sealed partial class DiffView : Grid
 
     private void OnDocumentChanged(object? sender, DocumentChangeEventArgs e)
     {
+        // A diff still being computed is of the old text: drop it (its word view would undo this edit's mapping).
+        _computeVersion++;
         _recompute.Stop();
         _recompute.Start();
     }

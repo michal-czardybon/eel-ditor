@@ -41,6 +41,12 @@ public partial class MainWindow
             if (_findBar is not null) return _findBar;
             var bar = _findBar = new FindBar { IsVisible = false };
             bar.OptionsChanged += () => UpdateFindBar(incremental: true);
+            // Choosing "Selection" by hand takes the editor's selection as the scope (an empty one keeps the remembered scope).
+            bar.ScopeChanged += () =>
+            {
+                if (bar.Scope == SearchScope.Selection && Editor.SelectionLength > 0)
+                    SetSearchScope(Editor.SelectionStart, Editor.SelectionStart + Editor.SelectionLength);
+            };
             bar.NextRequested += forward => FindFromBar(forward);
             bar.ReplaceRequested += ReplaceFromBar;
             bar.ReplaceAllRequested += ReplaceAllFromBar;
