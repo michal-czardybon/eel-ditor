@@ -1,10 +1,12 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using EelDitor.App.Documents;
 using EelDitor.App.Services;
 using EelDitor.App.Views;
+using EelDitor.Core.Git;
 
 namespace EelDitor.App.Tests;
 
@@ -34,6 +36,106 @@ public class ToolbarAndViewTests
 
     private static Control? ToolButton(MainWindow w, string tooltip) =>
         w.Toolbar.Children.OfType<Control>().FirstOrDefault(c => ToolTip.GetTip(c) is string t && t.StartsWith(tooltip, StringComparison.Ordinal));
+
+    private static Button Tool(MainWindow window, string id) =>
+        window.Toolbar.Children.OfType<Button>().Single(button => (string?)button.Tag == id);
+
+    [AvaloniaFact]
+    public void EditingButtonsTrackSelectionUndoRedoAndDirtyFiles()
+    {
+        var (w, doc) = Open("states.txt", "abc");
+        Assert.False(Tool(w, "edit.cut").IsEnabled);
+        Assert.True(Tool(w, "edit.copy").IsEnabled); // Copy with no selection copies a line.
+        Assert.True(Tool(w, "edit.paste").IsEnabled);
+        Assert.False(Tool(w, "edit.undo").IsEnabled);
+        Assert.False(Tool(w, "file.saveAll").IsEnabled);
+        Assert.False(Tool(w, "md.raw").IsEnabled);
+        w.Editor.Select(0, 1);
+        Assert.True(Tool(w, "edit.cut").IsEnabled);
+        doc.Document.Insert(0, "x");
+        Assert.True(Tool(w, "edit.undo").IsEnabled);
+        Assert.True(Tool(w, "file.saveAll").IsEnabled);
+        w.RunCommand("edit.undo");
+        Assert.False(Tool(w, "edit.undo").IsEnabled);
+        Assert.True(Tool(w, "edit.redo").IsEnabled);
+        Assert.False(Tool(w, "file.saveAll").IsEnabled);
+        w.NewDocument();
+        Assert.False(Tool(w, "diff.disk").IsEnabled);
+        Assert.False(Tool(w, "file.reload").IsEnabled);
+        Assert.False(Tool(w, "edit.copy").IsEnabled);
+        Assert.True(Tool(w, "file.save").IsEnabled);
+    }
+
+    [AvaloniaFact]
+    public void DiskAndOtherComparisonsShowTheirOwnToolbarStates()
+    {
+        var (w, doc) = Open("states.txt", "base\nunchanged\n");
+        var disk = Assert.IsType<ToggleButton>(Tool(w, "diff.disk"));
+        var head = Assert.IsType<ToggleButton>(Tool(w, "diff.head"));
+        Assert.False(disk.IsChecked);
+        Assert.False(head.IsEnabled);
+        doc.Document.Replace(0, 4, "working");
+        disk.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            Dispatcher.UIThread.RunJobs();
+            return w.CurrentDiffView is not null;
+        }, TimeSpan.FromSeconds(5)));
+        Assert.True(disk.IsChecked);
+        Assert.False(head.IsChecked);
+        Assert.False(Tool(w, "edit.paste").IsEnabled);
+        Assert.False(Tool(w, "search.find").IsEnabled);
+        Assert.True(Tool(w, "diff.next").IsEnabled);
+        var diff = w.CurrentDiffView!;
+        diff.RightEditor.CaretOffset = doc.Document.GetLineByNumber(2).Offset;
+        Assert.False(Tool(w, "diff.revert").IsEnabled);
+        diff.RightEditor.CaretOffset = 0;
+        Assert.True(Tool(w, "diff.revert").IsEnabled);
+        w.RunCommand("diff.revertAll");
+        Assert.False(Tool(w, "diff.next").IsEnabled);
+        Assert.False(Tool(w, "diff.revertAll").IsEnabled);
+        disk.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Null(w.CurrentDiffView);
+        Assert.False(disk.IsChecked);
+        w.OpenDiff("Other file", "different", "Editor", doc.Document, true, doc.FilePath);
+        Assert.False(disk.IsChecked);
+        Assert.False(head.IsChecked);
+    }
+
+    [AvaloniaFact]
+    public void UndoInAReadOnlyComparisonCannotChangeTheHiddenDocument()
+    {
+        var (w, doc) = Open("states.txt", "original");
+        doc.Document.Insert(0, "Edited ");
+        w.OpenDiff("First", "one", "Second", DiffView.ReadOnlyDocument("two"), false, null);
+        Assert.False(Tool(w, "edit.undo").IsEnabled);
+        w.RunCommand("edit.undo");
+        Assert.Equal("Edited original", doc.Document.Text);
+        w.CloseDiff();
+        Assert.True(Tool(w, "edit.undo").IsEnabled);
+    }
+
+    [AvaloniaFact]
+    public async Task HeadComparisonChecksAndUnchecksTheHeadButton()
+    {
+        if (!await GitService.AvailableAsync()) return;
+        var (w, doc) = Open("states.txt", "working");
+        async Task Git(params string[] args)
+        {
+            var result = await GitService.Run(doc.DirectoryPath, args, CancellationToken.None);
+            Assert.True(result.ExitCode == 0, result.Error);
+        }
+        await Git("init", "-q");
+        await Git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "Initial commit");
+        await w.CompareWithHeadAsync(doc);
+        var head = Assert.IsType<ToggleButton>(Tool(w, "diff.head"));
+        Assert.True(head.IsEnabled);
+        Assert.True(head.IsChecked);
+        Assert.False(Assert.IsType<ToggleButton>(Tool(w, "diff.disk")).IsChecked);
+        head.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Null(w.CurrentDiffView);
+        Assert.False(head.IsChecked);
+    }
 
     [AvaloniaFact]
     public void Title_StartsWithTheAppName_AndTheDotGoesAwayWhenTheTextMatchesTheFile()
@@ -104,6 +206,7 @@ public class ToolbarAndViewTests
         var view = w.CurrentDiffView!;
         Assert.False(view.WordMode);
         w.RunCommand("diff.words");
+        Dispatcher.UIThread.RunJobs();
         Assert.True(view.WordMode);
         Assert.True(view.WordsEditor.IsVisible);
         Assert.False(view.RightEditor.IsVisible);

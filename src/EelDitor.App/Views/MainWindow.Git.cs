@@ -294,6 +294,7 @@ public partial class MainWindow
             if (!RepositoryComparer.Equals(_gitPanel?.Root, root)) return;
             OpenDiff($"HEAD: {rel}", DiffView.ReadOnlyDocument(head), false, $"{Loc.T("Git.Index")}: {rel}", DiffView.ReadOnlyDocument(index), false, e.FullPath);
             _headComparison = new(root, rel, null, e.OriginalPath);
+            RefreshCommandStates();
             return;
         }
         byte[]? baseBytes = e.IsUntracked ? null : await GitService.ShowAsync(root, ":", rel) ?? await GitService.ShowAsync(root, "HEAD", rel);

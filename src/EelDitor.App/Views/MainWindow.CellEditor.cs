@@ -454,6 +454,7 @@ public partial class MainWindow
                 if (cancelled && liveChanged && mainDoc.UndoStack.CanUndo) mainDoc.UndoStack.Undo();
             }
             cellView.Dispose();
+            RefreshToolbarStates();
         };
         editor.TextArea.AddHandler(KeyDownEvent, (_, e) =>
         {
@@ -547,6 +548,8 @@ public partial class MainWindow
 
         _cellEditorHost = host;
         _cellEditor = editor;
+        editor.TextArea.SelectionChanged += (_, _) => RefreshToolbarStates();
+        editor.TextChanged += (_, _) => RefreshToolbarStates();
         _cellWhitespaceMarks = whitespaceMarks;
         _cellView = cellView;
         PositionHost(rect);
@@ -554,6 +557,7 @@ public partial class MainWindow
         editor.ApplyTemplate();
         if (shownOffset is int shown) editor.CaretOffset = EditorOffsetOfShown(editor.Document, cellView, shown);
         else editor.SelectAll();
+        RefreshToolbarStates();
         Dispatcher.UIThread.Post(() =>
         {
             if (IsOpen()) editor.TextArea.Focus();

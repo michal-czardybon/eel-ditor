@@ -354,8 +354,8 @@ public partial class MainWindow
 
     private void ToggleWordWrap()
     {
-        Editor.WordWrap = !Editor.WordWrap;
-        _settings.WordWrap = Editor.WordWrap;
+        _settings.WordWrap = !(_active is { IsLarge: false } ? Editor.WordWrap : _settings.WordWrap);
+        Editor.WordWrap = _active is { IsLarge: false } && _settings.WordWrap;
         SyncSecondaryOptions();
     }
 

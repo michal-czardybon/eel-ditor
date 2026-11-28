@@ -33,6 +33,7 @@ public partial class MainWindow
             if (e.PropertyName is nameof(EditorDocument.Title)) UpdateSecondaryTitle();
             if (e.PropertyName is nameof(EditorDocument.FilePath)) RefreshSecondarySyntax();
         }
+        if (e.PropertyName is nameof(EditorDocument.IsDirty) or nameof(EditorDocument.DiskState)) RefreshToolbarStates();
         if (!ReferenceEquals(sender, _active)) return;
         if (e.PropertyName is nameof(EditorDocument.IsDirty) or nameof(EditorDocument.Title)) UpdateTitle();
         if (e.PropertyName is nameof(EditorDocument.DiskState) or nameof(EditorDocument.EolMixed)) UpdateInfoBar();

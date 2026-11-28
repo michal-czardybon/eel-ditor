@@ -344,7 +344,7 @@ public partial class MainWindow : Window
             catch (Exception ex) when (ex is not OutOfMemoryException) { ErrorLog.Write(ex); }
         }
         area.Caret.PositionChanged += (_, _) => Safely(() => { UpdateCaretStatus(); UpdateTableTools(); });
-        area.SelectionChanged += (_, _) => Safely(UpdateCaretStatus);
+        area.SelectionChanged += (_, _) => Safely(() => { UpdateCaretStatus(); RefreshToolbarStates(); });
         area.TextEntered += (_, e) => { BreakLineAfterTyping(e.Text); UpdateLengthStatus(); };
 
         area.PropertyChanged += (_, e) =>
@@ -361,6 +361,7 @@ public partial class MainWindow : Window
             if (e.Property == AvaloniaEdit.TextEditor.FontSizeProperty || e.Property == AvaloniaEdit.TextEditor.ShowLineNumbersProperty) ApplyLineNumberFont(Editor);
             if (e.Property == TextEditor.FontSizeProperty || e.Property == TextEditor.FontFamilyProperty
                 || e.Property == TextEditor.ShowLineNumbersProperty) SyncSecondaryOptions();
+            if (e.Property == TextEditor.IsReadOnlyProperty) RefreshToolbarStates();
         };
         DocHeader.CloseButton.Click += (_, _) => { if (_active is not null) CloseByUser(_active); };
         // Ctrl+wheel zooms the editor and both sides of a comparison.
@@ -372,6 +373,7 @@ public partial class MainWindow : Window
         }, RoutingStrategies.Tunnel);
         Editor.TextChanged += (_, _) =>
         {
+            RefreshToolbarStates();
             UpdateLengthStatus();
             DropStaleNotices();
             // The file's convention, longest line and line endings: whole-text scans, so not on every key press.
@@ -430,6 +432,7 @@ public partial class MainWindow : Window
             Editor.Document = _emptyDocument;
             Editor.IsReadOnly = true;
             OnActiveDocumentChangedForSearch();
+            RefreshCommandStates();
             UpdateTitle();
             UpdateStatus();
             UpdateInfoBar();

@@ -19,6 +19,7 @@ public partial class MainWindow
     private DiffView? _diffView;
     private string? _diffPath;
     private HeadComparison? _headComparison;
+    private bool _diskComparison;
     private int _headRefreshVersion;
 
     private sealed record HeadComparison(string Root, string Path, EditorDocument? Document, string? OriginalPath = null);
@@ -27,13 +28,14 @@ public partial class MainWindow
     private DiffLinePanel? _diffLinePanel;
 
     /// <summary>Opens a comparison with a read-only left side (HEAD, disk version, commit).</summary>
-    internal void OpenDiff(string leftTitle, string leftText, string rightTitle, TextDocument right, bool rightEditable, string? path) =>
-        OpenDiff(leftTitle, DiffView.ReadOnlyDocument(leftText), false, rightTitle, right, rightEditable, path);
+    internal void OpenDiff(string leftTitle, string leftText, string rightTitle, TextDocument right, bool rightEditable, string? path, bool onDisk = false) =>
+        OpenDiff(leftTitle, DiffView.ReadOnlyDocument(leftText), false, rightTitle, right, rightEditable, path, onDisk);
 
-    internal void OpenDiff(string leftTitle, TextDocument left, bool leftEditable, string rightTitle, TextDocument right, bool rightEditable, string? path)
+    internal void OpenDiff(string leftTitle, TextDocument left, bool leftEditable, string rightTitle, TextDocument right, bool rightEditable, string? path, bool onDisk = false)
     {
         CloseSecondaryPane();
         CloseDiff();
+        if (_findBar?.IsVisible == true) CloseFindBar();
         var view = new DiffView(leftTitle, left, leftEditable, rightTitle, right, rightEditable, Palette, Editor.FontFamily, Editor.FontSize,
             path is null ? null : Path.GetExtension(path),
             Palette == EelDitor.App.Editor.EditorPalette.Light ? ThemeName.LightPlus : ThemeName.DarkPlus);
@@ -47,6 +49,8 @@ public partial class MainWindow
         view.CurrentLineChanged += () => _documentMap?.RefreshChanges();
         _diffView = view;
         _diffPath = path;
+        _diskComparison = onDisk;
+        view.CurrentLineChanged += RefreshToolbarStates;
         right.Changed += OnPreviewTextChanged;
         UpdateDocumentHeader();
         Editor.IsVisible = false;
@@ -81,6 +85,7 @@ public partial class MainWindow
         _diffView = null;
         _diffPath = null;
         _headComparison = null;
+        _diskComparison = false;
         _documentMap?.Follow(null);
         UpdateDocumentHeader();
         _diffLinePanel = null;
@@ -99,7 +104,7 @@ public partial class MainWindow
     private static string DecodeFor(EditorDocument doc, byte[] bytes) =>
         TextFile.Decode(bytes, doc.Encoding.IsUnicode ? null : doc.Encoding).Text;
 
-    private async Task CompareWithHeadAsync(EditorDocument doc)
+    internal async Task CompareWithHeadAsync(EditorDocument doc)
     {
         if (doc.FilePath is null) return;
         if (!await GitService.AvailableAsync()) { await Dialogs.Info(this, AppInfo.Name, Loc.T("Git.NotAvailable")); return; }
@@ -111,6 +116,7 @@ public partial class MainWindow
         OpenDiff($"HEAD: {rel}", bytes is null ? "" : DecodeFor(doc, bytes),
             Loc.T("Diff.Working", doc.FileName), doc.Document, rightEditable: true, doc.FilePath);
         _headComparison = new(root, rel, doc);
+        RefreshCommandStates();
         if (bytes is null) SetStatusMessage(Loc.T("Git.NotInHead", rel));
     }
 
@@ -138,7 +144,7 @@ public partial class MainWindow
         if (doc.FilePath is null || !File.Exists(doc.FilePath)) return;
         var bytes = await File.ReadAllBytesAsync(doc.FilePath);
         Activate(doc);
-        OpenDiff(Loc.T("Diff.OnDisk", doc.FileName), DecodeFor(doc, bytes), Loc.T("Diff.Editor", doc.FileName), doc.Document, true, doc.FilePath);
+        OpenDiff(Loc.T("Diff.OnDisk", doc.FileName), DecodeFor(doc, bytes), Loc.T("Diff.Editor", doc.FileName), doc.Document, true, doc.FilePath, onDisk: true);
     }
 
     private async Task CompareWithFileAsync()

@@ -118,6 +118,7 @@ public sealed partial class DiffView : Grid
         _right.TextArea.GotFocus += (_, _) => { _leftActive = false; InvalidateBlocks(); };
         _left.TextArea.Caret.PositionChanged += (_, _) => { if (_leftActive) InvalidateBlocks(); };
         _right.TextArea.Caret.PositionChanged += (_, _) => { if (!_leftActive) InvalidateBlocks(); };
+        _words.TextArea.Caret.PositionChanged += (_, _) => { if (!_closed && _wordMode) CurrentLineChanged?.Invoke(); };
 
         foreach (var e in new[] { _left, _right, _words }) AddChangeMenu(e);
 
@@ -289,6 +290,8 @@ public sealed partial class DiffView : Grid
     public EditorPalette Palette { get; private set; }
 
     internal DiffResult Diff => _diff;
+    internal bool HasChanges => _wordMode ? _wordDiff?.Changes.Count > 0 : !_diff.Identical;
+    internal bool HasCurrentChange => _wordMode ? CurrentWordChange >= 0 : CurrentBlock >= 0;
 
     /// <summary>The block the caret of the focused side is in (or next to), or -1.</summary>
     internal int CurrentBlock
@@ -606,6 +609,9 @@ public sealed partial class DiffView : Grid
     /// <summary>The side Undo/Redo act on: the focused editable side, else the editable one.</summary>
     private TextEditor? UndoTarget =>
         _leftActive && LeftEditable ? _left : RightEditable ? _right : LeftEditable ? _left : null;
+
+    internal bool CanUndo => UndoTarget?.CanUndo == true;
+    internal bool CanRedo => UndoTarget?.CanRedo == true;
 
     public bool Undo()
     {

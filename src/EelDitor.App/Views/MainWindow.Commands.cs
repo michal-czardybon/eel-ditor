@@ -24,13 +24,12 @@ public partial class MainWindow
     private void UpdateTableTools()
     {
         bool show = _diffView is null && InTable;
-        if (show == _tableToolsShown) return;
-        _tableToolsShown = show;
-        foreach (var c in _tableTools) c.IsVisible = show;
-        // Shown buttons must also be enabled now (their state may be stale, e.g. after closing a comparison).
-        if (show)
-            foreach (var (button, cmd) in _toolButtons)
-                if (_tableTools.Contains(button)) button.IsEnabled = cmd.CanExecute?.Invoke() ?? true;
+        if (show != _tableToolsShown)
+        {
+            _tableToolsShown = show;
+            foreach (var c in _tableTools) c.IsVisible = show;
+        }
+        RefreshToolbarStates();
     }
 
     /// <summary>Shows the comparison buttons on the toolbar only while a comparison is open.</summary>
@@ -63,6 +62,46 @@ public partial class MainWindow
     private bool InMarkdown => _markdown is not null;
 
     private bool InTable => _markdown is not null && MarkdownCommands.TableAtCaret(Editor, _markdown) is not null;
+    private bool CanEditMain => _active is not null && _diffView is null && !Editor.IsReadOnly;
+    private bool CanToggleMarkdownRaw => _diffView is null
+        && (_active?.IsMarkdown == true || _secondaryEditor is not null && _secondaryDocument?.IsMarkdown == true);
+    private bool CanToggleWrap => _diffView is null && (_active is { IsLarge: false } || _secondaryEditor is { } && _secondaryDocument is { IsLarge: false });
+    private bool CanEditTable => CanEditMain && InTable;
+    private bool CanCut => CanEditMain && CellEditor is null && (Editor.SelectionLength > 0 || SelectedCellBlock() is not null
+        || _markdown is { TablesAsGrid: true, GridSelection.HasSelection: false, CurrentCell: not null });
+    private bool CanCopy => _active is not null && _diffView is null
+        && (CellEditor is { } cell ? cell.SelectionLength > 0 : Editor.Document.TextLength > 0);
+
+    private bool CanDeleteTableRow()
+    {
+        if (!CanEditMain || _markdown is not { } markdown || MarkdownCommands.TableAtCaret(Editor, markdown) is not { } caret)
+            return false;
+        return SelectedCellBlock() is { } block
+            ? block.Lines.Any(line => line > caret.Table.FirstLine + 2)
+            : caret.Row >= 2;
+    }
+
+    private bool CanUndoOrRedo(bool redo)
+    {
+        if (_diffView is { } diff) return redo ? diff.CanRedo : diff.CanUndo;
+        return CanEditMain && (redo
+            ? Editor.CanRedo && CellEditor?.CanUndo != true
+            : Editor.CanUndo || CellEditor?.CanUndo == true);
+    }
+
+    private void UndoOrRedo(bool redo)
+    {
+        if (_diffView is { } diff)
+        {
+            if (redo) diff.Redo();
+            else diff.Undo();
+        }
+        else if (CanUndoOrRedo(redo))
+        {
+            if (redo) Editor.Redo();
+            else Editor.Undo();
+        }
+    }
 
     /// <summary>The heading level of the caret's line (0: not a heading).</summary>
     private int HeadingLevelAtCaret =>
@@ -195,16 +234,18 @@ public partial class MainWindow
             Add($"md.h{l}", $"Menu.Md.H{l}", () => MarkdownCommands.SetHeading(Editor, l), [$"Alt+D{l}", $"Ctrl+D{l}"], () => InMarkdown, () => HeadingLevelAtCaret == l);
         }
         Add("md.h0", "Menu.Md.H0", () => MarkdownCommands.SetHeading(Editor, 0), null, () => InMarkdown, () => InMarkdown && HeadingLevelAtCaret == 0);
-        Add("md.raw", "Menu.Md.Raw", ToggleMarkdownRaw, ["Ctrl+Shift+M"], isChecked: () => _settings.MarkdownRaw, tooltipKey: "Menu.Md.RawTip");
+        Add("md.raw", "Menu.Md.Raw", ToggleMarkdownRaw, ["Ctrl+Shift+M"],
+            () => CanToggleMarkdownRaw, () => CanToggleMarkdownRaw && _settings.MarkdownRaw, tooltipKey: "Menu.Md.RawTip");
         Add("md.image", "Menu.Md.Image", () => _ = InsertImageAsync(), ["Ctrl+Shift+I"], () => _active?.IsMarkdown == true && !Editor.IsReadOnly, tooltipKey: "Menu.Md.ImageTip");
         Add("md.table.editCell", "Menu.Md.Table.EditCell", EditCellAtCaret, ["F2"], () => InTable && !Editor.IsReadOnly, tooltipKey: "Table.CellEditTip");
         Add("md.table.insert", "Menu.Md.Table.Insert", () => _ = InsertTableAsync(), ["Ctrl+Shift+T"], () => _active?.IsMarkdown == true);
-        Add("md.table.rowAbove", "Menu.Md.Table.RowAbove", () => Table(TableCommand.InsertRowAbove), ["Ctrl+Shift+Enter"], () => InTable);
-        Add("md.table.rowBelow", "Menu.Md.Table.RowBelow", () => Table(TableCommand.InsertRowBelow), ["Ctrl+Enter"], () => InTable);
-        Add("md.table.colLeft", "Menu.Md.Table.ColLeft", () => Table(TableCommand.InsertColumnLeft), ["Ctrl+Alt+Left"], () => InTable);
-        Add("md.table.colRight", "Menu.Md.Table.ColRight", () => Table(TableCommand.InsertColumnRight), ["Ctrl+Alt+Right"], () => InTable);
-        Add("md.table.delRow", "Menu.Md.Table.DeleteRow", () => Table(TableCommand.DeleteRow), ["Ctrl+Alt+Back"], () => InTable);
-        Add("md.table.delCol", "Menu.Md.Table.DeleteColumn", () => Table(TableCommand.DeleteColumn), ["Ctrl+Alt+Delete"], () => InTable && !Editor.IsReadOnly);
+        Add("md.table.rowAbove", "Menu.Md.Table.RowAbove", () => Table(TableCommand.InsertRowAbove), ["Ctrl+Shift+Enter"], () => CanEditTable);
+        Add("md.table.rowBelow", "Menu.Md.Table.RowBelow", () => Table(TableCommand.InsertRowBelow), ["Ctrl+Enter"], () => CanEditTable);
+        Add("md.table.colLeft", "Menu.Md.Table.ColLeft", () => Table(TableCommand.InsertColumnLeft), ["Ctrl+Alt+Left"], () => CanEditTable);
+        Add("md.table.colRight", "Menu.Md.Table.ColRight", () => Table(TableCommand.InsertColumnRight), ["Ctrl+Alt+Right"], () => CanEditTable);
+        Add("md.table.delRow", "Menu.Md.Table.DeleteRow", () => Table(TableCommand.DeleteRow), ["Ctrl+Alt+Back"],
+            CanDeleteTableRow);
+        Add("md.table.delCol", "Menu.Md.Table.DeleteColumn", () => Table(TableCommand.DeleteColumn), ["Ctrl+Alt+Delete"], () => CanEditTable);
         Add("md.table.delTable", "Menu.Md.Table.DeleteTable", () => Table(TableCommand.DeleteTable), null, () => InTable && !Editor.IsReadOnly);
         Add("md.table.rowUp", "Menu.Md.Table.RowUp", () => Table(TableCommand.MoveRowUp), ["Alt+Up"], () => InTable);
         Add("md.table.rowDown", "Menu.Md.Table.RowDown", () => Table(TableCommand.MoveRowDown), ["Alt+Down"], () => InTable);
@@ -215,7 +256,7 @@ public partial class MainWindow
         Add("md.table.copyCol", "Menu.Md.Table.CopyColumn", () => _ = CopyTableColumnAsync(), null, () => InTable);
         Add("md.table.split", "Menu.Md.Table.Split", () => Table(TableCommand.Split), null,
             () => InTable && _markdown is not null && MarkdownCommands.TableAtCaret(Editor, _markdown) is var (_, r, _) && r >= 2, tooltipKey: "Menu.Md.Table.SplitTip");
-        Add("md.table.format", "Menu.Md.Table.Format", () => Table(TableCommand.FormatInSource), null, () => InTable);
+        Add("md.table.format", "Menu.Md.Table.Format", () => Table(TableCommand.FormatInSource), null, () => CanEditTable);
         // Lists (after the table commands: Ctrl+Enter in a table inserts a row).
         Add("md.list.itemAbove", "Menu.Md.List.ItemAbove", () => { if (_markdown is not null) MarkdownCommands.InsertListItem(Editor, _markdown, after: false); }, ["Ctrl+Shift+Enter"],
             () => _markdown is not null && !Editor.IsReadOnly && !InTable && MarkdownCommands.InList(Editor, _markdown));
@@ -228,11 +269,12 @@ public partial class MainWindow
         // File
         Add("file.new", "Menu.File.New", NewDocument, ["Ctrl+N"]);
         Add("file.open", "Menu.File.Open", () => _ = OpenFilesDialogAsync(), ["Ctrl+O"]);
-        Add("file.reload", "Menu.File.Reload", () => { if (_active is not null) _ = ReloadAsync(_active, null); }, ["F5"], () => _active?.FilePath is not null);
-        Add("file.save", "Menu.File.Save", () => { if (_active is not null) _ = SaveAsync(_active); }, ["Ctrl+S"]);
+        Add("file.reload", "Menu.File.Reload", () => { if (_active is not null) _ = ReloadAsync(_active, null); }, ["F5"],
+            () => _active is { FilePath: not null, DiskState: not DiskState.Deleted });
+        Add("file.save", "Menu.File.Save", () => { if (_active is not null) _ = SaveAsync(_active); }, ["Ctrl+S"], () => _active is not null);
         Add("file.saveAs", "Menu.File.SaveAs", () => { if (_active is not null) _ = SaveAsync(_active, saveAs: true); }, ["F12", "Ctrl+Alt+S"]);
-        Add("file.saveAll", "Menu.File.SaveAll", () => _ = SaveAllAsync(), ["Ctrl+Shift+S"]);
-        Add("file.close", "Menu.File.Close", () => { if (_active is not null) CloseByUser(_active); }, ["Ctrl+W", "Ctrl+F4"]);
+        Add("file.saveAll", "Menu.File.SaveAll", () => _ = SaveAllAsync(), ["Ctrl+Shift+S"], () => _files.Documents.Any(doc => doc.IsDirty));
+        Add("file.close", "Menu.File.Close", () => { if (_active is not null) CloseByUser(_active); }, ["Ctrl+W", "Ctrl+F4"], () => _active is not null);
         Add("file.closeAll", "Menu.File.CloseAll", () => _ = CloseManyAsync(_files.Documents), ["Ctrl+Shift+W"]);
         Add("file.closeOthers", "Menu.File.CloseOthers", () => _ = CloseManyAsync(_files.Documents.Where(d => !ReferenceEquals(d, _active))));
         Add("file.exportPdf", "Export.Pdf", () => _ = ExportAsync(pdf: true), null, () => _active is not null);
@@ -243,12 +285,12 @@ public partial class MainWindow
         Add("file.exit", "Menu.File.Exit", Close, ["Alt+F4"]);
 
         // Edit
-        Add("edit.undo", "Menu.Edit.Undo", () => { if (_diffView?.Undo() != true) Editor.Undo(); }, ["Ctrl+Z"]);
-        Add("edit.redo", "Menu.Edit.Redo", () => { if (_diffView?.Redo() != true) Editor.Redo(); }, ["Ctrl+Y", "Ctrl+Shift+Z"]);
+        Add("edit.undo", "Menu.Edit.Undo", () => UndoOrRedo(false), ["Ctrl+Z"], () => CanUndoOrRedo(false));
+        Add("edit.redo", "Menu.Edit.Redo", () => UndoOrRedo(true), ["Ctrl+Y", "Ctrl+Shift+Z"], () => CanUndoOrRedo(true));
         // Windows also uses Ctrl+Insert, Shift+Delete and Shift+Insert for copy, cut and paste.
-        Add("edit.cut", "Menu.Edit.Cut", () => _ = CutAsync(), ["Ctrl+X", "Shift+Delete"]);
-        Add("edit.copy", "Menu.Edit.Copy", () => _ = CopyAsync(), ["Ctrl+C", "Ctrl+Insert"]);
-        Add("edit.paste", "Menu.Edit.Paste", () => _ = PasteAsync(), ["Ctrl+V", "Shift+Insert"]);
+        Add("edit.cut", "Menu.Edit.Cut", () => _ = CutAsync(), ["Ctrl+X", "Shift+Delete"], () => CanEditMain && CellEditor is null);
+        Add("edit.copy", "Menu.Edit.Copy", () => _ = CopyAsync(), ["Ctrl+C", "Ctrl+Insert"], () => CanCopy);
+        Add("edit.paste", "Menu.Edit.Paste", () => _ = PasteAsync(), ["Ctrl+V", "Shift+Insert"], () => CanEditMain);
         Add("edit.pastePlain", "Menu.Edit.PastePlain", () => _ = PasteTextAsync(), null, () => !Editor.IsReadOnly, tooltipKey: "Menu.Edit.PastePlainTip");
         Add("edit.selectAll", "Menu.Edit.SelectAll", () => (CellEditor ?? Editor).SelectAll(), ["Ctrl+A"]);
         Add("edit.specialChar", "Menu.Edit.SpecialChar", ShowSpecialCharacters, null, () => !Editor.IsReadOnly && _diffView is null, tooltipKey: "Menu.Edit.SpecialCharTip");
@@ -289,8 +331,8 @@ public partial class MainWindow
         }
 
         // Search
-        Add("search.find", "Menu.Search.Find", () => ShowFindBar(replace: false), ["Ctrl+F"]);
-        Add("search.replace", "Menu.Search.Replace", () => ShowFindBar(replace: true), ["Ctrl+H"]);
+        Add("search.find", "Menu.Search.Find", () => ShowFindBar(replace: false), ["Ctrl+F"], () => _active is not null && _diffView is null);
+        Add("search.replace", "Menu.Search.Replace", () => ShowFindBar(replace: true), ["Ctrl+H"], () => CanEditMain);
         Add("search.findInFiles", "Menu.Search.FindInFiles", () => ShowFilesDialog(), ["Ctrl+Shift+F"]);
         Add("search.replaceInFiles", "Menu.Search.ReplaceInFiles", () => ShowFilesDialog(), ["Ctrl+Shift+H"]);
         Add("edit.columnHelp", "Menu.Edit.ColumnSelection", () => _ = Dialogs.Info(this, Loc.T("Menu.Edit.ColumnSelection").TrimEnd('…'), Loc.T("Help.ColumnSelection")));
@@ -311,10 +353,12 @@ public partial class MainWindow
         Add("search.clearBookmarks", "Menu.Search.ClearBookmarks", ClearBookmarks);
 
         // View
-        Add("view.wrap", "Menu.View.WordWrap", ToggleWordWrap, ["Alt+Z"], isChecked: () => Editor.WordWrap);
+        Add("view.wrap", "Menu.View.WordWrap", ToggleWordWrap, ["Alt+Z"], () => CanToggleWrap,
+            isChecked: () => CanToggleWrap && (_active is { IsLarge: false } ? Editor.WordWrap : _settings.WordWrap));
         Add("view.whitespace", "Menu.View.ShowWhitespace", () => SetWhitespace(!ShowsSpaces, ShowsEndOfLine), null, () => true, () => ShowsSpaces);
         Add("view.eol", "Menu.View.ShowEol", () => SetWhitespace(ShowsSpaces, !ShowsEndOfLine), null, () => true, () => ShowsEndOfLine);
-        Add("view.allChars", "Menu.View.ShowAll", ToggleAllCharacters, ["Ctrl+Shift+8"], isChecked: () => ShowsSpaces && ShowsEndOfLine);
+        Add("view.allChars", "Menu.View.ShowAll", ToggleAllCharacters, ["Ctrl+Shift+8"], () => _active is not null && _diffView is null,
+            isChecked: () => _active is not null && _diffView is null && ShowsSpaces && ShowsEndOfLine);
         Add("view.lineNumbers", "Menu.View.LineNumbers", ToggleLineNumbers, null, isChecked: () => Editor.ShowLineNumbers);
         Add("view.currentLine", "Menu.View.CurrentLine", ToggleCurrentLine, null, isChecked: () => _settings.HighlightCurrentLine);
         Add("view.sidebar", "Menu.View.Sidebar", ToggleSidebar, ["Ctrl+Shift+B", "Ctrl+Alt+L"], isChecked: () => MainGrid.ColumnDefinitions[0].Width.Value > 0);
@@ -331,12 +375,20 @@ public partial class MainWindow
         Add("view.themeLight", "Menu.View.ThemeLight", () => SetTheme(AppTheme.Light), null, () => true, () => _settings.Theme == AppTheme.Light);
 
         // Compare / git
-        Add("diff.head", "Menu.Compare.WithHead", () => { if (_active is not null) _ = CompareWithHeadAsync(_active); }, ["Ctrl+Shift+D", "Ctrl+Alt+D"], () => InGitRepo);
-        Add("diff.disk", "Menu.Compare.WithDisk", () => { if (_active is not null) _ = CompareWithDiskAsync(_active); }, null, () => _active?.FilePath is not null);
+        Add("diff.head", "Menu.Compare.WithHead", () =>
+        {
+            if (_headComparison is not null) CloseDiff();
+            else if (_active is { } doc) _ = CompareWithHeadAsync(doc);
+        }, ["Ctrl+Shift+D", "Ctrl+Alt+D"], () => _headComparison is not null || InGitRepo, () => _headComparison is not null);
+        Add("diff.disk", "Menu.Compare.WithDisk", () =>
+        {
+            if (_diskComparison) CloseDiff();
+            else if (_active is { } doc) _ = CompareWithDiskAsync(doc);
+        }, null, () => _diskComparison || _active is { FilePath: not null, DiskState: not DiskState.Deleted }, () => _diskComparison);
         Add("diff.file", "Menu.Compare.WithFile", () => _ = CompareWithFileAsync(), null, () => _active is not null);
         Add("diff.close", "Menu.Compare.Close", CloseDiff, ["Shift+Escape"], () => _diffView is not null);
         Add("diff.sync", "Diff.SyncScroll", () => { if (_diffView is not null) _diffView.SyncScroll = !_diffView.SyncScroll; }, null,
-            () => _diffView is not null, isChecked: () => _diffView?.SyncScroll ?? _settings.DiffSyncScroll, tooltipKey: "Diff.SyncScrollTip");
+            () => _diffView is { WordMode: false }, isChecked: () => _diffView is { WordMode: false, SyncScroll: true }, tooltipKey: "Diff.SyncScrollTip");
         // Word diff: switches an open comparison, or opens one (with HEAD in a repository, else with the file on disk).
         Add("diff.words", "Diff.WordMode", ToggleWordDiff, ["Ctrl+F7", "Ctrl+Alt+W"],
             () => _diffView is not null || _active?.FilePath is not null, isChecked: () => _diffView?.WordMode == true, tooltipKey: "Diff.WordModeTip");
@@ -353,16 +405,19 @@ public partial class MainWindow
         Add("wrap.splitSentences", "Wrap.SplitSentences", () => { if (_active is not null) WrapLongLines(_active, Core.Text.WrapMode.Sentences); }, null, () => _active is not null && !Editor.IsReadOnly);
         Add("wrap.reflow", "Wrap.Reflow", ReflowParagraphs, ["Alt+Q"], () => _active is not null && !Editor.IsReadOnly, tooltipKey: "Wrap.ReflowTip");
         // In the word view too: there the change at the caret goes back (only it, not its whole line).
-        Add("diff.revert", "Diff.RevertChange", () => _diffView?.RevertCurrentChange(), null, () => _diffView is { RightEditable: true }, tooltipKey: "Diff.RevertChangeTip");
+        Add("diff.revert", "Diff.RevertChange", () => _diffView?.RevertCurrentChange(), null,
+            () => _diffView is { RightEditable: true, HasCurrentChange: true }, tooltipKey: "Diff.RevertChangeTip");
         // Whole-file operations work in the word view too; single blocks only in the side-by-side one.
-        Add("diff.revertAll", "Diff.RevertAll", () => _diffView?.CopyAll(toRight: true), null, () => _diffView is { RightEditable: true }, tooltipKey: "Diff.RevertAllTip");
-        Add("diff.next", "Menu.Compare.NextChange", () => _diffView?.GoToChange(1), ["F7", "Alt+Down"], () => _diffView is not null);
-        Add("diff.prev", "Menu.Compare.PrevChange", () => _diffView?.GoToChange(-1), ["Shift+F7", "Alt+Up"], () => _diffView is not null);
+        Add("diff.revertAll", "Diff.RevertAll", () => _diffView?.CopyAll(toRight: true), null,
+            () => _diffView is { RightEditable: true, HasChanges: true }, tooltipKey: "Diff.RevertAllTip");
+        Add("diff.next", "Menu.Compare.NextChange", () => _diffView?.GoToChange(1), ["F7", "Alt+Down"], () => _diffView?.HasChanges == true);
+        Add("diff.prev", "Menu.Compare.PrevChange", () => _diffView?.GoToChange(-1), ["Shift+F7", "Alt+Up"], () => _diffView?.HasChanges == true);
         Add("diff.copyRight", "Menu.Compare.CopyRight", () => { if (_diffView is { WordMode: true } words) words.RevertCurrentChange(); else _diffView?.CopyBlock(toRight: true); },
-            ["Alt+Right"], () => _diffView is { RightEditable: true });
-        Add("diff.copyLeft", "Menu.Compare.CopyLeft", () => _diffView?.CopyBlock(toRight: false), ["Alt+Left"], () => _diffView is { LeftEditable: true, WordMode: false });
-        Add("diff.copyAllRight", "Menu.Compare.CopyAllRight", () => _diffView?.CopyAll(toRight: true), null, () => _diffView is { RightEditable: true });
-        Add("diff.copyAllLeft", "Menu.Compare.CopyAllLeft", () => _diffView?.CopyAll(toRight: false), null, () => _diffView is { LeftEditable: true });
+            ["Alt+Right"], () => _diffView is { RightEditable: true, HasCurrentChange: true });
+        Add("diff.copyLeft", "Menu.Compare.CopyLeft", () => _diffView?.CopyBlock(toRight: false), ["Alt+Left"],
+            () => _diffView is { LeftEditable: true, WordMode: false, HasCurrentChange: true });
+        Add("diff.copyAllRight", "Menu.Compare.CopyAllRight", () => _diffView?.CopyAll(toRight: true), null, () => _diffView is { RightEditable: true, HasChanges: true });
+        Add("diff.copyAllLeft", "Menu.Compare.CopyAllLeft", () => _diffView?.CopyAll(toRight: false), null, () => _diffView is { LeftEditable: true, HasChanges: true });
         Add("conflict.next", "Conflict.Next", () => GoToConflict(1), ["F8"], () => _conflicts.Count > 0 && InGitRepo);
         Add("conflict.prev", "Conflict.Prev", () => GoToConflict(-1), ["Shift+F8"], () => _conflicts.Count > 0 && InGitRepo);
         Add("conflict.current", "Conflict.AcceptCurrent", () => ResolveConflict(ConflictChoice.Current), null, () => _conflicts.Count > 0 && InGitRepo, tooltipKey: "Conflict.AcceptCurrentTip");
@@ -378,7 +433,8 @@ public partial class MainWindow
         Add("view.filesPanel", "Menu.View.FilesPanel", () => ShowSideTab(FilesTab), ["Ctrl+Shift+E", "Ctrl+Alt+E"]);
         Add("view.gitPanel", "Menu.View.GitPanel", () => ShowSideTab(GitTab), ["Ctrl+Shift+G", "Ctrl+Alt+G"]);
         Add("view.map", "Menu.View.DocumentMap", () => ShowSideTab(MapTab), ["Ctrl+Shift+J", "Ctrl+Alt+M"]);
-        Add("view.preview", "Menu.View.Preview", TogglePreview, ["Ctrl+Shift+V"], isChecked: () => PreviewVisible, tooltipKey: "Menu.View.PreviewTip");
+        Add("view.preview", "Menu.View.Preview", TogglePreview, ["Ctrl+Shift+V"], () => PreviewVisible || _active is not null || _diffView is not null,
+            isChecked: () => PreviewVisible, tooltipKey: "Menu.View.PreviewTip");
         Add("view.secondary", "Menu.View.Secondary", ToggleSecondaryPane, null, () => _active is not null,
             isChecked: () => _secondaryEditor is not null);
         Add("view.swapPanes", "Menu.View.SwapPanes", SwapSplitEditors, null, () => _secondaryEditor is not null && _active is not null);
@@ -615,16 +671,43 @@ public partial class MainWindow
     private void RefreshCommandStates()
     {
         foreach (var (item, cmd) in _checkableItems) item.IsChecked = cmd.IsChecked!();
-        foreach (var (button, cmd) in _toggleButtons) button.IsChecked = cmd.IsChecked!();
         foreach (var (item, cmd) in _enablableItems) item.IsEnabled = cmd.CanExecute!();
         if (_conflictsMenu is not null) _conflictsMenu.IsEnabled = InGitRepo;
-        foreach (var (button, cmd) in _toolButtons) button.IsEnabled = cmd.CanExecute?.Invoke() ?? true;
+        RefreshToolbarStates();
     }
+
+    private void RefreshToolbarStates()
+    {
+        if (_wrapCombo is not null) _wrapCombo.IsEnabled = _diffView is null;
+        if (_fileConvention is not null) _fileConvention.IsEnabled = CanEditMain;
+        foreach (var (button, cmd) in _toolButtons)
+            button.IsEnabled = CanUseTool(cmd);
+        foreach (var (button, cmd) in _toggleButtons)
+        {
+            button.IsChecked = cmd.IsChecked!();
+            button.IsEnabled = CanUseTool(cmd);
+        }
+    }
+
+    // Keep the cut shortcut routed through CutAsync even without a selection, where it deliberately does nothing.
+    private bool CanUseTool(AppCommand cmd) => cmd.Id == "edit.cut" ? CanCut : cmd.CanExecute?.Invoke() ?? true;
 
     private static string Tip(AppCommand cmd)
     {
         string tip = cmd.GestureText is null ? cmd.Label : $"{cmd.Label} ({ShortcutsPopup.Pretty(cmd.GestureText)})";
         return cmd.TooltipKey is { } key ? tip + Environment.NewLine + Loc.T(key) : tip;
+    }
+
+    private void ExecuteTool(AppCommand command)
+    {
+        if (!CanUseTool(command))
+        {
+            RefreshToolbarStates();
+            return;
+        }
+        command.Execute();
+        if (command.Id is not ("search.find" or "search.replace")) FocusEditor();
+        RefreshCommandStates();
     }
 
     private void BuildToolbar()
@@ -635,19 +718,19 @@ public partial class MainWindow
         void Btn(string id, string icon, string brush = "IconGrayBrush")
         {
             var cmd = _commands[id];
-            var b = new Button { Classes = { "tool" }, Content = Icon(icon, brush) };
+            var b = new Button { Classes = { "tool" }, Content = Icon(icon, brush), Tag = id };
             ToolTip.SetTip(b, Tip(cmd));
-            b.Click += (_, _) => { if (cmd.CanExecute?.Invoke() ?? true) cmd.Execute(); FocusEditor(); RefreshCommandStates(); };
+            b.Click += (_, _) => ExecuteTool(cmd);
             if (cmd.CanExecute is not null) _toolButtons.Add((b, cmd));
             Toolbar.Children.Add(b);
         }
         void Toggle(string id, string icon, string brush = "IconGrayBrush")
         {
             var cmd = _commands[id];
-            var b = new ToggleButton { Classes = { "tool" }, Content = Icon(icon, brush) };
+            var b = new ToggleButton { Classes = { "tool" }, Content = Icon(icon, brush), Tag = id };
             ToolTip.SetTip(b, Tip(cmd));
             b.IsChecked = cmd.IsChecked!();
-            b.Click += (_, _) => { cmd.Execute(); FocusEditor(); RefreshCommandStates(); };
+            b.Click += (_, _) => ExecuteTool(cmd);
             _toggleButtons.Add((b, cmd));
             Toolbar.Children.Add(b);
         }
@@ -676,8 +759,8 @@ public partial class MainWindow
         Toggle("view.allChars", "IconWhitespace");
         BuildParagraphTools(S);
         S();
-        Btn("diff.head", "IconDiff", "IconGreenBrush");
-        Btn("diff.disk", "IconDiffDisk", "IconBlueBrush");
+        Toggle("diff.head", "IconDiff", "IconGreenBrush");
+        Toggle("diff.disk", "IconDiffDisk", "IconBlueBrush");
         Toggle("diff.words", "IconWordDiff", "IconTealBrush");
         Btn("git.log", "IconHistory", "IconVioletBrush");
 
