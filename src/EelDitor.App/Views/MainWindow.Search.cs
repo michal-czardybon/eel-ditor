@@ -18,10 +18,16 @@ public partial class MainWindow
     private FindBar? _findBar;
     private ResultsPanel? _results;
     private SearchHighlighter? _searchHighlighter;
+    private TextView? _searchHighlightedView;
+    private TextDocument? _searchScopeDocument;
     private SearchOptions? _lastSearch;
     private CancellationTokenSource? _fileSearchCts;
     private TextAnchor? _scopeStart, _scopeEnd;
     private int _incrementalFrom;
+    private TextEditor SearchEditor => _diffView?.ActiveEditor ?? Editor;
+    private bool CanReplaceInSearchEditor => _diffView is { } diff
+        ? !diff.WordMode && !diff.ActiveEditor.IsReadOnly
+        : CanEditMain;
 
     private FindWindow FindDialog
     {
@@ -39,13 +45,13 @@ public partial class MainWindow
         get
         {
             if (_findBar is not null) return _findBar;
-            var bar = _findBar = new FindBar { IsVisible = false };
+            var bar = _findBar = new FindBar { IsVisible = false, ZIndex = 1 };
             bar.OptionsChanged += () => UpdateFindBar(incremental: true);
             // Choosing "Selection" by hand takes the editor's selection as the scope (an empty one keeps the remembered scope).
             bar.ScopeChanged += () =>
             {
-                if (bar.Scope == SearchScope.Selection && Editor.SelectionLength > 0)
-                    SetSearchScope(Editor.SelectionStart, Editor.SelectionStart + Editor.SelectionLength);
+                if (bar.Scope == SearchScope.Selection && SearchEditor.SelectionLength > 0)
+                    SetSearchScope(SearchEditor.SelectionStart, SearchEditor.SelectionStart + SearchEditor.SelectionLength);
             };
             bar.NextRequested += forward => FindFromBar(forward);
             bar.ReplaceRequested += ReplaceFromBar;
@@ -97,17 +103,18 @@ public partial class MainWindow
     private void ShowFindBar(bool replace)
     {
         var bar = Bar;
-        string selected = Editor.SelectedText;
+        bar.AllowReplace = CanReplaceInSearchEditor;
+        string selected = SearchEditor.SelectedText;
         bool multiLine = selected.Contains('\n') || selected.Contains('\r');
         if (selected.Length > 0 && multiLine)
         {
             // A multi-line selection becomes the search scope, like in Visual Studio.
-            SetSearchScope(Editor.SelectionStart, Editor.SelectionStart + Editor.SelectionLength);
+            SetSearchScope(SearchEditor.SelectionStart, SearchEditor.SelectionStart + SearchEditor.SelectionLength);
             bar.Scope = SearchScope.Selection;
         }
         else if (bar.Scope == SearchScope.Selection) bar.Scope = SearchScope.Document;
-        _incrementalFrom = Editor.SelectionStart;
-        bar.ReplaceVisible = replace;
+        _incrementalFrom = SearchEditor.SelectionStart;
+        bar.ReplaceVisible = replace && bar.AllowReplace;
         bar.IsVisible = true;
         if (selected.Length > 0 && !multiLine) bar.FindText = selected;
         bar.FocusFind(replace && bar.FindText.Length > 0);
@@ -116,10 +123,11 @@ public partial class MainWindow
 
     private void SetSearchScope(int start, int end)
     {
-        _scopeStart = Editor.Document.CreateAnchor(start);
+        _searchScopeDocument = SearchEditor.Document;
+        _scopeStart = SearchEditor.Document.CreateAnchor(start);
         _scopeStart.MovementType = AnchorMovementType.BeforeInsertion;
         _scopeStart.SurviveDeletion = true;
-        _scopeEnd = Editor.Document.CreateAnchor(end);
+        _scopeEnd = SearchEditor.Document.CreateAnchor(end);
         _scopeEnd.MovementType = AnchorMovementType.AfterInsertion;
         _scopeEnd.SurviveDeletion = true;
     }
@@ -129,18 +137,20 @@ public partial class MainWindow
         if (_findBar is null) return;
         _findBar.IsVisible = false;
         _scopeStart = _scopeEnd = null;
+        _searchScopeDocument = null;
         if (_searchHighlighter is not null) _searchHighlighter.Regex = null;
-        Editor.TextArea.TextView.InvalidateLayer(KnownLayer.Selection);
-        Editor.Focus();
+        _searchHighlightedView?.InvalidateLayer(KnownLayer.Selection);
+        SearchEditor.TextArea.Focus();
     }
 
     /// <summary>The text range searched by the bar: the remembered selection, or the whole document.</summary>
     private (int Start, int End) BarRange()
     {
         if (_findBar?.Scope == SearchScope.Selection)
-            return _scopeStart is { IsDeleted: false } s && _scopeEnd is { IsDeleted: false } e
+            return ReferenceEquals(_searchScopeDocument, SearchEditor.Document)
+                && _scopeStart is { IsDeleted: false } s && _scopeEnd is { IsDeleted: false } e
                 ? (s.Offset, Math.Max(s.Offset, e.Offset)) : (0, 0);
-        return (0, Editor.Document.TextLength);
+        return (0, SearchEditor.Document.TextLength);
     }
 
     /// <summary>Re-highlights, recounts and (while typing) jumps to the first match after where the search started.</summary>
@@ -168,7 +178,7 @@ public partial class MainWindow
         {
             var (s, e) = BarRange();
             int from = Math.Clamp(_incrementalFrom, s, e);
-            var m = SafeMatch(regex, Editor.Document.Text, from, e) ?? SafeMatch(regex, Editor.Document.Text, s, e);
+            var m = SafeMatch(regex, SearchEditor.Document.Text, from, e) ?? SafeMatch(regex, SearchEditor.Document.Text, s, e);
             if (m is not null) SelectMatch(m.Index, m.Length);
         }
         UpdateCount(regex);
@@ -189,7 +199,7 @@ public partial class MainWindow
     {
         if (_findBar is null) return;
         var (s, e) = BarRange();
-        string text = Editor.Document.Text;
+        string text = SearchEditor.Document.Text;
         int total = 0, current = 0;
         try
         {
@@ -197,7 +207,7 @@ public partial class MainWindow
             {
                 if (m.Length == 0) continue;
                 total++;
-                if (m.Index == Editor.SelectionStart && m.Length == Editor.SelectionLength) current = total;
+                if (m.Index == SearchEditor.SelectionStart && m.Length == SearchEditor.SelectionLength) current = total;
                 if (total >= TextSearch.MaxHitsPerFile) break;
             }
         }
@@ -208,22 +218,22 @@ public partial class MainWindow
 
     private void SelectMatch(int index, int length)
     {
-        Editor.Select(index, length);
-        var loc = Editor.Document.GetLocation(index);
-        Editor.ScrollTo(loc.Line, loc.Column);
+        SearchEditor.Select(index, length);
+        var loc = SearchEditor.Document.GetLocation(index);
+        SearchEditor.ScrollTo(loc.Line, loc.Column);
     }
 
     private void FindFromBar(bool forward)
     {
         if (_findBar is null || _findBar.FindText.Length == 0) return;
         Find(_findBar.Options, forward);
-        _incrementalFrom = Editor.SelectionStart;
+        _incrementalFrom = SearchEditor.SelectionStart;
         UpdateFindBar(incremental: false);
     }
 
     private void ReplaceFromBar()
     {
-        if (_findBar is null || _findBar.FindText.Length == 0) return;
+        if (!CanReplaceInSearchEditor || _findBar is null || _findBar.FindText.Length == 0) return;
         if (!_findBar.ReplaceVisible) { _findBar.ReplaceVisible = true; _findBar.FocusFind(replace: true); return; }
         ReplaceOne(_findBar.Options, _findBar.ReplaceText, forward: true);
         UpdateFindBar(incremental: false);
@@ -231,13 +241,14 @@ public partial class MainWindow
 
     private void ReplaceAllFromBar()
     {
-        if (_findBar is null || _findBar.FindText.Length == 0) return;
+        if (!CanReplaceInSearchEditor || _findBar is null || _findBar.FindText.Length == 0) return;
         var options = _findBar.Options;
         try { options.ToRegex(); } catch (ArgumentException) { return; }
         int count = _findBar.Scope switch
         {
             SearchScope.OpenDocuments => _files.Documents.Sum(d => ReplaceAllIn(d, options, _findBar.ReplaceText, inSelection: false)),
             SearchScope.Selection => ReplaceInRange(options, _findBar.ReplaceText),
+            _ when _diffView is not null => ReplaceInRange(options, _findBar.ReplaceText),
             _ => ReplaceAllIn(_active, options, _findBar.ReplaceText, inSelection: false),
         };
         SetStatusMessage(Loc.T("Find.Replaced", count));
@@ -248,7 +259,7 @@ public partial class MainWindow
     {
         var (s, e) = BarRange();
         if (s == e) return 0;
-        var doc = Editor.Document;
+        var doc = SearchEditor.Document;
         var (text, count) = TextSearch.ReplaceAll(doc.GetText(s, e - s), options, replacement);
         if (count > 0) doc.Replace(s, e - s, text);
         return count;
@@ -260,6 +271,18 @@ public partial class MainWindow
         var options = _findBar.Options;
         try { options.ToRegex(); } catch (ArgumentException) { return; }
         if (_findBar.Scope == SearchScope.OpenDocuments) ShowHitsForDocuments(_files.Documents.ToList(), options);
+        else if (_diffView is { } diff)
+        {
+            var target = new DiffSearchTarget(new WeakReference<TextEditor>(SearchEditor), diff.ActiveEditorTitle);
+            var hits = TextSearch.FindAll(SearchEditor.Document.Text, options, key: target,
+                range: _findBar.Scope == SearchScope.Selection ? BarRange() : null);
+            FindWindow.Push(_settings.FindHistory, options.Pattern);
+            ShowSearchResults();
+            var set = Results.Begin(Loc.T("Results.Header", options.Pattern, target.Title));
+            Results.AddHits(set, hits);
+            Results.Finish(set, Loc.T("Results.Summary", hits.Count, hits.Count > 0 ? 1 : 0));
+            Highlight(options);
+        }
         else if (_active is not null)
             ShowHitsForDocuments([_active], options, _findBar.Scope == SearchScope.Selection ? BarRange() : null);
     }
@@ -269,7 +292,7 @@ public partial class MainWindow
     private void ShowFilesDialog(FilesScope? scope = null, string? text = null, string? directory = null)
     {
         var dlg = FindDialog;
-        string selected = Editor.SelectedText;
+        string selected = SearchEditor.SelectedText;
         if (text is { Length: > 0 }) dlg.FindText = text;
         else if (selected.Length > 0 && !selected.Contains('\n') && !selected.Contains('\r')) dlg.FindText = selected;
         if (scope is { } sc) dlg.Scope = sc;
@@ -320,11 +343,11 @@ public partial class MainWindow
 
     private bool Find(SearchOptions options, bool forward)
     {
-        var doc = Editor.Document;
+        var doc = SearchEditor.Document;
         string text = doc.Text;
         var (rs, re) = _findBar is { IsVisible: true } ? BarRange() : (0, text.Length);
         if (rs == re && _findBar?.Scope == SearchScope.Selection) return false;
-        int start = forward ? Editor.SelectionStart + Editor.SelectionLength : Editor.SelectionStart;
+        int start = forward ? SearchEditor.SelectionStart + SearchEditor.SelectionLength : SearchEditor.SelectionStart;
         Match? m;
         try
         {
@@ -357,16 +380,16 @@ public partial class MainWindow
     /// <summary>Ctrl+F3: search for the selection (or the word at the caret).</summary>
     private void FindSelected(bool forward)
     {
-        string text = Editor.SelectedText;
+        string text = SearchEditor.SelectedText;
         if (text.Length == 0)
         {
-            var doc = Editor.Document;
-            int c = Editor.CaretOffset, s = c, e = c;
+            var doc = SearchEditor.Document;
+            int c = SearchEditor.CaretOffset, s = c, e = c;
             while (s > 0 && IsWordChar(doc.GetCharAt(s - 1))) s--;
             while (e < doc.TextLength && IsWordChar(doc.GetCharAt(e))) e++;
             if (e <= s) return;
             text = doc.GetText(s, e - s);
-            Editor.Select(s, e - s);
+            SearchEditor.Select(s, e - s);
         }
         _lastSearch = new SearchOptions(text, MatchCase: true);
         FindNext(forward);
@@ -376,9 +399,10 @@ public partial class MainWindow
 
     private void ReplaceOne(SearchOptions options, string replacement, bool forward)
     {
-        var doc = Editor.Document;
+        var editor = SearchEditor;
+        var doc = editor.Document;
         var (start, end) = BarRange();
-        int offset = Editor.SelectionStart, length = Editor.SelectionLength;
+        int offset = editor.SelectionStart, length = editor.SelectionLength;
         if (length > 0 && offset >= start && offset + length <= end)
         {
             // Replace the current selection if it is a match.
@@ -390,7 +414,7 @@ public partial class MainWindow
                 {
                     string r = m.Result(options.PrepareReplacement(replacement));
                     doc.Replace(offset, length, r);
-                    Editor.Select(offset + r.Length, 0);
+                    editor.Select(offset + r.Length, 0);
                 }
             }
             catch (ArgumentException) { return; }
@@ -528,13 +552,30 @@ public partial class MainWindow
         FindDialog.ShowMessage(Loc.T("Find.ReplacedInFiles", replaced, perFile.Count, failed));
     }
 
+    private sealed record DiffSearchTarget(WeakReference<TextEditor> Editor, string Title)
+    {
+        public override string ToString() => Title;
+    }
+
     private async Task GoToHitAsync(SearchHit hit)
     {
+        if (hit.DocumentKey is DiffSearchTarget diffTarget)
+        {
+            if (_diffView is { } diff && diffTarget.Editor.TryGetTarget(out var editor)
+                && editor.IsVisible && (editor == diff.LeftEditor || editor == diff.RightEditor || editor == diff.WordsEditor))
+                SelectHit(editor, hit);
+            return;
+        }
         EditorDocument? doc = hit.DocumentKey as EditorDocument;
         if (doc is null && hit.FilePath is not null) doc = await OpenFileAsync(hit.FilePath);
         if (doc is null) return;
         Activate(doc);
-        var d = doc.Document;
+        SelectHit(Editor, hit);
+    }
+
+    private static void SelectHit(TextEditor editor, SearchHit hit)
+    {
+        var d = editor.Document;
         // Offsets may be stale if the document changed since the search; fall back to line/column.
         int offset;
         if (hit.Line <= d.LineCount)
@@ -543,9 +584,10 @@ public partial class MainWindow
             offset = Math.Min(line.Offset + hit.Column - 1, line.EndOffset);
         }
         else offset = Math.Min(hit.Offset, d.TextLength);
-        Editor.Select(offset, Math.Min(hit.Length, d.TextLength - offset));
-        Editor.ScrollTo(hit.Line, hit.Column);
-        Editor.Focus();
+        editor.Select(offset, Math.Min(hit.Length, d.TextLength - offset));
+        var location = d.GetLocation(offset);
+        editor.ScrollTo(location.Line, location.Column);
+        editor.TextArea.Focus();
     }
 
     private void GoToResult(int direction)
@@ -559,23 +601,37 @@ public partial class MainWindow
 
     private void Highlight(SearchOptions options)
     {
-        if (_searchHighlighter is null)
+        _searchHighlighter ??= new SearchHighlighter(Palette.SearchHighlight);
+        var view = SearchEditor.TextArea.TextView;
+        if (!ReferenceEquals(view, _searchHighlightedView))
         {
-            _searchHighlighter = new SearchHighlighter(Palette.SearchHighlight);
-            Editor.TextArea.TextView.BackgroundRenderers.Add(_searchHighlighter);
+            DetachSearchHighlighter();
+            _searchHighlightedView = view;
+            view.BackgroundRenderers.Add(_searchHighlighter);
         }
         try { _searchHighlighter.Regex = options.Pattern.Length == 0 ? null : options.ToRegex(); }
         catch (ArgumentException) { _searchHighlighter.Regex = null; }
-        Editor.TextArea.TextView.InvalidateLayer(KnownLayer.Selection);
+        view.InvalidateLayer(KnownLayer.Selection);
+    }
+
+    private void DetachSearchHighlighter()
+    {
+        if (_searchHighlightedView is not { } view || _searchHighlighter is null) return;
+        view.BackgroundRenderers.Remove(_searchHighlighter);
+        view.InvalidateLayer(KnownLayer.Selection);
+        _searchHighlightedView = null;
     }
 
     private void OnActiveDocumentChangedForSearch()
     {
         _scopeStart = _scopeEnd = null;
-        _incrementalFrom = Editor.SelectionStart;
+        _searchScopeDocument = null;
+        DetachSearchHighlighter();
+        _incrementalFrom = SearchEditor.SelectionStart;
+        if (_findBar is { } bar) bar.AllowReplace = CanReplaceInSearchEditor;
         if (_findBar?.Scope == SearchScope.Selection) _findBar.Scope = SearchScope.Document;
         else UpdateFindBar(incremental: false);
-        Editor.TextArea.TextView.InvalidateLayer(KnownLayer.Selection);
+        SearchEditor.TextArea.TextView.InvalidateLayer(KnownLayer.Selection);
     }
 
     /// <summary>Marks all matches in the visible lines only, so it costs nothing for big files.</summary>

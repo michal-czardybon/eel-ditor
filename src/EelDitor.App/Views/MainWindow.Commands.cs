@@ -67,10 +67,11 @@ public partial class MainWindow
         && (_active?.IsMarkdown == true || _secondaryEditor is not null && _secondaryDocument?.IsMarkdown == true);
     private bool CanToggleWrap => _diffView is null && (_active is { IsLarge: false } || _secondaryEditor is { } && _secondaryDocument is { IsLarge: false });
     private bool CanEditTable => CanEditMain && InTable;
-    private bool CanCut => CanEditMain && CellEditor is null && (Editor.SelectionLength > 0 || SelectedCellBlock() is not null
-        || _markdown is { TablesAsGrid: true, GridSelection.HasSelection: false, CurrentCell: not null });
-    private bool CanCopy => _active is not null && _diffView is null
-        && (CellEditor is { } cell ? cell.SelectionLength > 0 : Editor.Document.TextLength > 0);
+    private bool CanCut => _diffView is { } diff ? !diff.ActiveEditor.IsReadOnly && diff.ActiveEditor.SelectionLength > 0
+        : CanEditMain && CellEditor is null && (Editor.SelectionLength > 0 || SelectedCellBlock() is not null
+            || _markdown is { TablesAsGrid: true, GridSelection.HasSelection: false, CurrentCell: not null });
+    private bool CanCopy => _diffView is { } diff ? diff.ActiveEditor.Document.TextLength > 0
+        : _active is not null && (CellEditor is { } cell ? cell.SelectionLength > 0 : Editor.Document.TextLength > 0);
 
     private bool CanDeleteTableRow()
     {
@@ -140,6 +141,11 @@ public partial class MainWindow
     /// <summary>Copies the selection; in Markdown with its styles closed (no lone markers in the clipboard).</summary>
     private async Task CopyAsync()
     {
+        if (_diffView is { } diff)
+        {
+            diff.ActiveEditor.Copy();
+            return;
+        }
         if (CellEditor is { } cell)
         {
             if (cell.SelectionLength > 0 && _cellView is { } view && Clipboard is { } cellClipboard)
@@ -173,6 +179,11 @@ public partial class MainWindow
 
     private async Task CutAsync()
     {
+        if (_diffView is { } diff)
+        {
+            if (CanCut) diff.ActiveEditor.Cut();
+            return;
+        }
         if (Editor.SelectionLength == 0 && !Editor.IsReadOnly && SelectedCellBlock() is { } block)
         {
             await CutCellsAsync(block);
@@ -288,11 +299,13 @@ public partial class MainWindow
         Add("edit.undo", "Menu.Edit.Undo", () => UndoOrRedo(false), ["Ctrl+Z"], () => CanUndoOrRedo(false));
         Add("edit.redo", "Menu.Edit.Redo", () => UndoOrRedo(true), ["Ctrl+Y", "Ctrl+Shift+Z"], () => CanUndoOrRedo(true));
         // Windows also uses Ctrl+Insert, Shift+Delete and Shift+Insert for copy, cut and paste.
-        Add("edit.cut", "Menu.Edit.Cut", () => _ = CutAsync(), ["Ctrl+X", "Shift+Delete"], () => CanEditMain && CellEditor is null);
+        Add("edit.cut", "Menu.Edit.Cut", () => _ = CutAsync(), ["Ctrl+X", "Shift+Delete"], () => _diffView is not null ? CanCut : CanEditMain && CellEditor is null);
         Add("edit.copy", "Menu.Edit.Copy", () => _ = CopyAsync(), ["Ctrl+C", "Ctrl+Insert"], () => CanCopy);
-        Add("edit.paste", "Menu.Edit.Paste", () => _ = PasteAsync(), ["Ctrl+V", "Shift+Insert"], () => CanEditMain);
-        Add("edit.pastePlain", "Menu.Edit.PastePlain", () => _ = PasteTextAsync(), null, () => !Editor.IsReadOnly, tooltipKey: "Menu.Edit.PastePlainTip");
-        Add("edit.selectAll", "Menu.Edit.SelectAll", () => (CellEditor ?? Editor).SelectAll(), ["Ctrl+A"]);
+        Add("edit.paste", "Menu.Edit.Paste", () => _ = PasteAsync(), ["Ctrl+V", "Shift+Insert"],
+            () => _diffView is { } diff ? !diff.ActiveEditor.IsReadOnly : CanEditMain);
+        Add("edit.pastePlain", "Menu.Edit.PastePlain", () => _ = PasteTextAsync(), null,
+            () => _diffView is { } diff ? !diff.ActiveEditor.IsReadOnly : CanEditMain, tooltipKey: "Menu.Edit.PastePlainTip");
+        Add("edit.selectAll", "Menu.Edit.SelectAll", () => (_diffView?.ActiveEditor ?? CellEditor ?? Editor).SelectAll(), ["Ctrl+A"]);
         Add("edit.specialChar", "Menu.Edit.SpecialChar", ShowSpecialCharacters, null, () => !Editor.IsReadOnly && _diffView is null, tooltipKey: "Menu.Edit.SpecialCharTip");
         Add("edit.duplicate", "Menu.Edit.Duplicate", DuplicateLines, ["Ctrl+D"]);
         Add("edit.deleteLine", "Menu.Edit.DeleteLine", DeleteLines, ["Ctrl+Shift+L", "Ctrl+L"]);
@@ -331,8 +344,8 @@ public partial class MainWindow
         }
 
         // Search
-        Add("search.find", "Menu.Search.Find", () => ShowFindBar(replace: false), ["Ctrl+F"], () => _active is not null && _diffView is null);
-        Add("search.replace", "Menu.Search.Replace", () => ShowFindBar(replace: true), ["Ctrl+H"], () => CanEditMain);
+        Add("search.find", "Menu.Search.Find", () => ShowFindBar(replace: false), ["Ctrl+F"], () => _active is not null || _diffView is not null);
+        Add("search.replace", "Menu.Search.Replace", () => ShowFindBar(replace: true), ["Ctrl+H"], () => CanReplaceInSearchEditor);
         Add("search.findInFiles", "Menu.Search.FindInFiles", () => ShowFilesDialog(), ["Ctrl+Shift+F"]);
         Add("search.replaceInFiles", "Menu.Search.ReplaceInFiles", () => ShowFilesDialog(), ["Ctrl+Shift+H"]);
         Add("edit.columnHelp", "Menu.Edit.ColumnSelection", () => _ = Dialogs.Info(this, Loc.T("Menu.Edit.ColumnSelection").TrimEnd('…'), Loc.T("Help.ColumnSelection")));
@@ -357,8 +370,8 @@ public partial class MainWindow
             isChecked: () => CanToggleWrap && (_active is { IsLarge: false } ? Editor.WordWrap : _settings.WordWrap));
         Add("view.whitespace", "Menu.View.ShowWhitespace", () => SetWhitespace(!ShowsSpaces, ShowsEndOfLine), null, () => true, () => ShowsSpaces);
         Add("view.eol", "Menu.View.ShowEol", () => SetWhitespace(ShowsSpaces, !ShowsEndOfLine), null, () => true, () => ShowsEndOfLine);
-        Add("view.allChars", "Menu.View.ShowAll", ToggleAllCharacters, ["Ctrl+Shift+8"], () => _active is not null && _diffView is null,
-            isChecked: () => _active is not null && _diffView is null && ShowsSpaces && ShowsEndOfLine);
+        Add("view.allChars", "Menu.View.ShowAll", ToggleAllCharacters, ["Ctrl+Shift+8"], () => _active is not null || _diffView is not null,
+            isChecked: () => ShowsSpaces && ShowsEndOfLine);
         Add("view.lineNumbers", "Menu.View.LineNumbers", ToggleLineNumbers, null, isChecked: () => Editor.ShowLineNumbers);
         Add("view.currentLine", "Menu.View.CurrentLine", ToggleCurrentLine, null, isChecked: () => _settings.HighlightCurrentLine);
         Add("view.sidebar", "Menu.View.Sidebar", ToggleSidebar, ["Ctrl+Shift+B", "Ctrl+Alt+L"], isChecked: () => MainGrid.ColumnDefinitions[0].Width.Value > 0);

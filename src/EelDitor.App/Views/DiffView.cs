@@ -42,6 +42,7 @@ public sealed partial class DiffView : Grid
     private bool _syncScroll = true;
     private bool _closed;
     private bool _leftActive;
+    private readonly WhitespaceMarks[] _whitespaceMarks;
     private int _computeVersion;
 
     public DiffView(string leftTitle, TextDocument leftDocument, bool leftEditable,
@@ -65,6 +66,7 @@ public sealed partial class DiffView : Grid
         _words.IsVisible = false;
         // One text for reading (no sides to keep aligned): wrapped, so a change in a long paragraph is on screen.
         _words.WordWrap = true;
+        _whitespaceMarks = [new(_left), new(_right), new(_words)];
         _words.TextArea.TextView.LineTransformers.Add(new WordDiffColorizer(this));
         _words.TextArea.TextView.BackgroundRenderers.Add(new CurrentChangeRenderer(this));
 
@@ -114,8 +116,10 @@ public sealed partial class DiffView : Grid
 
         _left.TextArea.TextView.ScrollOffsetChanged += (_, _) => Sync(fromLeft: true);
         _right.TextArea.TextView.ScrollOffsetChanged += (_, _) => Sync(fromLeft: false);
-        _left.TextArea.GotFocus += (_, _) => { _leftActive = true; InvalidateBlocks(); };
-        _right.TextArea.GotFocus += (_, _) => { _leftActive = false; InvalidateBlocks(); };
+        _left.TextArea.GotFocus += (_, _) => SetActiveSide(left: true);
+        _right.TextArea.GotFocus += (_, _) => SetActiveSide(left: false);
+        foreach (var editor in new[] { _left, _right, _words })
+            editor.TextArea.SelectionChanged += (_, _) => SelectionChanged?.Invoke();
         _left.TextArea.Caret.PositionChanged += (_, _) => { if (_leftActive) InvalidateBlocks(); };
         _right.TextArea.Caret.PositionChanged += (_, _) => { if (!_leftActive) InvalidateBlocks(); };
         _words.TextArea.Caret.PositionChanged += (_, _) => { if (!_closed && _wordMode) CurrentLineChanged?.Invoke(); };
@@ -190,6 +194,30 @@ public sealed partial class DiffView : Grid
     }
 
     public event Action<bool>? WordModeChanged;
+    internal event Action? ActiveEditorChanged;
+    internal event Action? SelectionChanged;
+
+    internal TextEditor ActiveEditor => _wordMode ? _words : _leftActive ? _left : _right;
+    internal string ActiveEditorTitle => _wordMode ? Loc.T("Diff.WordMode") : (_leftActive ? _leftTitle.Text : _rightTitle.Text) ?? "";
+
+    private void SetActiveSide(bool left)
+    {
+        if (_leftActive != left)
+        {
+            _leftActive = left;
+            ActiveEditorChanged?.Invoke();
+        }
+        InvalidateBlocks();
+    }
+
+    internal void SetWhitespace(bool spaces, bool eol)
+    {
+        foreach (var marks in _whitespaceMarks)
+        {
+            marks.Spaces = spaces;
+            marks.LineEnds = eol;
+        }
+    }
 
     internal WordDiffResult? WordDiffResult => _wordDiff;
 
@@ -321,6 +349,7 @@ public sealed partial class DiffView : Grid
         var tmTheme = _registry.LoadTheme(theme);
         _leftTm?.SetTheme(tmTheme);
         _rightTm?.SetTheme(tmTheme);
+        foreach (var marks in _whitespaceMarks) marks.Brush = palette.Whitespace;
         foreach (var e in new[] { _left, _right, _words })
         {
             // Set after TextMate, which applies the theme's own editor colors.
@@ -587,8 +616,8 @@ public sealed partial class DiffView : Grid
             int offset = editor.Document.GetOffset(pos.Location);
             var sel = editor.TextArea.Selection;
             if (sel.IsEmpty || !sel.Contains(offset)) editor.TextArea.Caret.Position = pos;
-            if (ReferenceEquals(editor, _left)) _leftActive = true;
-            else if (ReferenceEquals(editor, _right)) _leftActive = false;
+            if (ReferenceEquals(editor, _left)) SetActiveSide(left: true);
+            else if (ReferenceEquals(editor, _right)) SetActiveSide(left: false);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         var revert = new MenuItem { Header = Loc.T("Diff.RevertThisChange") };
         ToolTip.SetTip(revert, Loc.T("Diff.RevertChangeTip"));
@@ -718,6 +747,7 @@ public sealed partial class DiffView : Grid
         };
         e.Options.EnableHyperlinks = false;
         e.Options.EnableRectangularSelection = true;
+        e.Options.CutCopyWholeLine = true;
         e.Options.HighlightCurrentLine = false;
         e.Options.AllowScrollBelowDocument = false;
         EditorScroll.KeepOnText(e);

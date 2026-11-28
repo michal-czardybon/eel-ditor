@@ -2,8 +2,12 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using EelDitor.App.Documents;
+using EelDitor.App.Editor;
 using EelDitor.App.Services;
 using EelDitor.App.Views;
 using EelDitor.Core.Git;
@@ -85,8 +89,8 @@ public class ToolbarAndViewTests
         }, TimeSpan.FromSeconds(5)));
         Assert.True(disk.IsChecked);
         Assert.False(head.IsChecked);
-        Assert.False(Tool(w, "edit.paste").IsEnabled);
-        Assert.False(Tool(w, "search.find").IsEnabled);
+        Assert.True(Tool(w, "edit.paste").IsEnabled);
+        Assert.True(Tool(w, "search.find").IsEnabled);
         Assert.True(Tool(w, "diff.next").IsEnabled);
         var diff = w.CurrentDiffView!;
         diff.RightEditor.CaretOffset = doc.Document.GetLineByNumber(2).Offset;
@@ -115,6 +119,92 @@ public class ToolbarAndViewTests
         Assert.Equal("Edited original", doc.Document.Text);
         w.CloseDiff();
         Assert.True(Tool(w, "edit.undo").IsEnabled);
+    }
+
+    [AvaloniaFact]
+    public async Task DiffToolbarCopiesAndFindsInTheFocusedPane()
+    {
+        var (w, doc) = Open("states.txt", "working phrase\n");
+        w.OpenDiff("Base", "base phrase\nbase again\n", "Working", doc.Document, true, doc.FilePath);
+        var diff = w.CurrentDiffView!;
+        Pump(100);
+        diff.LeftEditor.TextArea.Focus();
+        diff.LeftEditor.Select(0, 4);
+        Assert.True(Tool(w, "edit.copy").IsEnabled);
+        Assert.False(Tool(w, "edit.cut").IsEnabled);
+        Assert.False(Tool(w, "edit.paste").IsEnabled);
+        Tool(w, "edit.copy").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Pump(100);
+        Assert.Equal("base", await w.Clipboard!.TryGetTextAsync());
+
+        Tool(w, "search.find").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        var bar = w.FindBarControl!;
+        Assert.True(bar.IsFocusWithin);
+        Assert.False(bar.AllowReplace);
+        Assert.Equal("base", bar.FindText);
+        bar.HandleKey(new KeyEventArgs { Key = Key.Enter, KeyModifiers = KeyModifiers.Alt });
+        w.RunCommand("search.nextResult");
+        Assert.Equal("base", diff.LeftEditor.SelectedText);
+        Assert.Equal(0, diff.LeftEditor.SelectionStart);
+        w.RunCommand("search.nextResult");
+        Assert.Equal(diff.LeftEditor.Document.GetLineByNumber(2).Offset, diff.LeftEditor.SelectionStart);
+
+        diff.RightEditor.TextArea.Focus();
+        diff.RightEditor.Select(0, 7);
+        Assert.True(Tool(w, "edit.cut").IsEnabled);
+        Assert.True(Tool(w, "edit.paste").IsEnabled);
+        w.RunCommand("search.find");
+        bar.FindText = "phrase";
+        bar.HandleKey(new KeyEventArgs { Key = Key.Enter });
+        Assert.Equal("phrase", diff.RightEditor.SelectedText);
+        Assert.Equal("working phrase\n", doc.Document.Text);
+        Assert.True(Tool(w, "search.replace").IsEnabled);
+        w.RunCommand("search.replace");
+        bar.ReplaceText = "text";
+        bar.HandleKey(new KeyEventArgs { Key = Key.R, KeyModifiers = KeyModifiers.Alt });
+        Assert.Equal("working text\n", doc.Document.Text);
+        Assert.Equal("base phrase\nbase again\n", diff.LeftEditor.Text);
+
+        diff.RightEditor.TextArea.Focus();
+        diff.RightEditor.Select(0, 8);
+        Tool(w, "edit.cut").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Pump(100);
+        Assert.Equal("text\n", doc.Document.Text);
+        Tool(w, "edit.paste").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Pump(100);
+        Assert.Equal("working text\n", doc.Document.Text);
+        Assert.Equal("base phrase\nbase again\n", diff.LeftEditor.Text);
+    }
+
+    [AvaloniaFact]
+    public void ShowAllCharactersWorksInBothDiffLayoutsAndStaysInSync()
+    {
+        var (w, doc) = Open("spaces.txt", "working text\n");
+        w.OpenDiff("Base", "base text\n", "Working", doc.Document, true, doc.FilePath);
+        var diff = w.CurrentDiffView!;
+        var button = Assert.IsType<ToggleButton>(Tool(w, "view.allChars"));
+        Assert.True(button.IsEnabled);
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.True(button.IsChecked);
+        Assert.True(w.ShowsSpaces);
+        Assert.True(w.ShowsEndOfLine);
+        Pump(100);
+        foreach (var editor in new[] { diff.LeftEditor, diff.RightEditor })
+        {
+            var marks = Assert.Single(editor.GetVisualDescendants().OfType<WhitespaceMarks>());
+            Assert.True(marks.Spaces);
+            Assert.True(marks.LineEnds);
+        }
+        w.RunCommand("diff.words");
+        Pump(100);
+        var wordMarks = Assert.Single(diff.WordsEditor.GetVisualDescendants().OfType<WhitespaceMarks>());
+        Assert.True(wordMarks.Spaces);
+        Assert.True(wordMarks.LineEnds);
+        w.RunCommand("view.allChars");
+        Assert.False(button.IsChecked);
+        w.CloseDiff();
+        Assert.False(w.ShowsSpaces);
+        Assert.False(w.ShowsEndOfLine);
     }
 
     [AvaloniaFact]

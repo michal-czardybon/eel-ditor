@@ -40,11 +40,22 @@ public partial class MainWindow
             path is null ? null : Path.GetExtension(path),
             Palette == EelDitor.App.Editor.EditorPalette.Light ? ThemeName.LightPlus : ThemeName.DarkPlus);
         view.CloseRequested += CloseDiff;
+        view.SetWhitespace(ShowsSpaces, ShowsEndOfLine);
+        view.ActiveEditorChanged += OnActiveDocumentChangedForSearch;
+        view.SelectionChanged += RefreshToolbarStates;
         view.SyncScroll = _settings.DiffSyncScroll;
         view.SyncScrollChanged += on => { _settings.DiffSyncScroll = on; RefreshCommandStates(); };
         view.WordMode = _settings.DiffWordMode;
         // The word view shows both versions in one text: the panel with the current line of each side is not needed.
-        view.WordModeChanged += on => { _settings.DiffWordMode = on; DiffLineHost.IsVisible = !on; FollowDiffInMap(view); FollowPreviewEditor(); RefreshCommandStates(); };
+        view.WordModeChanged += on =>
+        {
+            _settings.DiffWordMode = on;
+            DiffLineHost.IsVisible = !on;
+            FollowDiffInMap(view);
+            FollowPreviewEditor();
+            OnActiveDocumentChangedForSearch();
+            RefreshCommandStates();
+        };
         // The map follows the comparison and marks its changed lines.
         view.CurrentLineChanged += () => _documentMap?.RefreshChanges();
         _diffView = view;
@@ -78,11 +89,13 @@ public partial class MainWindow
     internal void CloseDiff()
     {
         if (_diffView is null) return;
+        if (_findBar?.IsVisible == true) CloseFindBar();
         int caret = _diffView.RightEditor.CaretOffset;
         bool sameDoc = ReferenceEquals(_diffView.RightEditor.Document, Editor.Document);
         _diffView.RightEditor.Document.Changed -= OnPreviewTextChanged;
         EditorHost.Children.Remove(_diffView);
         _diffView = null;
+        DetachSearchHighlighter();
         _diffPath = null;
         _headComparison = null;
         _diskComparison = false;

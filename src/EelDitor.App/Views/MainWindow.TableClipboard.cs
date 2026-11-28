@@ -100,6 +100,11 @@ public partial class MainWindow
 
     private async Task PasteAsync()
     {
+        if (_diffView is { } diff)
+        {
+            if (!diff.ActiveEditor.IsReadOnly) diff.ActiveEditor.Paste();
+            return;
+        }
         if (CellEditor is { } cell)
         {
             string? cellText = Clipboard is { } clipboard ? await clipboard.TryGetTextAsync() : null;
@@ -185,20 +190,29 @@ public partial class MainWindow
     /// <param name="converted">Text to paste instead of the clipboard's (the Markdown made from Word's HTML).</param>
     private async Task PasteTextAsync(string? converted = null)
     {
+        var editor = _diffView?.ActiveEditor ?? Editor;
+        var document = editor.Document;
+        if (editor.IsReadOnly) return;
+        bool IsCurrentTarget() => editor == (_diffView?.ActiveEditor ?? Editor)
+            && editor.Document == document && !editor.IsReadOnly;
         string? text = converted;
         if (text is null)
         {
-            if (Clipboard is not { } clipboard) { Editor.Paste(); return; }
+            if (Clipboard is not { } clipboard) { editor.Paste(); return; }
             try
             {
-                if ((await clipboard.GetFormatsAsync()).Contains(RectangularFormat)) { Editor.Paste(); return; }
+                if ((await clipboard.GetFormatsAsync()).Contains(RectangularFormat))
+                {
+                    if (IsCurrentTarget()) editor.Paste();
+                    return;
+                }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) { } // a clipboard another program filled badly
             text = await clipboard.TryGetTextAsync();
         }
-        if (string.IsNullOrEmpty(text) || Editor.IsReadOnly) return;
-        var area = Editor.TextArea;
-        string newLine = AvaloniaEdit.Document.TextUtilities.GetNewLineFromDocument(Editor.Document, area.Caret.Line);
+        if (string.IsNullOrEmpty(text) || !IsCurrentTarget()) return;
+        var area = editor.TextArea;
+        string newLine = AvaloniaEdit.Document.TextUtilities.GetNewLineFromDocument(document, area.Caret.Line);
         text = AvaloniaEdit.Document.TextUtilities.NormalizeNewLines(text, newLine);
         area.Selection.ReplaceSelectionWithText(text);
         area.Caret.BringCaretToView();

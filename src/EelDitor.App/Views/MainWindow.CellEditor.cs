@@ -80,8 +80,7 @@ public partial class MainWindow
     /// <summary>The keyboard goes back to the text: the cell being edited, or the editor.</summary>
     private void FocusEditor()
     {
-        if (CellEditor is { } cell) cell.TextArea.Focus();
-        else Editor.TextArea.Focus();
+        (_diffView?.ActiveEditor ?? CellEditor ?? Editor).TextArea.Focus();
     }
 
     /// <summary>

@@ -378,6 +378,7 @@ public partial class MainWindow
         }
         _settings.ShowSpacesAndTabs = spaces;
         _settings.ShowEndOfLine = eol;
+        _diffView?.SetWhitespace(spaces, eol);
         SyncSecondaryOptions();
         RefreshCommandStates();
     }

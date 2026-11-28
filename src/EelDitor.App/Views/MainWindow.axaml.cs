@@ -718,11 +718,11 @@ public partial class MainWindow : Window
     private bool _altShortcutUsed;
 
     private static bool AllowedWhileComparing(AppCommand c) =>
-        // Undo/redo go to the diff's editable side (also from the word view, which shows a copy).
-        c.Id is "edit.undo" or "edit.redo" ||
+        c.Id is "edit.undo" or "edit.redo" or "edit.copy" or "edit.cut" or "edit.paste" or "edit.selectAll" ||
         !(c.Id.StartsWith("edit.", StringComparison.Ordinal)
           || c.Id.StartsWith("md.", StringComparison.Ordinal)
-          || (c.Id.StartsWith("search.", StringComparison.Ordinal) && c.Id is not ("search.findInFiles" or "search.nextResult" or "search.prevResult")));
+          || (c.Id.StartsWith("search.", StringComparison.Ordinal) && c.Id is not ("search.find" or "search.replace" or "search.next" or "search.prev"
+              or "search.nextSelected" or "search.prevSelected" or "search.findInFiles" or "search.nextResult" or "search.prevResult")));
 
     private void OnWindowKeyUp(object? sender, KeyEventArgs e)
     {

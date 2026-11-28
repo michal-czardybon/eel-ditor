@@ -118,6 +118,16 @@ public sealed class FindBar : Border
 
     public string ReplaceText { get => _replace.Text ?? ""; set => _replace.Text = value; }
 
+    internal bool AllowReplace
+    {
+        get => _showReplace.IsVisible;
+        set
+        {
+            _showReplace.IsVisible = value;
+            if (!value) ReplaceVisible = false;
+        }
+    }
+
     public bool ReplaceVisible
     {
         get => _showReplace.IsChecked == true;
