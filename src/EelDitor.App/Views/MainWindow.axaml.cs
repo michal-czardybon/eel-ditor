@@ -287,14 +287,9 @@ public partial class MainWindow : Window
     /// <summary>The bar above the text: file name, its folder, and ✕ to close it.</summary>
     private void UpdateDocumentHeader()
     {
-        DocHeader.IsVisible = _active is not null;
+        DocHeader.ShowDocument(_active);
         // While comparing, the comparison has its own ✕ (Close diff); a second ✕ here would close the file instead.
-        DocClose.IsVisible = _diffView is null;
-        if (_active is null) return;
-        DocHeaderName.Text = (_active.IsDirty ? "● " : "") + _active.FileName;
-        DocHeaderPath.FullPath = _active.DirectoryPath is { Length: > 0 } dir ? OpenFilesModel.HomeRelative(dir) : "";
-        ToolTip.SetTip(DocHeaderPath, _active.DirectoryPath);
-        ToolTip.SetTip(DocHeaderName, Loc.T(_active.IsDirty ? "Doc.DirtyTip" : "Doc.CleanTip"));
+        DocHeader.CloseButton.IsVisible = _diffView is null;
     }
 
     /// <summary>Line numbers a bit smaller than the text, as in most editors.</summary>
@@ -364,8 +359,10 @@ public partial class MainWindow : Window
         Editor.PropertyChanged += (_, e) =>
         {
             if (e.Property == AvaloniaEdit.TextEditor.FontSizeProperty || e.Property == AvaloniaEdit.TextEditor.ShowLineNumbersProperty) ApplyLineNumberFont(Editor);
+            if (e.Property == TextEditor.FontSizeProperty || e.Property == TextEditor.FontFamilyProperty
+                || e.Property == TextEditor.ShowLineNumbersProperty) SyncSecondaryOptions();
         };
-        DocClose.Click += (_, _) => { if (_active is not null) CloseByUser(_active); };
+        DocHeader.CloseButton.Click += (_, _) => { if (_active is not null) CloseByUser(_active); };
         // Ctrl+wheel zooms the editor and both sides of a comparison.
         EditorHost.AddHandler(PointerWheelChangedEvent, (_, e) =>
         {
@@ -397,6 +394,7 @@ public partial class MainWindow : Window
         if (_whitespaceMarks is not null) _whitespaceMarks.Brush = p.Whitespace;
         var tmTheme = p == EditorPalette.Light ? ThemeName.LightPlus : ThemeName.DarkPlus;
         _textMate.SetTheme(_textMateRegistry.LoadTheme(tmTheme));
+        ApplySecondaryPalette();
         // TextMate applies the theme's own background; keep ours so the editor matches the window chrome.
         Editor.Background = p.Background;
         if (_markdown is not null) _markdown.Palette = p;
@@ -446,6 +444,7 @@ public partial class MainWindow : Window
         Editor.CaretOffset = Math.Clamp(doc.CaretOffset, 0, doc.Document.TextLength);
         Dispatcher.UIThread.Post(() =>
         {
+            if (!ReferenceEquals(_active, doc)) return;
             Editor.SetVerticalOffset(doc.VerticalOffset);
             Editor.SetHorizontalOffset(doc.HorizontalOffset);
         }, DispatcherPriority.Background);
@@ -488,6 +487,7 @@ public partial class MainWindow : Window
         _markdown = null;
         ApplySyntax(doc);
         ApplyCyrillicView(doc);
+        if (ReferenceEquals(doc, _secondaryDocument)) RefreshSecondarySyntax();
         SetStatusMessage(id is null ? "" : Loc.T("Cyrillic.ViewOn"));
         RefreshCommandStates();
     }
@@ -558,13 +558,22 @@ public partial class MainWindow : Window
             if (string.IsNullOrEmpty(doc.SyntaxName) || doc.SyntaxOverride == EditorDocument.PlainTextSyntax) doc.SyntaxName = Loc.T("Syntax.PlainText");
             return;
         }
-        string? scope = null;
+        _textMate.SetGrammar(GrammarScope(doc, out var syntaxName));
+        doc.SyntaxName = syntaxName;
+    }
+
+    private string? GrammarScope(EditorDocument doc) => GrammarScope(doc, out _);
+
+    private string? GrammarScope(EditorDocument doc, out string syntaxName)
+    {
+        syntaxName = Loc.T("Syntax.PlainText");
+        if (doc.IsLarge && doc.SyntaxOverride is null || doc.SyntaxOverride == EditorDocument.PlainTextSyntax) return null;
         var lang = doc.SyntaxOverride is { } overrideId
             ? _textMateRegistry.GetAvailableLanguages().FirstOrDefault(l => l.Id == overrideId)
             : doc.SyntaxPath is not { } path ? null : _textMateRegistry.GetLanguageByExtension(Path.GetExtension(path));
-        if (lang is not null) scope = _textMateRegistry.GetScopeByLanguageId(lang.Id);
-        _textMate.SetGrammar(scope);
-        doc.SyntaxName = lang is null ? Loc.T("Syntax.PlainText") : (lang.Aliases?.FirstOrDefault() ?? lang.Id);
+        if (lang is null) return null;
+        syntaxName = lang.Aliases?.FirstOrDefault() ?? lang.Id;
+        return _textMateRegistry.GetScopeByLanguageId(lang.Id);
     }
 
     /// <summary>"Display as" for a document: a TextMate language id, plain text, Markdown, or null (by extension).</summary>
@@ -577,6 +586,7 @@ public partial class MainWindow : Window
         _markdown?.Dispose();
         _markdown = null;
         ApplySyntax(doc);
+        if (ReferenceEquals(doc, _secondaryDocument)) RefreshSecondarySyntax();
         SchedulePreview();
         UpdateStatus();
         RefreshCommandStates();
@@ -612,6 +622,12 @@ public partial class MainWindow : Window
         if (e.Container is TreeViewItem fileItem && fileItem.DataContext is EditorDocument)
         {
             fileItem.ContextMenu = BuildFileContextMenu(fileItem);
+            // The menu targets this row directly. Opening it must leave the main editor on its current file.
+            fileItem.AddHandler(PointerPressedEvent, (_, pe) =>
+            {
+                if (pe.GetCurrentPoint(fileItem).Properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed)
+                    pe.Handled = true;
+            }, RoutingStrategies.Tunnel);
             fileItem.AddHandler(PointerReleasedEvent, (_, pe) =>
             {
                 if (pe.InitialPressMouseButton == MouseButton.Middle && fileItem.DataContext is EditorDocument d)

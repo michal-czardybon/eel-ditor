@@ -1,4 +1,10 @@
 {
+  "Panel.OpenSecondary": "Отвори в додатном погледу",
+  "Menu.View.Secondary": "Додатны поглед",
+  "Menu.View.SwapPanes": "Замєни главны и додатны поглед",
+  "Menu.View.SplitDirection": "Смєр раздєљења",
+  "Menu.View.SplitAcross": "Једно при другом",
+  "Menu.View.SplitStacked": "Једно над другим",
   "About.Slogan": "Редактор текста ++ Markdown ++ Diff ++ Git",
   "About.Text": "Eel-ditor {0}\n\nРедактор текста ++ Markdown ++ Diff ++ Git",
   "Button.Cancel": "Анулуј",

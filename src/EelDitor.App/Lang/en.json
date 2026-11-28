@@ -1,4 +1,10 @@
 {
+  "Panel.OpenSecondary": "Open in secondary pane",
+  "Menu.View.Secondary": "Secondary pane",
+  "Menu.View.SwapPanes": "Swap main and secondary panes",
+  "Menu.View.SplitDirection": "Split direction",
+  "Menu.View.SplitAcross": "Side by side",
+  "Menu.View.SplitStacked": "One above the other",
   "About.Slogan": "Plain text editor ++ Markdown ++ Diff ++ Git",
   "About.Text": "Eel-ditor {0}\n\nPlain text editor ++ Markdown ++ Diff ++ Git",
   "Button.Cancel": "Cancel",

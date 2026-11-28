@@ -379,6 +379,11 @@ public partial class MainWindow
         Add("view.gitPanel", "Menu.View.GitPanel", () => ShowSideTab(GitTab), ["Ctrl+Shift+G", "Ctrl+Alt+G"]);
         Add("view.map", "Menu.View.DocumentMap", () => ShowSideTab(MapTab), ["Ctrl+Shift+J", "Ctrl+Alt+M"]);
         Add("view.preview", "Menu.View.Preview", TogglePreview, ["Ctrl+Shift+V"], isChecked: () => PreviewVisible, tooltipKey: "Menu.View.PreviewTip");
+        Add("view.secondary", "Menu.View.Secondary", ToggleSecondaryPane, null, () => _active is not null,
+            isChecked: () => _secondaryEditor is not null);
+        Add("view.swapPanes", "Menu.View.SwapPanes", SwapSplitEditors, null, () => _secondaryEditor is not null && _active is not null);
+        Add("view.splitAcross", "Menu.View.SplitAcross", () => SetSplitStacked(false), null, isChecked: () => !_settings.SplitStacked);
+        Add("view.splitStacked", "Menu.View.SplitStacked", () => SetSplitStacked(true), null, isChecked: () => _settings.SplitStacked);
         Add("help.about", "Menu.Help.About", () => _ = Dialogs.Info(this, AppInfo.Name,
             Loc.T("About.Text", typeof(App).Assembly.GetName().Version?.ToString(3) ?? "")
             + "\n\n© Michał Czardybon\nGNU General Public License v3.0"));
@@ -485,7 +490,10 @@ public partial class MainWindow
             Item("view.wrap"), Item("md.raw"), Sep(),
             Item("view.whitespace"), Item("view.eol"), Item("view.allChars"), Sep(),
             Item("view.lineNumbers"), Item("view.currentLine"), Sep(),
-            Item("view.sidebar"), Item("view.filesPanel"), Item("view.gitPanel"), Item("view.map"), Item("view.preview"), Item("view.results"), Item("view.filter"), Item("view.goToFile"), Item("view.nextDoc"), Item("view.prevDoc"), Sep(),
+            Item("view.sidebar"), Item("view.filesPanel"), Item("view.gitPanel"), Item("view.map"), Item("view.preview"),
+            Item("view.secondary"), Item("view.swapPanes"),
+            Sub("Menu.View.SplitDirection", Item("view.splitAcross"), Item("view.splitStacked")),
+            Item("view.results"), Item("view.filter"), Item("view.goToFile"), Item("view.nextDoc"), Item("view.prevDoc"), Sep(),
             Item("view.zoomIn"), Item("view.zoomOut"), Item("view.zoomReset"), Sep(),
             Sub("Menu.View.Theme", Item("view.themeDark"), Item("view.themeSystem"), Item("view.themeLight"))));
 
@@ -722,6 +730,7 @@ public partial class MainWindow
                 return mi;
             }
             bool hasPath = doc.FilePath is not null;
+            menu.Items.Add(M("Panel.OpenSecondary", () => OpenSecondaryPane(doc)));
             menu.Items.Add(M("Menu.File.Save", () => _ = SaveAsync(doc)));
             menu.Items.Add(M("Menu.File.Reload", () => _ = ReloadAsync(doc, null), hasPath));
             menu.Items.Add(M("Panel.RenameFile", () => _ = RenameFileFromPanelAsync(doc), hasPath));

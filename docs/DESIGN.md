@@ -485,10 +485,15 @@ diff-friendly mode.
 
 ## 10b. Preview (HTML and Markdown)
 
-The divider stores the preview's share of the available width. With the preview open, each pane has a minimum
-width of 200 device-independent pixels. The window minimum includes both panes, the divider and the sidebar.
+View → Split direction sets one remembered layout for HTML preview and the secondary editor pane.
+The divider stores the second pane's share along the selected axis. Each pane has a minimum of 200
+device-independent pixels along that axis.
 
-- View → HTML preview (Ctrl+Shift+V, as in VS Code) shows the current file rendered **on the right of the text**: an
+- View → Secondary pane opens a passive, read-only editor. The open-files context menu chooses its document,
+  and View → Swap main and secondary panes moves the secondary document into the main editor for editing.
+  Two views of one file share its text and undo history, with independent caret and scroll positions.
+  HTML preview and the secondary editor share the second pane. Opening a comparison closes the secondary editor.
+- View → HTML preview (Ctrl+Shift+V, as in VS Code) renders the current file to the right of or below the text: an
   HTML file as itself, a Markdown file through `MarkdownHtml` (the same rendering rules as the export). While a diff
   is open, the preview shows its right-hand version, including when the right-hand side is a snapshot or the diff is
   displayed word by word.

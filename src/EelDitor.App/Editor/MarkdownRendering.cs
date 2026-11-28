@@ -509,7 +509,7 @@ public sealed class MarkdownView : IDisposable
     /// <summary>Checks or unchecks the task box on the given line (1-based); false when the line has none.</summary>
     public bool ToggleTask(int lineNumber)
     {
-        if (lineNumber < 1 || lineNumber > _document.LineCount) return false;
+        if (_editor.IsReadOnly || lineNumber < 1 || lineNumber > _document.LineCount) return false;
         var line = _document.GetLineByNumber(lineNumber);
         var render = RenderFor(line);
         if (render.TaskColumn < 0) return false;
@@ -585,7 +585,7 @@ public sealed class MarkdownView : IDisposable
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(_editor.TextArea).Properties.IsLeftButtonPressed) return;
-        if (e.KeyModifiers == KeyModifiers.None && e.ClickCount == 2 && GridCellAt(e) is { } cell
+        if (!_editor.IsReadOnly && e.KeyModifiers == KeyModifiers.None && e.ClickCount == 2 && GridCellAt(e) is { } cell
             && Model.TableAtLine(cell.Line - 1)?.RowAtLine(cell.Line - 1)?.Kind != MdLineKind.TableSeparator)
         {
             e.Handled = true;

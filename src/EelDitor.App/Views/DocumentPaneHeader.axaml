@@ -1,0 +1,19 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:EelDitor.App.Services"
+             xmlns:views="using:EelDitor.App.Views"
+             x:Class="EelDitor.App.Views.DocumentPaneHeader">
+  <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+    <DockPanel Height="34">
+      <Button x:Name="CloseButton" DockPanel.Dock="Right" Content="✕" Padding="10,0" Background="Transparent"
+              VerticalAlignment="Stretch" ToolTip.Tip="{loc:T Menu.File.Close}" />
+      <PathIcon x:Name="ReadOnlyIndicator" DockPanel.Dock="Right" IsVisible="False"
+                Width="13" Height="14" Margin="8,0,0,0" VerticalAlignment="Center"
+                Foreground="{DynamicResource DimTextBrush}" ToolTip.Tip="{loc:T Diff.ReadOnly}"
+                AutomationProperties.Name="{loc:T Diff.ReadOnly}"
+                Data="M 4,6 V 4 A 4,4 0 0 1 12,4 V 6 H 14 V 15 H 2 V 6 Z M 6,6 H 10 V 4 A 2,2 0 0 0 6,4 Z M 7,9 V 12 H 9 V 9 Z" />
+      <TextBlock x:Name="FileNameLabel" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,10,0" />
+      <views:PathTextBlock x:Name="FolderLabel" FontSize="12.5" VerticalAlignment="Center" Foreground="{DynamicResource DimTextBrush}" />
+    </DockPanel>
+  </Border>
+</UserControl>

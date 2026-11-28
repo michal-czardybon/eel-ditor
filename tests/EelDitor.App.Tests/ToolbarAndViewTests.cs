@@ -193,12 +193,12 @@ public class ToolbarAndViewTests
         var (w, doc) = Open("c.txt", "ala\n");
         w.OpenDiff("HEAD", "ola\n", "working", doc.Document, true, null);
         Dispatcher.UIThread.RunJobs();
-        Assert.False(w.DocClose.IsVisible);                                      // only the comparison's ✕
+        Assert.False(w.DocHeader.CloseButton.IsVisible);                          // only the comparison's ✕
         w.RunCommand("file.close");
         Pump(200);
         Assert.Null(w.CurrentDiffView);
         Assert.Contains(doc, ((OpenFilesModel)w.DataContext!).Documents);        // the file is still open
-        Assert.True(w.DocClose.IsVisible);
+        Assert.True(w.DocHeader.CloseButton.IsVisible);
         w.RunCommand("file.close");
         Pump(200);
         Assert.DoesNotContain(doc, ((OpenFilesModel)w.DataContext!).Documents);

@@ -32,6 +32,7 @@ public partial class MainWindow
 
     internal void OpenDiff(string leftTitle, TextDocument left, bool leftEditable, string rightTitle, TextDocument right, bool rightEditable, string? path)
     {
+        CloseSecondaryPane();
         CloseDiff();
         var view = new DiffView(leftTitle, left, leftEditable, rightTitle, right, rightEditable, Palette, Editor.FontFamily, Editor.FontSize,
             path is null ? null : Path.GetExtension(path),

@@ -356,6 +356,7 @@ public partial class MainWindow
     {
         Editor.WordWrap = !Editor.WordWrap;
         _settings.WordWrap = Editor.WordWrap;
+        SyncSecondaryOptions();
     }
 
     private EelDitor.App.Editor.WhitespaceMarks? _whitespaceMarks;
@@ -377,6 +378,7 @@ public partial class MainWindow
         }
         _settings.ShowSpacesAndTabs = spaces;
         _settings.ShowEndOfLine = eol;
+        SyncSecondaryOptions();
         RefreshCommandStates();
     }
 
@@ -398,6 +400,7 @@ public partial class MainWindow
         // On a grid row the band is off for the moment; the Markdown view applies the choice when the caret leaves it.
         if (_markdown is not null) _markdown.SetCurrentLineHighlight(_settings.HighlightCurrentLine);
         else Editor.Options.HighlightCurrentLine = _settings.HighlightCurrentLine;
+        SyncSecondaryOptions();
     }
 
     private double _sidebarWidthBeforeHide = 260;
@@ -528,6 +531,7 @@ public partial class MainWindow
             _markdown = _settings.MarkdownRaw ? null : CreateMarkdownView(_active);
             if (_cyrillicView is not null) ApplyCyrillicView(_active);
         }
+        RefreshSecondarySyntax();
         RefreshCommandStates();
         UpdateStatus();
     }

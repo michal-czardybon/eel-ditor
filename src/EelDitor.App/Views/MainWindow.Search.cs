@@ -78,7 +78,8 @@ public partial class MainWindow
         _ = Results;
         ResultsHost.IsVisible = visible;
         ResultsSplitter.IsVisible = visible;
-        EditorGrid.RowDefinitions[3].Height = visible ? new Avalonia.Controls.GridLength(220) : new Avalonia.Controls.GridLength(0);
+        EditorGrid.RowDefinitions[Grid.GetRow(ResultsHost)].Height =
+            visible ? new Avalonia.Controls.GridLength(220) : new Avalonia.Controls.GridLength(0);
         RefreshCommandStates();
     }
 

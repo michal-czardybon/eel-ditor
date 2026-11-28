@@ -28,6 +28,11 @@ public partial class MainWindow
 
     private void OnDocumentPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (sender is EditorDocument doc && ReferenceEquals(doc, _secondaryDocument))
+        {
+            if (e.PropertyName is nameof(EditorDocument.Title)) UpdateSecondaryTitle();
+            if (e.PropertyName is nameof(EditorDocument.FilePath)) RefreshSecondarySyntax();
+        }
         if (!ReferenceEquals(sender, _active)) return;
         if (e.PropertyName is nameof(EditorDocument.IsDirty) or nameof(EditorDocument.Title)) UpdateTitle();
         if (e.PropertyName is nameof(EditorDocument.DiskState) or nameof(EditorDocument.EolMixed)) UpdateInfoBar();
@@ -378,6 +383,11 @@ public partial class MainWindow
         var next = _files.MostRecentlyUsed().FirstOrDefault(d => !ReferenceEquals(d, doc));
         if (doc.FilePath is not null) _monitor.Unwatch(doc.FilePath);
         doc.PropertyChanged -= OnDocumentPropertyChanged;
+        if (ReferenceEquals(doc, _secondaryDocument))
+        {
+            CloseSecondaryPane();
+            _secondaryDocument = null;
+        }
         if (ReferenceEquals(doc, _active)) Activate(next);
         _files.Remove(doc);
         if (_files.Documents.Count == 0) NewDocument();
@@ -686,6 +696,7 @@ public partial class MainWindow
         Editor.Options.IndentationSize = size;
         _settings.UseSpaces = spaces;
         _settings.TabSize = size;
+        SyncSecondaryOptions();
         UpdateStatus();
     }
 

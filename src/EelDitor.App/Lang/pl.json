@@ -1,4 +1,10 @@
 {
+  "Panel.OpenSecondary": "Otwórz na podglądzie dodatkowym",
+  "Menu.View.Secondary": "Podgląd dodatkowy",
+  "Menu.View.SwapPanes": "Zamień podgląd główny z dodatkowym",
+  "Menu.View.SplitDirection": "Kierunek podziału",
+  "Menu.View.SplitAcross": "Obok siebie",
+  "Menu.View.SplitStacked": "Jeden nad drugim",
   "About.Slogan": "Edytor tekstu ++ Markdown ++ Diff ++ Git",
   "About.Text": "Eel-ditor {0}\n\nEdytor tekstu ++ Markdown ++ Diff ++ Git",
   "Button.Cancel": "Anuluj",
