@@ -492,12 +492,11 @@ device-independent pixels along that axis.
 - View → Secondary pane opens a passive, read-only editor. The open-files context menu chooses its document,
   and View → Swap main and secondary panes moves the secondary document into the main editor for editing.
   Two views of one file share its text and undo history, with independent caret and scroll positions.
-  HTML preview and the secondary editor share the second pane. Opening a comparison closes the secondary editor.
+  HTML preview, the secondary editor, and comparison are mutually exclusive. Opening one closes the current mode
+  so the window shows at most two document panes.
 - View → HTML preview (Ctrl+Shift+V, as in VS Code) renders the current file to the right of or below the text: an
-  HTML file as itself, a Markdown file through `MarkdownHtml` (the same rendering rules as the export). While a diff
-  is open, the preview shows its right-hand version, including when the right-hand side is a snapshot or the diff is
-  displayed word by word.
-  its width and visibility are remembered; ✕ on its bar closes it. Trial since 2026-11-23.
+  HTML file as itself, a Markdown file through `MarkdownHtml` (the same rendering rules as the export).
+  Its split proportion and visibility are remembered. ✕ on its bar closes it.
 - **Live preview:** edits mark the preview dirty and the next render takes the latest snapshot. Larger snapshots are
   converted and parsed off the UI thread, as are preview image loads. Markdown pages are indexed by source line.
   The preview mounts the section containing the first visible source line and adds following sections until the
@@ -533,9 +532,6 @@ device-independent pixels along that axis.
   next nonblank source line. Other lines without a more precise anchor use the closest preceding block. Markdown and
   HTML can end at different source lines on screen because they wrap and lay out content differently. There is no
   document-wide HTML height estimate or conversion between scrollbar ranges.
-- With a side-by-side diff and preview open, the preview follows the right pane. The left pane participates when
-  diff synchronization is on. With word diff open, positions are mapped through the after-version, accounting for
-  deleted text displayed in the word diff. Switching modes reconnects the preview to the visible source.
 
 ---
 

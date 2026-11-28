@@ -17,7 +17,6 @@ namespace EelDitor.App.Views;
 public partial class MainWindow
 {
     private DiffView? _diffView;
-    private string? _diffPath;
     private HeadComparison? _headComparison;
     private bool _diskComparison;
     private int _headRefreshVersion;
@@ -34,6 +33,7 @@ public partial class MainWindow
     internal void OpenDiff(string leftTitle, TextDocument left, bool leftEditable, string rightTitle, TextDocument right, bool rightEditable, string? path, bool onDisk = false)
     {
         CloseSecondaryPane();
+        SetPreviewVisible(false);
         CloseDiff();
         if (_findBar?.IsVisible == true) CloseFindBar();
         var view = new DiffView(leftTitle, left, leftEditable, rightTitle, right, rightEditable, Palette, Editor.FontFamily, Editor.FontSize,
@@ -52,17 +52,14 @@ public partial class MainWindow
             _settings.DiffWordMode = on;
             DiffLineHost.IsVisible = !on;
             FollowDiffInMap(view);
-            FollowPreviewEditor();
             OnActiveDocumentChangedForSearch();
             RefreshCommandStates();
         };
         // The map follows the comparison and marks its changed lines.
         view.CurrentLineChanged += () => _documentMap?.RefreshChanges();
         _diffView = view;
-        _diffPath = path;
         _diskComparison = onDisk;
         view.CurrentLineChanged += RefreshToolbarStates;
-        right.Changed += OnPreviewTextChanged;
         UpdateDocumentHeader();
         Editor.IsVisible = false;
         EditorHost.Children.Add(view);
@@ -77,8 +74,6 @@ public partial class MainWindow
         DiffLineHost.IsVisible = !view.WordMode;
         linePanel.Show(view);
         FollowDiffInMap(view);
-        FollowPreviewEditor();
-        SchedulePreview();
         UpdateDiffTools();
         RefreshCommandStates();
     }
@@ -92,11 +87,9 @@ public partial class MainWindow
         if (_findBar?.IsVisible == true) CloseFindBar();
         int caret = _diffView.RightEditor.CaretOffset;
         bool sameDoc = ReferenceEquals(_diffView.RightEditor.Document, Editor.Document);
-        _diffView.RightEditor.Document.Changed -= OnPreviewTextChanged;
         EditorHost.Children.Remove(_diffView);
         _diffView = null;
         DetachSearchHighlighter();
-        _diffPath = null;
         _headComparison = null;
         _diskComparison = false;
         _documentMap?.Follow(null);
@@ -109,8 +102,6 @@ public partial class MainWindow
         if (sameDoc) Editor.CaretOffset = Math.Min(caret, Editor.Document.TextLength);
         Editor.TextArea.Caret.BringCaretToView();
         Editor.Focus();
-        FollowPreviewEditor();
-        SchedulePreview();
         RefreshCommandStates();
     }
 

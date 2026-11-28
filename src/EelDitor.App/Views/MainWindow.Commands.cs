@@ -446,7 +446,7 @@ public partial class MainWindow
         Add("view.filesPanel", "Menu.View.FilesPanel", () => ShowSideTab(FilesTab), ["Ctrl+Shift+E", "Ctrl+Alt+E"]);
         Add("view.gitPanel", "Menu.View.GitPanel", () => ShowSideTab(GitTab), ["Ctrl+Shift+G", "Ctrl+Alt+G"]);
         Add("view.map", "Menu.View.DocumentMap", () => ShowSideTab(MapTab), ["Ctrl+Shift+J", "Ctrl+Alt+M"]);
-        Add("view.preview", "Menu.View.Preview", TogglePreview, ["Ctrl+Shift+V"], () => PreviewVisible || _active is not null || _diffView is not null,
+        Add("view.preview", "Menu.View.Preview", TogglePreview, ["Ctrl+Shift+V"], () => PreviewVisible || _active is not null,
             isChecked: () => PreviewVisible, tooltipKey: "Menu.View.PreviewTip");
         Add("view.secondary", "Menu.View.Secondary", ToggleSecondaryPane, null, () => _active is not null,
             isChecked: () => _secondaryEditor is not null);

@@ -279,28 +279,27 @@ public class HtmlPreviewTests
     }
 
     [AvaloniaFact]
-    public void Preview_FollowsTheRightDiffSnapshotAndItsDirectory()
+    public void DiffAndHtmlPreviewReplaceEachOther()
     {
         var (w, _) = Open("active.md", "# Aktywny plik\n");
-        string dir = TestDirs.New();
-        Directory.CreateDirectory(dir);
-        File.WriteAllBytes(Path.Combine(dir, "a.png"), Convert.FromBase64String(MarkdownWidgetTests.OnePixelPng));
         w.RunCommand("view.preview");
+        WaitForPreview(w, "Aktywny plik");
         w.OpenDiff("HEAD", "# Wersja przed\n", "working",
-            DiffView.ReadOnlyDocument("# Wersja po\n\n![obraz](a.png)\n"), false, Path.Combine(dir, "snapshot.md"));
-        WaitForPreview(w, "Wersja po");
-        Assert.Contains(Blocks(w.Preview!.Content), b => Text(b) == "Wersja po");
-        Assert.DoesNotContain(Blocks(w.Preview.Content), b => Text(b) == "Aktywny plik");
-        Assert.Single(w.Preview.Content.GetVisualDescendants().OfType<Image>());
+            DiffView.ReadOnlyDocument("# Wersja po\n"), false, "snapshot.md");
+        Assert.False(w.PreviewVisible);
+        Assert.NotNull(w.CurrentDiffView);
 
         w.CurrentDiffView!.WordMode = true;
-        w.CurrentDiffView.RightEditor.Document.Insert(0, "# Zmieniona\n\n");
-        WaitForPreview(w, "Zmieniona");
-        Assert.DoesNotContain(Blocks(w.Preview.Content), b => Text(b) == "Wersja przed");
+        Assert.False(w.PreviewVisible);
         w.CloseDiff();
-        w.UpdatePreviewNow();
-        Dispatcher.UIThread.RunJobs();
-        Assert.Contains(Blocks(w.Preview.Content), b => Text(b) == "Aktywny plik");
+        Assert.False(w.PreviewVisible);
+
+        w.OpenDiff("HEAD", "# Wersja przed\n", "working",
+            DiffView.ReadOnlyDocument("# Wersja po\n"), false, "snapshot.md");
+        w.RunCommand("view.preview");
+        Assert.Null(w.CurrentDiffView);
+        Assert.True(w.PreviewVisible);
+        WaitForPreview(w, "Aktywny plik");
         w.Close();
     }
 
@@ -352,10 +351,8 @@ public class HtmlPreviewTests
         w.Close();
     }
 
-    [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DiffScroll_TracksMatchingLinesAndBothEnds_WithOrWithoutHtmlPreview(bool withPreview)
+    [AvaloniaFact]
+    public void DiffScroll_TracksMatchingLinesAndBothEnds()
     {
         var lines = Enumerable.Range(1, 160).Select(i => $"## Sekcja {i}\n\nTreść sekcji {i}.\n\n").ToList();
         string before = string.Concat(lines);
@@ -364,13 +361,10 @@ public class HtmlPreviewTests
         string after = string.Concat(lines).TrimEnd();
         var (w, doc) = Open("compare.md", after);
         w.OpenDiff("HEAD", before, "working", doc.Document, true, doc.FilePath);
-        if (withPreview) w.RunCommand("view.preview");
-        if (withPreview) WaitForPreview(w);
         Settle();
         var view = w.CurrentDiffView!;
         var left = view.LeftEditor;
         var right = view.RightEditor;
-        var preview = w.Preview!;
 
         void Settle()
         {
@@ -398,7 +392,6 @@ public class HtmlPreviewTests
         {
             Near(Offset(left), Top(left, Line(left, section)));
             Near(Offset(right), Top(right, Line(right, section)));
-            if (withPreview) Assert.Equal(Line(right, section), preview.RequestedSourceLine);
         }
 
         Move(left, Top(left, Line(left, 45)));
@@ -413,18 +406,15 @@ public class HtmlPreviewTests
         Move(left, End(left) + 1000);
         Near(Offset(left), End(left));
         Near(Offset(right), End(right));
-        if (withPreview) Assert.True(preview.RequestedSourceLine > 1);
         Move(right, 0);
         Near(Offset(left), 0);
         Near(Offset(right), 0);
-        if (withPreview) Assert.Equal(1, preview.RequestedSourceLine);
 
         view.WordMode = true;
         Settle();
         var words = view.WordsEditor;
         int line = words.Document.GetLineByOffset(view.WordsOffsetOfNewLine(Line(right, 63) - 1)).LineNumber;
         Move(words, Top(words, line));
-        if (withPreview) Assert.Equal(Line(right, 63), preview.RequestedSourceLine);
         Move(words, End(words) + 1000);
         Near(Offset(words), End(words));
         foreach (var pane in new[] { left, right, words })

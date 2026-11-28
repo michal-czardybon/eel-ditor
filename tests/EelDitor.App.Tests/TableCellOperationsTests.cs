@@ -158,7 +158,7 @@ public class TableCellOperationsTests
         Assert.Equal(source, diff.LeftEditor.Document.Text);
         Assert.Same(doc.Document, diff.RightEditor.Document);
         Run(w, "view.preview");
-        Run(w, "diff.close");
+        Assert.Null(w.CurrentDiffView);
         Assert.True(w.PreviewVisible);
         Assert.Equal(source, File.ReadAllText(doc.FilePath!));
     }

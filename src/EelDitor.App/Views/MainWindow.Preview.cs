@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
-using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using EelDitor.App.Documents;
 using EelDitor.App.Editor;
@@ -12,14 +11,13 @@ using EelDitor.Markdown;
 
 namespace EelDitor.App.Views;
 
-/// <summary>The HTML / Markdown preview on the right of the text.</summary>
+/// <summary>The HTML / Markdown preview alongside the main editor.</summary>
 public partial class MainWindow
 {
     /// <summary>Longer documents are not previewed (building controls for them would block typing).</summary>
     internal const int PreviewMaxLength = 3_000_000;
 
     private HtmlPreview? _preview;
-    private TextEditor? _previewEditor;
     private string? _previewDirectory;
     private bool _previewHasContent;
     private bool _previewFollowPosted;
@@ -45,15 +43,12 @@ public partial class MainWindow
         };
         _preview = new HtmlPreview { IsVisible = false };
         _preview.LinkActivated += url => _ = OpenLinkAsync(url, _previewDirectory);
-        _preview.SourceLineRequested += line =>
-        {
-            if (_previewEditor is { } editor) editor.SetVerticalOffset(EditorOffsetOfSourceLine(line));
-        };
+        _preview.SourceLineRequested += line => Editor.SetVerticalOffset(EditorOffsetOfSourceLine(line));
         _preview.PointerWheelChanged += (_, e) =>
         {
-            if (e.Handled || e.Delta.Y == 0 || _previewEditor is not { } editor) return;
-            var view = editor.TextArea.TextView;
-            editor.SetVerticalOffset(view.VerticalOffset - e.Delta.Y * view.DefaultLineHeight * 3);
+            if (e.Handled || e.Delta.Y == 0) return;
+            var view = Editor.TextArea.TextView;
+            Editor.SetVerticalOffset(view.VerticalOffset - e.Delta.Y * view.DefaultLineHeight * 3);
             e.Handled = true;
         };
         _preview.CloseRequested += () => SetPreviewVisible(false);
@@ -62,7 +57,7 @@ public partial class MainWindow
         _previewWait.Tick += (_, _) => { _previewWait.Stop(); PostPreview(); };
         Editor.TextChanged += OnPreviewTextChanged;
         Editor.DocumentChanged += (_, _) => SchedulePreview();
-        FollowPreviewEditor();
+        Editor.TextArea.TextView.ScrollOffsetChanged += PreviewEditorScrolled;
         // A minimized window draws nothing: the preview catches up when the window is shown again.
         PropertyChanged += (_, e) =>
         {
@@ -88,26 +83,15 @@ public partial class MainWindow
 
     private void OnPreviewTextChanged(object? sender, EventArgs e) => SchedulePreview(tryLocalEdit: true);
 
-    private void FollowPreviewEditor()
-    {
-        var editor = _diffView?.VisibleEditor ?? Editor;
-        if (ReferenceEquals(_previewEditor, editor)) return;
-        if (_previewEditor is not null) _previewEditor.TextArea.TextView.ScrollOffsetChanged -= PreviewEditorScrolled;
-        _previewEditor = editor;
-        editor.TextArea.TextView.ScrollOffsetChanged += PreviewEditorScrolled;
-        Dispatcher.UIThread.Post(SyncPreviewFromEditor, DispatcherPriority.Background);
-    }
-
     private int VisiblePreviewSourceLine()
     {
-        var tv = _previewEditor!.TextArea.TextView;
+        var tv = Editor.TextArea.TextView;
         if (tv.Document is null) return 1;
         var line = tv.GetDocumentLineByVisualTop(tv.VerticalOffset + 0.01);
         if (line is null) return 1;
-        if (_diffView is { WordMode: true } diff) return diff.NewLineOfWordsOffset(line.Offset) + 1;
         // A blank Markdown separator has no HTML of its own. Start at the next block rather than
         // putting the entire preceding paragraph above the first visible text in the editor.
-        if (_diffView is null && _markdown is { } markdown && ReferenceEquals(markdown.Document, tv.Document)
+        if (_markdown is { } markdown && ReferenceEquals(markdown.Document, tv.Document)
             && string.IsNullOrWhiteSpace(markdown.Document.GetText(line))
             && markdown.Model.GetLine(line.LineNumber - 1).Kind != MdLineKind.Code)
         {
@@ -119,16 +103,10 @@ public partial class MainWindow
 
     private double EditorOffsetOfSourceLine(double sourceLine)
     {
-        var editor = _previewEditor!;
-        var tv = editor.TextArea.TextView;
-        if (_diffView is { WordMode: true } diff)
-        {
-            int offset = diff.WordsOffsetOfNewLine((int)sourceLine - 1);
-            return tv.GetVisualTopByDocumentLine(editor.Document.GetLineByOffset(offset).LineNumber);
-        }
-        int line = Math.Clamp((int)sourceLine, 1, editor.Document.LineCount);
+        var tv = Editor.TextArea.TextView;
+        int line = Math.Clamp((int)sourceLine, 1, Editor.Document.LineCount);
         double top = tv.GetVisualTopByDocumentLine(line);
-        double bottom = line < editor.Document.LineCount ? tv.GetVisualTopByDocumentLine(line + 1) : tv.DocumentHeight;
+        double bottom = line < Editor.Document.LineCount ? tv.GetVisualTopByDocumentLine(line + 1) : tv.DocumentHeight;
         return top + (sourceLine - (int)sourceLine) * (bottom - top);
     }
 
@@ -146,7 +124,7 @@ public partial class MainWindow
 
     private void SyncPreviewFromEditor()
     {
-        if (PreviewVisible && _previewHasContent && _previewEditor is not null)
+        if (PreviewVisible && _previewHasContent)
             _preview?.FollowSourceLine(VisiblePreviewSourceLine());
     }
 
@@ -156,6 +134,7 @@ public partial class MainWindow
         SavePreviewSplit();
         if (visible)
         {
+            CloseDiff();
             CloseSecondaryPane();
             _preview.IsVisible = true;
             PreviewHost.Child = _preview;
@@ -187,7 +166,7 @@ public partial class MainWindow
     {
         if (_preview is null || !PreviewVisible) return;
         _previewDirty = true;
-        if (!ReferenceEquals(_previewSource, _diffView?.RightEditor.Document ?? _active?.Document))
+        if (!ReferenceEquals(_previewSource, _active?.Document))
         {
             _previewWork?.Cancel();
             _previewWait?.Stop();
@@ -252,7 +231,8 @@ public partial class MainWindow
         _previewDirty = false;
         int version = ++_previewRenderVersion;
         var palette = Palette;
-        var source = _diffView?.RightEditor.Document ?? _active?.Document;
+        var doc = _active;
+        var source = doc?.Document;
         if (!ReferenceEquals(source, _previewSource))
         {
             _previewMarkdownSnapshot = null;
@@ -265,13 +245,12 @@ public partial class MainWindow
             _previewMarkdownSnapshot = null;
             preview.ShowMessage(Loc.T(key), palette);
         }
-        if (source is null) { Message("Preview.NoFile"); return; }
+        if (doc is null || source is null) { Message("Preview.NoFile"); return; }
         if (source.TextLength > PreviewMaxLength) { Message("Preview.TooLarge"); return; }
-        var doc = _diffView is null ? _active : _files.Documents.FirstOrDefault(d => ReferenceEquals(d.Document, source));
-        bool rawHtml = doc is not null ? IsHtml(doc) : IsHtmlPath(_diffPath);
-        bool markdown = doc?.IsMarkdown ?? EditorDocument.IsMarkdownPath(_diffPath);
+        bool rawHtml = IsHtml(doc);
+        bool markdown = doc.IsMarkdown;
         if (!rawHtml && !markdown) { Message("Preview.NotAvailable"); return; }
-        string? directory = doc?.DirectoryPath ?? Path.GetDirectoryName(_diffPath);
+        string directory = doc.DirectoryPath;
         string snapshot = source.Text;
         bool incremental = snapshot.Length > 4096 || snapshot.Contains("![", StringComparison.Ordinal)
             || snapshot.Contains("<img", StringComparison.OrdinalIgnoreCase);
@@ -286,7 +265,7 @@ public partial class MainWindow
         using var work = new CancellationTokenSource();
         _previewWork = work;
         bool IsCurrent() => !work.IsCancellationRequested && PreviewVisible && WindowState != WindowState.Minimized
-            && ReferenceEquals(source, _diffView?.RightEditor.Document ?? _active?.Document);
+            && ReferenceEquals(source, _active?.Document);
         (HtmlElement Tree, int[]? LineStarts, IReadOnlyList<PreviewSection>? Sections) Parse()
         {
             var tree = HtmlParser.Parse(rawHtml ? snapshot : MarkdownHtml.Body(snapshot, trackSourceLines: true));
