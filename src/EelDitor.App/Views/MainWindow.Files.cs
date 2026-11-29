@@ -23,6 +23,7 @@ public partial class MainWindow
         doc.PropertyChanged += OnDocumentPropertyChanged;
         WatchDirtyState(doc);
         _files.Add(doc);
+        _backups?.Track(doc);
         Activate(doc);
     }
 
@@ -125,6 +126,7 @@ public partial class MainWindow
         doc.PropertyChanged += OnDocumentPropertyChanged;
         WatchDirtyState(doc);
         _files.Add(doc);
+        _backups?.Track(doc);
         _monitor.Watch(full);
         AddRecent(full);
         if (activate) Activate(doc);
@@ -383,6 +385,8 @@ public partial class MainWindow
         // Choose the next document: the most recently used one.
         var next = _files.MostRecentlyUsed().FirstOrDefault(d => !ReferenceEquals(d, doc));
         if (doc.FilePath is not null) _monitor.Unwatch(doc.FilePath);
+        // Saved or discarded by the user: its backup goes.
+        _backups?.Forget(doc);
         doc.PropertyChanged -= OnDocumentPropertyChanged;
         if (ReferenceEquals(doc, _secondaryDocument))
         {
@@ -498,6 +502,9 @@ public partial class MainWindow
     }
 
     private CancellationTokenSource? _sessionSaveDelay;
+
+    /// <summary>The settings folder when the window was created: its session is read from and written to it only.</summary>
+    private readonly string _sessionDirectory = SettingsStore.Directory;
     private bool _sessionRestored;
 
     /// <summary>True once the previous session and the command-line files have been opened.</summary>
@@ -536,9 +543,12 @@ public partial class MainWindow
         var session = new Session
         {
             ActivePath = _active?.FilePath,
-            Files = _files.Documents.Where(d => d.FilePath is not null).Select(d => new SessionFile
+            ActiveBackup = _active is { IsUntitled: true } ? _active.BackupId : null,
+            // Untitled documents are listed while they have a backup (they come back from it).
+            Files = _files.Documents.Where(d => d.FilePath is not null || d.BackupId is not null).Select(d => new SessionFile
             {
-                Path = d.FilePath!,
+                Path = d.FilePath ?? "",
+                Backup = d.BackupId,
                 CaretOffset = d.CaretOffset,
                 VerticalOffset = d.VerticalOffset,
                 EncodingCodePage = d.Encoding.IsUnicode ? null : d.Encoding.CodePage,
@@ -546,25 +556,22 @@ public partial class MainWindow
                 Syntax = d.SyntaxOverride,
             }).ToList(),
         };
-        SettingsStore.SaveSession(session);
+        SettingsStore.SaveSession(session, _sessionDirectory);
     }
 
     private async Task RestoreSessionAsync()
     {
-        var session = SettingsStore.LoadSession();
-        foreach (var f in session.Files)
+        var session = SettingsStore.LoadSession(_sessionDirectory);
+        int restored = await RestoreSessionDocumentsAsync(session, async f =>
         {
-            if (!File.Exists(f.Path)) continue;
+            if (!File.Exists(f.Path)) return null;
             var enc = f.EncodingCodePage is int cp ? new TextEncoding(cp, false) : null;
-            var doc = await OpenFileAsync(f.Path, enc, activate: false);
-            if (doc is null) continue;
-            doc.CaretOffset = f.CaretOffset;
-            doc.VerticalOffset = f.VerticalOffset;
-            doc.Pinned = f.Pinned;
-            if (f.Syntax is not null) doc.SyntaxOverride = f.Syntax;
-        }
-        var active = session.ActivePath is not null ? _files.FindByPath(session.ActivePath) : null;
+            return await OpenFileAsync(f.Path, enc, activate: false);
+        });
+        var active = session.ActiveBackup is { } id ? _files.Documents.FirstOrDefault(d => d.BackupId == id) : null;
+        active ??= session.ActivePath is not null ? _files.FindByPath(session.ActivePath) : null;
         Activate(active ?? _files.Documents.FirstOrDefault());
+        if (restored > 0) SetStatusMessage(Loc.T("Status.BackupsRestored", restored));
     }
 
     // ---------------------------------------------------------------- encoding / EOL

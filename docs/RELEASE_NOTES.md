@@ -1,9 +1,28 @@
 # Release notes
 
-## Unreleased
+## 0.4.1
 
 - **NEW:** Backspace on a table cell shown as a grid clears the cell and starts editing it, as in a spreadsheet. Delete still only clears.
+- **FIXED:** Style markers no longer show as text after editing around formatted text in Markdown: Ctrl+Backspace and Ctrl+Delete delete the shown word, Shift+Backspace works as Backspace, and joining two lines keeps the text clean.
+- **FIXED:** Pasting next to or into bold, italic or highlighted text puts the text where it shows as pasted, and pasted formatting keeps its own style. Text moved by drag and drop keeps its formatting markers balanced.
+- **FIXED:** Text pasted from Word keeps working formatting: bold over a line break, bold ending in punctuation before a letter, subscripts with spaces, and header rows that are only partly bold no longer show stars or tildes. Text such as `<br>` or `---` typed in Word stays text.
+- **FIXED:** Text pasted into a table cell stays in the cell: a `|` no longer splits it, and paragraphs from Word become lines of the cell with their formatting. A table pasted from Word or a web page into a table keeps its bold and italic.
+- **FIXED:** Insert table inside a table puts the new table after it, and in the middle of a paragraph on lines of its own, instead of breaking the text around it.
+- **FIXED:** Italic inside a bold word (`**ab*x*cd**`) is shown correctly, and taking bold or italic off part of a bold italic word keeps the style on the rest.
 - **FIXED:** Pasting several lines without tabs (a column copied from Excel) into a table fills the cells below each other instead of breaking the table row.
+
+## 0.4.0
+
+- **NEW:** Unsaved work is kept, as in Notepad++. Closing the window no longer asks about unsaved documents: they come back at the next start, still unsaved, including documents that were never saved. Ctrl+Z goes back to the file on disk. Closing a single file still asks.
+- **NEW:** Backups are written 10 seconds after typing stops (at the latest 30 seconds after the first change) and deleted once a document is saved or closed. They stay on this computer (`%LOCALAPPDATA%\Eel-ditor\backup`, never the roaming profile or the file's folder, so OneDrive does not sync them) and are encrypted for the current Windows user.
+- **NEW:** A Windows restart or sign-out, and an installer closing Eel-ditor, are no longer held up by a save prompt. After an update restart, Windows can reopen Eel-ditor with its documents. After a crash, the unsaved documents are restored too.
+- **NEW:** Secondary pane: a second, read-only view of any open file (from the Open Files context menu), with View → Swap main and secondary panes. View → Split direction places it, or the HTML preview, beside or below the editor.
+- **CHANGED:** The HTML preview, the secondary pane and a comparison replace each other, so the window shows at most two document panes.
+- **FIXED:** Saving writes the file through to the disk, so a power cut just after saving cannot leave an empty file. Settings and the session are written the same way.
+- **FIXED:** Comparisons keep the editing, search and Show All Characters controls, which act on the focused side. Toolbar buttons follow the selection, undo and redo state, and show their tooltips while disabled.
+- **FIXED:** "Look in: Selection" chosen by hand in the find bar searches the editor's selection. An invalid regular expression no longer breaks Find Next or Replace.
+- **FIXED:** Table editing on tables without outer pipes, header-only tables and short rows. Shift+arrow on a table row without cells no longer fails.
+- **FIXED:** An edit made while a word diff is being computed no longer brings back an outdated diff. The HTML preview shows edits made while it was hidden.
 
 ## 0.3.6
 

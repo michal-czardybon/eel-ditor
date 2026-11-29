@@ -12,11 +12,16 @@ public sealed partial class EditorDocument : ObservableObject
 {
     private static int _untitledCounter;
 
-    public EditorDocument(TextDocument document, string? filePath)
+    /// <param name="untitledNumber">An untitled document restored from a backup keeps its number ("Untitled 3").</param>
+    public EditorDocument(TextDocument document, string? filePath, int? untitledNumber = null)
     {
         Document = document;
         _filePath = filePath is null ? null : Path.GetFullPath(filePath);
-        if (filePath is null) UntitledNumber = ++_untitledCounter;
+        if (filePath is null)
+        {
+            UntitledNumber = untitledNumber is > 0 and int n ? n : ++_untitledCounter;
+            if (UntitledNumber > _untitledCounter) _untitledCounter = UntitledNumber;
+        }
         Document.UndoStack.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName != nameof(UndoStack.IsOriginalFile)) return;
@@ -108,6 +113,12 @@ public sealed partial class EditorDocument : ObservableObject
 
     /// <summary>Hash of the bytes we last read or wrote, to ignore our own writes in the file watcher.</summary>
     public string? LastKnownHash { get; set; }
+
+    /// <summary>The backup of the unsaved changes (<see cref="DocumentBackups"/>); null while there is none.</summary>
+    public string? BackupId { get; internal set; }
+
+    /// <summary>Unsaved work worth a backup: changes to a file, or an untitled document with some text.</summary>
+    public bool NeedsBackup => IsDirty && !(IsUntitled && Document.TextLength == 0);
 
     /// <summary>"Display as": a TextMate language id, <see cref="PlainTextSyntax"/> or <see cref="MarkdownSyntax"/>; null = by extension.</summary>
     public string? SyntaxOverride { get; set; }

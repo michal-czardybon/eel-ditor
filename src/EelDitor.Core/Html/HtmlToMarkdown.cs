@@ -34,7 +34,11 @@ public static partial class HtmlToMarkdown
     /// <summary>A piece of inline text with one style; Text "\n" is a line break.</summary>
     private readonly record struct Span(string Text, Style Style, string? Link);
 
-    private sealed record MdBlock(string Kind, string Text, int Level = 0, bool Ordered = false, int Number = 0);
+    private sealed record MdBlock(string Kind, string Text, int Level = 0, bool Ordered = false, int Number = 0)
+    {
+        /// <summary>The cells of a "table" block (for a table inside a table cell).</summary>
+        public List<List<string>>? Rows { get; init; }
+    }
 
     /// <summary>The Markdown for the HTML; lines separated by "\n".</summary>
     public static string Convert(string html)
@@ -116,8 +120,10 @@ public static partial class HtmlToMarkdown
                     var holder = new HtmlElement("div");
                     foreach (var c in own) holder.Children.Add(c);
                     Blocks(holder, parts, listLevel + 1);
-                    string item = string.Join(" ", parts.Select(p => p.Text.Replace("\n", " "))).Trim();
+                    // A table in an item goes after it (on one line with the item's text its rows showed as pipes).
+                    string item = string.Join(" ", parts.Where(p => p.Kind != "table").Select(p => p.Text.Replace("\n", " "))).Trim();
                     blocks.Add(new MdBlock("li", item, listLevel + 1, e.Name == "ol", number++));
+                    blocks.AddRange(parts.Where(p => p.Kind == "table"));
                     foreach (var list in nested) Block(list, blocks, listLevel + 1);
                 }
                 return;
@@ -167,7 +173,43 @@ public static partial class HtmlToMarkdown
         blocks.Add(new MdBlock("li", Inline(p.Children).Trim(), Math.Max(1, level), ordered is not null, number));
     }
 
-    private static MdBlock? Table(HtmlElement table)
+    /// <summary>
+    /// The rows of the first table in <paramref name="html"/> (Word, Excel, a web page) with each cell as Markdown:
+    /// lines of a cell separated by "\n", a bare "|" left as it is (the caller writes the row). <c>Header</c>: the
+    /// source marks the first row as a header (<c>&lt;th&gt;</c> or <c>&lt;thead&gt;</c>). Null when there is no table.
+    /// It is the same conversion as <see cref="Convert"/>, so a table pasted into a table keeps its styles as well.
+    /// </summary>
+    public static (List<List<string>> Rows, bool Header)? TableCells(string html)
+    {
+        var root = HtmlParser.Parse(html);
+        if (root.Find("table") is not { } table) return null;
+        var rows = TableRows(table);
+        if (rows.Count == 0) return null;
+        return (rows.Select(r => r.Cells).ToList(), rows[0].Header);
+    }
+
+    /// <summary>
+    /// The HTML as the content of one table cell (formatted text pasted into a cell): its paragraphs, list items,
+    /// headings and a table's rows as lines ("\n"), with inline Markdown only; the caller writes the lines as
+    /// &lt;br&gt; and escapes "|".
+    /// </summary>
+    public static string ConvertForCell(string html)
+    {
+        var root = HtmlParser.Parse(html);
+        var parts = new List<MdBlock>();
+        Blocks(root.Find("body") ?? root, parts, 0);
+        return CellText(parts);
+    }
+
+    /// <summary>Blocks as the lines of a cell: a list item with its bullet or number, a table a line per row.</summary>
+    private static string CellText(List<MdBlock> parts) => string.Join("\n", parts.Select(b => b.Kind switch
+    {
+        "li" => (b.Ordered ? b.Number + ". " : "• ") + b.Text,
+        "table" => string.Join("\n", b.Rows!.Select(r => string.Join(" · ", r.Where(c => c.Length > 0))).Where(l => l.Length > 0)),
+        _ => b.Text,
+    }));
+
+    private static List<(List<string> Cells, bool Header, bool AllBold)> TableRows(HtmlElement table)
     {
         var rows = new List<(List<string> Cells, bool Header, bool AllBold)>();
         foreach (var tr in table.Descendants().Where(d => d.Name == "tr" && ReferenceEquals(Closest(d, "table"), table)))
@@ -177,16 +219,23 @@ public static partial class HtmlToMarkdown
             foreach (var td in tr.Elements.Where(c => c.Name is "td" or "th"))
             {
                 header |= td.Name == "th";
-                // A cell's paragraphs and list items are lines of the cell (<br> in Markdown).
+                // A cell's paragraphs and list items are lines of the cell (<br> in Markdown); a table inside the cell
+                // gives a line per row (a Markdown cell cannot hold a table).
                 var parts = new List<MdBlock>();
                 Blocks(td, parts, 0);
-                string text = string.Join("\n", parts.Select(b => b.Kind == "li" ? (b.Ordered ? b.Number + ". " : "• ") + b.Text : b.Text.Replace("\n", " ")));
+                string text = CellText(parts);
                 if (parts.Count == 0) text = Inline(td.Children).Trim();
                 if (text.Length > 0) { any = true; allBold &= IsAllBold(text); }
                 cells.Add(text);
             }
             if (cells.Count > 0) rows.Add((cells, header, any && allBold));
         }
+        return rows;
+    }
+
+    private static MdBlock? Table(HtmlElement table)
+    {
+        var rows = TableRows(table);
         if (rows.Count == 0) return null;
         int columns = rows.Max(r => r.Cells.Count);
         // The first row is the header when marked as one, or when it is all bold (Word's header rows usually are).
@@ -196,7 +245,7 @@ public static partial class HtmlToMarkdown
         lines.Add(Row(head, columns));
         lines.Add("|" + string.Concat(Enumerable.Repeat("---|", columns)));
         foreach (var r in rows.Skip(hasHeader ? 1 : 0)) lines.Add(Row(r.Cells, columns));
-        return new MdBlock("raw", string.Join("\n", lines));
+        return new MdBlock("table", string.Join("\n", lines)) { Rows = rows.Select(r => r.Cells).ToList() };
     }
 
     private static HtmlElement? Closest(HtmlElement e, string name)
@@ -205,7 +254,12 @@ public static partial class HtmlToMarkdown
         return null;
     }
 
-    private static bool IsAllBold(string text) => text.Split('\n').All(l => l.Length > 4 && l.StartsWith("**", StringComparison.Ordinal) && l.EndsWith("**", StringComparison.Ordinal));
+    /// <summary>
+    /// Every line of the cell is one bold span ("**a**", not "**a** i **b**", whose outer stars taken off would leave
+    /// "a** i **b").
+    /// </summary>
+    private static bool IsAllBold(string text) => text.Split('\n').All(l => l.Length > 4 && l.StartsWith("**", StringComparison.Ordinal)
+        && l.EndsWith("**", StringComparison.Ordinal) && !l[2..^2].Contains("**", StringComparison.Ordinal));
 
     private static string Unbold(string text) => string.Join("\n", text.Split('\n').Select(l => l[2..^2]));
 
@@ -313,51 +367,141 @@ public static partial class HtmlToMarkdown
     private static readonly (Style Style, string Marker)[] Markers =
         [(Style.Bold, "**"), (Style.Italic, "*"), (Style.Strike, "~~"), (Style.Mark, "=="), (Style.Sub, "~"), (Style.Sup, "^")];
 
+    private static readonly (Style Style, string Tag)[] Tags = [(Style.Mark, "mark"), (Style.Sub, "sub"), (Style.Sup, "sup")];
+
+    /// <summary>Punctuation as Markdown's emphasis rules count it (symbols too, like the editor's parser).</summary>
+    private static bool IsPunct(char c) => char.IsPunctuation(c) || char.IsSymbol(c);
+
+    /// <summary>A character that neither opens nor closes emphasis next to it: not a space, not punctuation.</summary>
+    private static bool IsWordChar(char c) => !char.IsWhiteSpace(c) && !IsPunct(c);
+
     /// <summary>
     /// The spans as Markdown: neighbouring spans of the same style and link are one run; markers hug the text (spaces
-    /// go outside them); styles in <paramref name="hidden"/> are not written (a heading is bold by itself).
+    /// go outside them); styles in <paramref name="hidden"/> are not written (a heading is bold by itself). Every
+    /// marker written must work as one, or it would show as text in the editor, which reads Markdown line by line:
+    /// - a style is closed before a line break and opened again after it ("**one**\n**two**");
+    /// - punctuation at the edge of a style next to a letter goes outside the markers ("**Uwaga:**tekst" does not
+    ///   close the bold, "**Uwaga**:tekst" does);
+    /// - highlight inside a word, and sub/superscript with spaces or next to "~"/"^", are written as tags
+    ///   (&lt;mark&gt;, &lt;sub&gt;, &lt;sup&gt;), which work anywhere.
     /// </summary>
     private static string Serialize(List<Span> spans, Style hidden)
     {
-        var sb = new StringBuilder();
-        int i = 0;
-        while (i < spans.Count)
+        // Runs of one style and link; a line break is a run of its own.
+        var runs = new List<(string Text, Style Style, string? Link)>();
+        foreach (var span in spans)
         {
-            var (style, link) = (spans[i].Style & ~hidden, spans[i].Link);
-            var run = new StringBuilder();
-            while (i < spans.Count && (spans[i].Style & ~hidden) == style && spans[i].Link == link)
-            {
-                run.Append(style.HasFlag(Style.Code) ? spans[i].Text : Escape(spans[i].Text));
-                i++;
-            }
-            string text = run.ToString();
-            string trimmed = text.Trim(' ');
-            if (trimmed.Length == 0 || trimmed == "\n") { sb.Append(text); continue; }
-            string lead = text[..(text.Length - text.TrimStart(' ').Length)], trail = text[text.TrimEnd(' ').Length..];
-            string body = trimmed;
-            if (style.HasFlag(Style.Code)) body = "`" + body + "`";
-            foreach (var (s, marker) in Markers)
-                if (style.HasFlag(s)) body = marker + body + marker;
-            if (link is not null) body = "[" + body + "](" + link.Replace(" ", "%20").Replace(")", "%29") + ")";
-            sb.Append(lead).Append(body).Append(trail);
+            bool br = span.Text == "\n";
+            var style = br ? Style.None : span.Style & ~hidden;
+            string? link = br ? null : span.Link;
+            if (!br && runs.Count > 0 && runs[^1].Text != "\n" && runs[^1].Style == style && runs[^1].Link == link)
+                runs[^1] = (runs[^1].Text + span.Text, style, link);
+            else runs.Add((span.Text, style, link));
         }
-        // Line breaks: no spaces around them.
-        return Regex.Replace(sb.ToString(), @" *\n *", "\n");
+        // The first character a run is written with (its first marker), as the run before it sees it.
+        static char FirstWritten((string Text, Style Style, string? Link) r) =>
+            r.Text == "\n" || r.Text.StartsWith(' ') ? ' '
+            : r.Link is not null ? '['
+            : r.Style == Style.None ? r.Text[0]
+            : '*';
+
+        var sb = new StringBuilder();
+        for (int k = 0; k < runs.Count; k++)
+        {
+            var (text, style, link) = runs[k];
+            if (text == "\n") { sb.Append('\n'); continue; }
+            string trimmed = text.Trim(' ');
+            if (trimmed.Length == 0 || style == Style.None && link is null)
+            {
+                sb.Append(style.HasFlag(Style.Code) ? text : Escape(text));
+                continue;
+            }
+            string lead = text[..(text.Length - text.TrimStart(' ').Length)], trail = text[text.TrimEnd(' ').Length..];
+            sb.Append(lead);
+            // What is written right before and after this run's markers.
+            char before = lead.Length > 0 || sb.Length == 0 ? ' ' : sb[^1];
+            char after = trail.Length > 0 || k + 1 >= runs.Count ? ' ' : FirstWritten(runs[k + 1]);
+            if (link is not null) (before, after) = ('[', ']');
+
+            // Tags where a marker would not work.
+            var tagged = Style.None;
+            if (style.HasFlag(Style.Mark) && (IsWordChar(before) || IsWordChar(after))) tagged |= Style.Mark;
+            bool spaced = trimmed.Any(char.IsWhiteSpace);
+            if (style.HasFlag(Style.Sub) && (spaced || trimmed.Contains('~') || style.HasFlag(Style.Strike) || before == '~' || after == '~'
+                || k + 1 < runs.Count && trail.Length == 0 && runs[k + 1].Style.HasFlag(Style.Strike)))
+                tagged |= Style.Sub;
+            if (style.HasFlag(Style.Sup) && (spaced || trimmed.Contains('^') || before == '^' || after == '^')) tagged |= Style.Sup;
+            var delimited = style & (Style.Bold | Style.Italic | Style.Strike | Style.Mark | Style.Sub | Style.Sup) & ~tagged;
+            // The delimiters are inside the tags, which they then touch.
+            char innerBefore = tagged != Style.None ? '>' : before, innerAfter = tagged != Style.None ? '<' : after;
+
+            string body = trimmed, outerLead = "", outerTrail = "";
+            if (delimited != Style.None && !style.HasFlag(Style.Code))
+            {
+                // Punctuation at an edge, next to a letter outside: it goes outside the markers.
+                int s = 0, e = body.Length;
+                if (IsWordChar(innerBefore)) while (s < e && IsPunct(body[s])) s++;
+                if (IsWordChar(innerAfter)) while (e > s && IsPunct(body[e - 1])) e--;
+                outerLead = body[..s];
+                outerTrail = body[e..];
+                body = body[s..e];
+            }
+            else if (delimited != Style.None && (IsWordChar(innerBefore) || IsWordChar(innerAfter)))
+                delimited = Style.None; // code inside a word: the backtick next to the letter would not open the style
+
+            if (body.Length == 0)
+            {
+                // Only punctuation: it cannot be styled next to the letters around it.
+                sb.Append(Escape(outerLead + outerTrail)).Append(trail);
+                continue;
+            }
+            string written = style.HasFlag(Style.Code) ? CodeSpan(body) : Escape(body);
+            foreach (var (st, marker) in Markers)
+                if (delimited.HasFlag(st)) written = marker + written + marker;
+            foreach (var (st, tag) in Tags)
+                if (tagged.HasFlag(st)) written = "<" + tag + ">" + written + "</" + tag + ">";
+            if (link is not null) written = "[" + written + "](" + link.Replace(" ", "%20").Replace(")", "%29") + ")";
+            sb.Append(Escape(outerLead)).Append(written).Append(Escape(outerTrail)).Append(trail);
+        }
+        // Line breaks: no spaces around them; a line after a break must not start a heading, a list or a quote.
+        var lines = Regex.Replace(sb.ToString(), @" *\n *", "\n").Split('\n');
+        for (int n = 1; n < lines.Length; n++) lines[n] = EscapeLineStart(lines[n]);
+        return string.Join("\n", lines);
     }
 
-    /// <summary>Characters Markdown would read as markup, in plain text.</summary>
+    /// <summary>A code span: as many backticks as needed to hold the ones inside.</summary>
+    private static string CodeSpan(string code)
+    {
+        int longest = 0;
+        foreach (Match m in Regex.Matches(code, "`+")) longest = Math.Max(longest, m.Length);
+        string fence = new('`', longest + 1);
+        string pad = code.StartsWith('`') || code.EndsWith('`') ? " " : "";
+        return fence + pad + code + pad + fence;
+    }
+
+    /// <summary>
+    /// Characters Markdown would read as markup, in plain text: emphasis, code, links, sub/superscript, a highlight
+    /// "==", and "&lt;" before a tag name ("&lt;br&gt;" written in a Word document is text, not a line break).
+    /// </summary>
     private static string Escape(string text)
     {
         var sb = new StringBuilder(text.Length);
-        foreach (char c in text)
+        for (int i = 0; i < text.Length; i++)
         {
-            if (c is '*' or '_' or '`' or '\\' or '[' or ']') sb.Append('\\');
+            char c = text[i];
+            if (c is '*' or '_' or '`' or '\\' or '[' or ']' or '~' or '^'
+                || c == '=' && i + 1 < text.Length && text[i + 1] == '=' && (i == 0 || text[i - 1] != '=')
+                || c == '<' && i + 1 < text.Length && (char.IsAsciiLetter(text[i + 1]) || text[i + 1] == '/'))
+                sb.Append('\\');
             sb.Append(c);
         }
         return sb.ToString();
     }
 
-    /// <summary>A paragraph starting like a heading, a quote or a list item gets a backslash, so it stays a paragraph.</summary>
+    /// <summary>
+    /// A paragraph starting like a heading, a quote, a list item or a rule gets a backslash, so it stays a paragraph.
+    /// </summary>
     private static string EscapeLineStart(string text) =>
-        Regex.IsMatch(text, @"^(#{1,6}\s|>|[-+]\s|\d+[.)]\s)") ? (char.IsDigit(text[0]) ? Regex.Replace(text, @"^(\d+)([.)])", "$1\\$2") : "\\" + text) : text;
+        Regex.IsMatch(text, @"^(#{1,6}(\s|$)|>|[-+]\s|\d+[.)](\s|$)|-{3,}\s*$|={3,}\s*$)")
+            ? (char.IsDigit(text[0]) ? Regex.Replace(text, @"^(\d+)([.)])", "$1\\$2") : "\\" + text) : text;
 }

@@ -437,6 +437,7 @@
   "Status.MdPlain": "Markdown: obyčny tekst",
   "Status.Mixed": "Směšane",
   "Status.Position": "Rd: {0}   Kol: {1}   Ozn: {2} | {3}",
+  "Status.BackupsRestored": "Vračene nezapisane izměny iz rezervnyh kopij (dokumentov: {0}).",
   "Status.Reloaded": "Fajl {0} se izměnil na disku — jest iznova včitany.",
   "Status.Saved": "Zapisano {0}.",
   "Status.Spaces": "Prostranne klaviše: {0}",

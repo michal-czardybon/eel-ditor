@@ -662,14 +662,240 @@ public static class MarkdownCommands
         doc.Replace(line.Offset, remove, prefix);
     }
 
-    public static void InsertTable(TextEditor editor, int columns, int rows, string headerPrefix)
+    /// <summary>
+    /// A new table on lines of its own, with a blank line between it and the text around it: in the middle of a
+    /// line the text before and after the caret become paragraphs of their own (before, the rest of the line was
+    /// joined to the table's last row). In a table the new table goes after it: a table cannot hold a table, and
+    /// inserted in a row it split the row. The caret goes into the first header cell.
+    /// </summary>
+    public static void InsertTable(TextEditor editor, int columns, int rows, string headerPrefix, MarkdownView? view = null)
     {
         var doc = editor.Document;
-        var line = doc.GetLineByOffset(editor.CaretOffset);
+        int offset = editor.CaretOffset;
+        var line = doc.GetLineByOffset(offset);
+        if (view?.Model.TableAtLine(line.LineNumber - 1) is { } inTable)
+        {
+            line = doc.GetLineByNumber(inTable.LastLine + 1);
+            offset = line.EndOffset;
+        }
         string nl = TextUtilities.GetNewLineFromDocument(doc, line.LineNumber);
         string table = TableEditor.NewTable(columns, rows, nl, headerPrefix);
-        bool atLineStart = editor.CaretOffset == line.Offset && line.Length == 0;
-        doc.Insert(editor.CaretOffset, (atLineStart ? "" : nl) + table + nl);
+        bool before = !string.IsNullOrWhiteSpace(doc.GetText(line.Offset, offset - line.Offset));
+        bool after = !string.IsNullOrWhiteSpace(doc.GetText(offset, line.EndOffset - offset));
+        string prefix = before ? nl + nl
+            : line.PreviousLine is { } previous && !string.IsNullOrWhiteSpace(doc.GetText(previous)) ? nl : "";
+        string suffix = after ? nl + nl
+            : line.NextLine is { } next && !string.IsNullOrWhiteSpace(doc.GetText(next)) ? nl
+            : line.DelimiterLength == 0 ? nl : "";
+        doc.Insert(offset, prefix + table + suffix);
+        editor.TextArea.ClearSelection();
+        editor.CaretOffset = offset + prefix.Length + 2;
+    }
+
+    private const string MarkerChars = "*_~=`^<";
+
+    /// <summary>
+    /// Pastes <paramref name="text"/> (line ends already the document's) so that it shows as pasted and no marker
+    /// of the line or of the text turns into text. Pasted as it was, "x " at the end of "**ab**" gave "**abx **" and
+    /// ":" before a letter "**ab:**c"; "*x*" inside "**abcd**" broke the bold. Over a selection, the selection is
+    /// deleted as by Delete (whole spans with their markers, the markers of partly selected ones kept). Then:
+    /// - in a style, pasted markup or a line break closes the style before it and opens it again after it
+    ///   ("**ab|cd**" → "**ab**" + "*x*" + "**cd**"), so the pasted text keeps its own formatting;
+    /// - next to hidden markers the text goes where, in that run of markers, the line shows what it should
+    ///   (" x" at "**|ab**" goes before the "**");
+    /// - otherwise a marker left showing is moved over a space or dropped (<see cref="RepairMarkers"/>).
+    /// Code blocks and code spans get the text as it is. One undo step.
+    /// </summary>
+    public static void PasteText(TextEditor editor, MarkdownView view, string text, string newLine)
+    {
+        var doc = editor.Document;
+        doc.UndoStack.StartUndoGroup();
+        try
+        {
+            if (editor.SelectionLength > 0 && editor.TextArea.Selection is not RectangleSelection)
+            {
+                int s = editor.SelectionStart;
+                if (SelectionShowsNothing(editor, view))
+                {
+                    // Only hidden markers selected: pasted where the selection starts, the markers kept.
+                    editor.TextArea.ClearSelection();
+                    editor.CaretOffset = s;
+                }
+                else if (!DeleteSelectionKeepingMarkers(editor, view))
+                {
+                    doc.Remove(s, editor.SelectionLength);
+                    editor.TextArea.ClearSelection();
+                    editor.CaretOffset = s;
+                }
+                editor.TextArea.ClearSelection();
+            }
+            PasteAtCaret(editor, view, text, newLine);
+        }
+        finally { doc.UndoStack.EndUndoGroup(); }
+    }
+
+    /// <summary>
+    /// Text dragged within the document and dropped at <paramref name="dropOffset"/>: moved (copied when
+    /// <paramref name="copy"/>) as Cut and Paste would move it, as one undo step. AvaloniaEdit's own drop moved the
+    /// raw selection, and a mouse selection easily takes in a hidden "**" without its partner, which then showed in
+    /// both places. Nothing happens when the text is dropped onto itself. The dropped text ends up selected.
+    /// </summary>
+    public static void MoveSelection(TextEditor editor, MarkdownView view, int dropOffset, bool copy)
+    {
+        var doc = editor.Document;
+        int a = editor.SelectionStart, b = a + editor.SelectionLength;
+        if (editor.SelectionLength == 0 || !copy && dropOffset >= a && dropOffset <= b) return;
+        string newLine = TextUtilities.GetNewLineFromDocument(doc, doc.GetLineByOffset(dropOffset).LineNumber);
+        string text = TextUtilities.NormalizeNewLines(BalancedSelectionText(editor, view) ?? editor.SelectedText, newLine);
+        var anchor = doc.CreateAnchor(dropOffset);
+        anchor.SurviveDeletion = true;
+        doc.UndoStack.StartUndoGroup();
+        try
+        {
+            if (!copy && !DeleteSelectionKeepingMarkers(editor, view)) doc.Remove(a, b - a);
+            editor.TextArea.ClearSelection();
+            int start = anchor.Offset;
+            editor.CaretOffset = start;
+            PasteAtCaret(editor, view, text, newLine);
+            int end = editor.CaretOffset;
+            if (end > start) editor.Select(start, end - start);
+        }
+        finally { doc.UndoStack.EndUndoGroup(); }
+    }
+
+    private static void PasteAtCaret(TextEditor editor, MarkdownView view, string text, string newLine)
+    {
+        var doc = editor.Document;
+        int caret = editor.CaretOffset;
+        var line = doc.GetLineByOffset(caret);
+        int col = caret - line.Offset;
+        string lineText = doc.GetText(line);
+        string[] parts = text.Split(newLine);
+        bool single = parts.Length == 1;
+        var kind = view.RenderFor(line).Kind;
+        bool tableRow = view.Model.TableAtLine(line.LineNumber - 1) is not null;
+        var parse = single ? ParserFor(view, doc, line.LineNumber) : InlineStyleEdit.LineParser;
+        void Plain()
+        {
+            doc.Insert(line.Offset + col, text);
+            editor.CaretOffset = line.Offset + col + text.Length;
+        }
+        if (kind is not (MdLineKind.Normal or MdLineKind.Heading) && !(tableRow && single) || parse(lineText) is not { } render
+            || render.Styles.Any(s => s.Style.HasFlag(MdStyle.Code) && s.Start <= col && col <= s.End))
+        {
+            Plain();
+            return;
+        }
+        // Inside a style: closed before the pasted markup or line break and opened after it.
+        if ((!single || parts.Any(p => p.IndexOfAny(MarkerChars.ToCharArray()) >= 0)) && SplitStylesAt(lineText, col, parse) is { } split)
+        {
+            ReplaceDifference(doc, line.Offset, lineText, split.Text);
+            (lineText, col) = (split.Text, split.Col);
+            if (parse(lineText) is not { } again) { Plain(); return; }
+            render = again;
+        }
+        string shown = InlineStyleEdit.Visible(lineText, render).Text;
+        int v = 0;
+        for (int i = 0; i < col; i++) if (!render.IsHidden(i)) v++;
+        string first = parts[0], last = parts[^1];
+        string firstShown = InlineShown(first), lastShown = single ? firstShown : InlineShown(last);
+        string expFirst = shown[..v] + firstShown + (single ? shown[v..] : "");
+        string expLast = lastShown + shown[v..];
+        bool Shows(string candidate, string expected, Func<string, LineRender?> p) =>
+            p(candidate) is { } r && InlineStyleEdit.Visible(candidate, r).Text == expected;
+        bool Fits(int p) => single
+            ? Shows(lineText[..p] + first + lineText[p..], expFirst, parse)
+            : Shows(lineText[..p] + first, expFirst, parse) && Shows(last + lineText[p..], expLast, parse);
+        int rs = col, re = col;
+        while (rs > 0 && render.IsHidden(rs - 1)) rs--;
+        while (re < lineText.Length && render.IsHidden(re)) re++;
+        // Of the places that work, the one that needs the fewest markers once touching spans are joined: "**bo**"
+        // pasted before "**ld**" goes before its "**" ("**bold**"), not after it ("****bo**ld**", which other
+        // Markdown readers show with stars).
+        int at = col;
+        bool fits = false;
+        int best = int.MaxValue;
+        foreach (int p in new[] { col }.Concat(Enumerable.Range(rs, re - rs + 1)))
+        {
+            if (!Fits(p)) continue;
+            int length = single ? MergedSpans(lineText[..p] + first + lineText[p..], parse).Length
+                : MergedSpans(lineText[..p] + first, parse).Length + MergedSpans(last + lineText[p..], parse).Length;
+            if (length < best) (at, best, fits) = (p, length, true);
+        }
+        doc.Insert(line.Offset + at, text);
+        int endLine = line.LineNumber + parts.Length - 1;
+        editor.CaretOffset = line.Offset + at + text.Length;
+        if (!fits)
+        {
+            // A marker left showing: moved over a space, or the style dropped (the text stays).
+            var firstLine = doc.GetLineByNumber(line.LineNumber);
+            string now = doc.GetText(firstLine);
+            if (RepairMarkers(now, expFirst, parse) is { } repaired && repaired != now)
+            {
+                ReplaceDifference(doc, firstLine.Offset, now, repaired);
+                if (single) editor.CaretOffset = firstLine.Offset + CaretAtVisible(repaired, parse, v + firstShown.Length);
+            }
+            if (!single)
+            {
+                var lastLine = doc.GetLineByNumber(endLine);
+                now = doc.GetText(lastLine);
+                if (RepairMarkers(now, expLast, parse) is { } repairedLast && repairedLast != now)
+                    ReplaceDifference(doc, lastLine.Offset, now, repairedLast);
+                lastLine = doc.GetLineByNumber(endLine);
+                editor.CaretOffset = lastLine.Offset + CaretAtVisible(doc.GetText(lastLine), parse, lastShown.Length);
+            }
+        }
+        // "**ab****x**" → "**abx**".
+        MergeAdjacentSpans(doc, view, endLine, parse);
+        if (!single) MergeAdjacentSpans(doc, view, line.LineNumber, parse);
+    }
+
+    /// <summary>
+    /// The line with the inline styles open at <paramref name="col"/> closed there and opened again
+    /// ("**ab|cd**" → "**ab**|**cd**"), and the column between them; spaces at the column stay outside the markers
+    /// ("**ab |cd**" → "**ab** |**cd**"). Null when no style is open there (at a span's edge too), inside a link, or
+    /// when the line would then show anything else.
+    /// </summary>
+    private static (string Text, int Col)? SplitStylesAt(string text, int col, Func<string, LineRender?> parse)
+    {
+        if (parse(text) is not { } render) return null;
+        if (col < text.Length && render.IsHidden(col) || col > 0 && render.IsHidden(col - 1)) return null;
+        int headingStart = HeadingPrefix(render, text) is { } hp ? hp.End : -1;
+        var open = render.Styles.Where(s => s.Start < col && col < s.End && s.Start != headingStart).ToList();
+        if (open.Any(s => (s.Style & (MdStyle.Link | MdStyle.Code)) != 0)) return null;
+        var spans = open.Where(s => (s.Style & MergeableStyles) != 0).OrderBy(s => s.Start).ThenByDescending(s => s.End).ToList();
+        if (spans.Count == 0) return null;
+        int left = col, right = col;
+        while (left > 0 && text[left - 1] == ' ') left--;
+        while (right < text.Length && text[right] == ' ') right++;
+        if (spans.Any(s => left <= s.Start || right >= s.End)) return null;
+        var markers = new List<string>();
+        foreach (var s in spans)
+        {
+            var o = render.Hidden.LastOrDefault(h => h.End == s.Start);
+            if (o.Length == 0) return null;
+            char c = text[o.Start];
+            string? marker = (s.Style & MergeableStyles) switch
+            {
+                MdStyle.Bold => new string(c, 2),
+                MdStyle.Italic => c.ToString(),
+                MdStyle.Bold | MdStyle.Italic => new string(c, 3),
+                MdStyle.Strike => "~~",
+                MdStyle.Highlight => "==",
+                _ => null,
+            };
+            if (marker is null) return null;
+            markers.Add(marker);
+        }
+        string closing = string.Concat(Enumerable.Reverse(markers)), opening = string.Concat(markers);
+        string result = text[..left] + closing + text[left..right] + opening + text[right..];
+        if (parse(result) is not { } after) return null;
+        var (oldText, oldStyles) = InlineStyleEdit.Visible(text, render);
+        var (newText, newStyles) = InlineStyleEdit.Visible(result, after);
+        if (newText != oldText) return null;
+        for (int i = 0; i < newText.Length; i++)
+            if (!char.IsWhiteSpace(newText[i]) && newStyles[i] != oldStyles[i]) return null;
+        return (result, col + closing.Length);
     }
 
     /// <summary>Applies table edits in one undo step, bottom-up so earlier positions stay valid.</summary>
@@ -967,6 +1193,9 @@ public static class MarkdownCommands
                 return true;
             }
         }
+        // Joining two lines: checked like any other deletion ("**Uwaga:**" + "tekst" would show the stars).
+        if (JoinLines(editor, view, line, backwards ? SkipHiddenBackward(render, col) == 0 : SkipHiddenForward(render, col) >= line.Length, backwards))
+            return true;
         if (render.Hidden.Count == 0) return false;
 
         int target = backwards ? SkipHiddenBackward(render, col) : SkipHiddenForward(render, col);
@@ -982,9 +1211,15 @@ public static class MarkdownCommands
         // The edit that removes just this character from what the line shows (checked with the parser).
         if (CheckedDeletion(doc, view, line, charCol, backwards ? col - 1 : col) is { } edit)
         {
-            if (edit.Text == doc.GetText(line).Remove(charCol, 1) && target == col) return false; // plain: default behaviour
-            ReplaceDifference(doc, line.Offset, doc.GetText(line), edit.Text);
-            editor.CaretOffset = line.Offset + edit.Caret;
+            // Spans that now touch are joined ("**a** **b**" without the space: "**ab**", not "**a****b**").
+            var lineParse = ParserFor(view, doc, line.LineNumber);
+            string merged = MergedSpans(edit.Text, lineParse);
+            if (merged == doc.GetText(line).Remove(charCol, 1) && target == col) return false; // plain: default behaviour
+            int caretVisible = 0;
+            if (lineParse(edit.Text) is { } r)
+                for (int k = 0; k < edit.Caret && k < edit.Text.Length; k++) if (!r.IsHidden(k)) caretVisible++;
+            ReplaceDifference(doc, line.Offset, doc.GetText(line), merged);
+            editor.CaretOffset = line.Offset + (merged == edit.Text ? edit.Caret : CaretAtVisible(merged, lineParse, caretVisible));
             return true;
         }
         if (target == col && !EmptiesSpan(render, charCol)) return false;
@@ -1003,6 +1238,89 @@ public static class MarkdownCommands
 
         doc.Remove(line.Offset + charCol, 1);
         editor.CaretOffset = line.Offset + (backwards ? col - 1 : col);
+        return true;
+    }
+
+    /// <summary>
+    /// Backspace at the start of a line or Delete at its end, when the joined line would show a marker as text
+    /// ("**Uwaga:**" + "tekst": a "**" between a colon and a letter closes nothing; "słowo" + "**(a)**"): the joined
+    /// line is repaired as a deletion is (a marker moved or the style dropped, the text kept). False when the plain
+    /// join is right, or the lines are table rows or code (left to the default).
+    /// </summary>
+    private static bool JoinLines(TextEditor editor, MarkdownView view, DocumentLine line, bool atEdge, bool backwards)
+    {
+        if (!atEdge) return false;
+        var doc = editor.Document;
+        var first = backwards ? line.PreviousLine : line;
+        var second = backwards ? line : line.NextLine;
+        if (first is null || second is null) return false;
+        static bool Plain(LineRender r) => r.Kind is MdLineKind.Normal or MdLineKind.Heading && r.TableIndex < 0;
+        var r1 = view.RenderFor(first);
+        var r2 = view.RenderFor(second);
+        if (!Plain(r1) || !Plain(r2) || r1.Hidden.Count == 0 && r2.Hidden.Count == 0) return false;
+        string t1 = doc.GetText(first), t2 = doc.GetText(second);
+        // What the joined line must show: both lines' text (the second one's inline markup only: a heading's "## "
+        // is text in the middle of a line).
+        string shown1 = InlineStyleEdit.Visible(t1, r1).Text;
+        string shown2 = InlineShown(t2);
+        string joined = t1 + t2;
+        var parse = InlineStyleEdit.LineParser;
+        if (parse(joined) is { } r && InlineStyleEdit.Visible(joined, r).Text == shown1 + shown2) return false;
+        if (RepairMarkers(joined, shown1 + shown2, parse) is not { } repaired) return false;
+        doc.Replace(first.Offset, second.EndOffset - first.Offset, repaired);
+        editor.CaretOffset = first.Offset + CaretAtVisible(repaired, parse, shown1.Length);
+        return true;
+    }
+
+    /// <summary>What one line of Markdown shows in the middle of a line: its inline markup hidden, a "## " or "- " shown.</summary>
+    private static string InlineShown(string text) =>
+        InlineStyleEdit.Visible(text, MarkdownDocument.ParseCell(new StringLineSource(text)).GetLine(0)).Text;
+
+    /// <summary>
+    /// Ctrl+Backspace / Ctrl+Delete: the word before (after) the caret as the line shows it, deleted as a selection
+    /// of it would be (<see cref="DeleteSelectionKeepingMarkers"/>): a styled word goes with its markers, part of
+    /// one keeps them. AvaloniaEdit's own command saw the hidden "**" as a word and deleted only it, so "**bold**"
+    /// became "**bold" with the stars showing. False at the edge of the line (the default joins the lines).
+    /// </summary>
+    public static bool HandleDeleteWord(TextEditor editor, MarkdownView view, bool backwards)
+    {
+        if (editor.SelectionLength > 0) return HandleDelete(editor, view, backwards);
+        var doc = editor.Document;
+        var line = doc.GetLineByOffset(editor.CaretOffset);
+        int col = editor.CaretOffset - line.Offset;
+        // A grid row is not edited in place (as for Backspace and Delete).
+        if (view.TablesAsGrid && view.Model.TableAtLine(line.LineNumber - 1) is not null) return HandleDelete(editor, view, backwards);
+        var render = view.RenderFor(line);
+        if (render.Hidden.Count == 0) return false;
+        string text = doc.GetText(line);
+        var cols = new List<int>();
+        for (int i = 0; i < text.Length; i++) if (!render.IsHidden(i)) cols.Add(i);
+        int v = cols.Count(c => c < col);
+        static int Kind(char c) => char.IsWhiteSpace(c) ? 0 : char.IsLetterOrDigit(c) || c == '_' ? 1 : 2;
+        int start, end, t = v;
+        if (backwards)
+        {
+            if (v == 0) { editor.CaretOffset = line.Offset + SkipHiddenBackward(render, col); return false; }
+            while (t > 0 && Kind(text[cols[t - 1]]) == 0) t--;
+            if (t > 0) { int k = Kind(text[cols[t - 1]]); while (t > 0 && Kind(text[cols[t - 1]]) == k) t--; }
+            (start, end) = (cols[t], col);
+        }
+        else
+        {
+            if (v >= cols.Count) { editor.CaretOffset = line.Offset + SkipHiddenForward(render, col); return false; }
+            int k = Kind(text[cols[t]]);
+            if (k != 0) while (t < cols.Count && Kind(text[cols[t]]) == k) t++;
+            while (t < cols.Count && Kind(text[cols[t]]) == 0) t++;
+            (start, end) = (col, t < cols.Count ? cols[t] : text.Length);
+        }
+        if (end <= start) return false;
+        editor.Select(line.Offset + start, end - start);
+        if (!DeleteSelectionKeepingMarkers(editor, view))
+        {
+            doc.Remove(line.Offset + start, end - start);
+            editor.TextArea.ClearSelection();
+            editor.CaretOffset = line.Offset + start;
+        }
         return true;
     }
 
@@ -1262,6 +1580,15 @@ public static class MarkdownCommands
                 for (int k = 0; k < caretCol && k < now.Length; k++) if (!after.IsHidden(k)) visibleCaret++;
                 ReplaceDifference(doc, selLine.Offset, now, repaired);
                 editor.Select(selLine.Offset + CaretAtVisible(repaired, lineParse, visibleCaret), 0);
+            }
+            // Spans that now touch are joined ("**ab** **cd**" without "b **c": "**ad**").
+            now = doc.GetText(selLine);
+            if (MergedSpans(now, lineParse) is var merged && merged != now && lineParse(now) is { } before)
+            {
+                int caretCol = editor.CaretOffset - selLine.Offset, visibleCaret = 0;
+                for (int k = 0; k < caretCol && k < now.Length; k++) if (!before.IsHidden(k)) visibleCaret++;
+                ReplaceDifference(doc, selLine.Offset, now, merged);
+                editor.Select(selLine.Offset + CaretAtVisible(merged, lineParse, visibleCaret), 0);
             }
             editor.TextArea.ClearSelection();
         }
@@ -1593,12 +1920,22 @@ public static class MarkdownCommands
     public static void MergeAdjacentSpans(TextDocument doc, MarkdownView view, int lineNumber, Func<string, LineRender?>? parser = null)
     {
         var parse = parser ?? ParserFor(view, doc, lineNumber);
+        var line = doc.GetLineByNumber(lineNumber);
+        string text = doc.GetText(line);
+        string merged = MergedSpans(text, parse);
+        if (merged != text) ReplaceDifference(doc, line.Offset, text, merged);
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> with neighbouring spans of the same style joined ("**Prost****y**" → "**Prosty**"),
+    /// where the line then shows the same text with the whole joined range in that style. Other Markdown readers
+    /// (CommonMark, GitHub) show "**a****b**" with its stars.
+    /// </summary>
+    internal static string MergedSpans(string text, Func<string, LineRender?> parse)
+    {
         for (int guard = 0; guard < 20; guard++)
         {
-            var line = doc.GetLineByNumber(lineNumber);
-            string text = doc.GetText(line);
-            // The line parsed as it is now (not the document model, which is not reparsed inside an update).
-            if (parse(text) is not { } render) return;
+            if (parse(text) is not { } render) return text;
             string? merged = null;
             foreach (var s1 in render.Styles)
             {
@@ -1610,25 +1947,26 @@ public static class MarkdownCommands
                 if (open2.Length == 0 || text.Substring(close1.Start, close1.Length) != text.Substring(open2.Start, open2.Length)) continue;
                 if (!render.Styles.Any(s2 => s2.Start == open2.End && (s2.Style & MergeableStyles) == kind)) continue;
                 string candidate = text[..close1.Start] + text[open2.End..];
-                if (parse(text) is not { } before || parse(candidate) is not { } after) continue;
-                var (oldText, _) = InlineStyleEdit.Visible(text, before);
+                if (parse(candidate) is not { } after) continue;
+                var (oldText, _) = InlineStyleEdit.Visible(text, render);
                 var (newText, newStyles) = InlineStyleEdit.Visible(candidate, after);
                 if (oldText != newText) continue;
                 // The joined range keeps the style.
                 int from = 0;
-                for (int i = 0; i < s1.Start; i++) if (!before.IsHidden(i)) from++;
+                for (int i = 0; i < s1.Start; i++) if (!render.IsHidden(i)) from++;
                 var s2 = render.Styles.First(s => s.Start == open2.End);
                 int count = 0;
-                for (int i = s1.Start; i < s2.End; i++) if (!before.IsHidden(i)) count++;
+                for (int i = s1.Start; i < s2.End; i++) if (!render.IsHidden(i)) count++;
                 bool ok = true;
                 for (int i = from; i < from + count && ok; i++) ok = (newStyles[i] & kind) == kind;
                 if (!ok) continue;
                 merged = candidate;
                 break;
             }
-            if (merged is null) return;
-            ReplaceDifference(doc, line.Offset, text, merged);
+            if (merged is null) return text;
+            text = merged;
         }
+        return text;
     }
 
     private static bool EmptiesSpan(LineRender render, int charCol) =>

@@ -14,6 +14,7 @@ internal static class Program
         // Already running: hand the files to that window and exit.
         if (Services.SingleInstance.TryHandOver(args)) return;
         Services.StartupTrace.Mark("single instance checked");
+        Services.RestartRegistration.Register();
         Services.NativeSplash.Show(Services.AppInfo.Name);
         Services.StartupTrace.Mark("splash");
         Services.Warmup.Start();

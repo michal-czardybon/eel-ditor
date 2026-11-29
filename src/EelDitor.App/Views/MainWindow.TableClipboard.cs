@@ -125,6 +125,14 @@ public partial class MainWindow
     internal async Task PasteContentAsync(string? html, string? text)
     {
         if (_markdown is null || Editor.IsReadOnly) return;
+        if (MarkdownCommands.TableAtCaret(Editor, _markdown) is not null && Editor.TextArea.Selection is not AvaloniaEdit.Editing.RectangleSelection
+            && TextForCell(html, text) is { } cellText)
+        {
+            // Text (formatted from Word, or a line of plain text) into a cell: one cell's content, its paragraphs as
+            // lines of the cell (Word's paragraphs became rows of their own, without their formatting).
+            await PasteTextAsync(cellText);
+            return;
+        }
         if (MarkdownCommands.TableAtCaret(Editor, _markdown) is var (table, row, column)
             && CellsToPaste(html, text) is { Count: > 0 } cells)
         {
@@ -152,9 +160,9 @@ public partial class MainWindow
                 InsertNewTable(sourceRows.Select(RowContents).ToList(), header: false);
             return;
         }
-        if (html is not null && TableClipboard.FromHtml(html) is { Count: > 0 } rows)
+        if (html is not null && HtmlToMarkdown.TableCells(html) is { } pasted)
         {
-            InsertNewTable(rows, TableClipboard.HasHeader(html));
+            InsertNewTable(pasted.Rows, pasted.Header);
             return;
         }
         await PasteTextAsync();
@@ -214,15 +222,40 @@ public partial class MainWindow
         var area = editor.TextArea;
         string newLine = AvaloniaEdit.Document.TextUtilities.GetNewLineFromDocument(document, area.Caret.Line);
         text = AvaloniaEdit.Document.TextUtilities.NormalizeNewLines(text, newLine);
-        area.Selection.ReplaceSelectionWithText(text);
+        // Into a table row (Paste as text too): one cell's content, a "|" escaped and line breaks as <br>; as it
+        // was, a "|" split the cell and a line break the row. The separator row takes no text.
+        if (_markdown is { } md && editor == Editor && md.Model.TableAtLine(area.Caret.Line - 1)?.RowAtLine(area.Caret.Line - 1) is { } row)
+        {
+            if (row.Kind == MdLineKind.TableSeparator) return;
+            text = TableClipboard.Escape(text);
+            if (text.Length == 0) return;
+        }
+        // In formatted Markdown the text goes where it shows as pasted, without a marker turning into text.
+        if (_markdown is { } view && editor == Editor && area.Selection is not AvaloniaEdit.Editing.RectangleSelection)
+            MarkdownCommands.PasteText(editor, view, text, newLine);
+        else area.Selection.ReplaceSelectionWithText(text);
         area.Caret.BringCaretToView();
+    }
+
+    /// <summary>
+    /// What a paste into a table cell writes when the clipboard holds no cells: text from a word processor (not a
+    /// table) as Markdown, or one line of plain text; null for cells (a table, Markdown rows, tab-separated text, a
+    /// column of lines), which overwrite cells instead.
+    /// </summary>
+    private static string? TextForCell(string? html, string? text)
+    {
+        if (html is not null && HtmlToMarkdown.IsFromWordProcessor(html))
+            return HtmlToMarkdown.TableCells(html) is null && HtmlToMarkdown.ConvertForCell(html) is { Length: > 0 } md ? md : null;
+        if (string.IsNullOrEmpty(text) || TableClipboard.MarkdownRows(text) is not null || TableClipboard.FromTsv(text) is not null
+            || html is not null && HtmlToMarkdown.TableCells(html) is not null) return null;
+        return text.TrimEnd('\r', '\n');
     }
 
     private static List<List<string>>? CellsToPaste(string? html, string? text)
     {
         if (text is not null && TableClipboard.MarkdownRows(text) is { Count: > 0 } markdown)
             return markdown.Select(RowContents).Where(row => row.Count > 0).ToList();
-        var rows = html is not null ? TableClipboard.FromHtml(html) : null;
+        var rows = html is not null ? HtmlToMarkdown.TableCells(html)?.Rows : null;
         rows ??= text is not null ? TableClipboard.FromTsv(text) : null;
         return rows?.Select(row => row.Select(TableClipboard.Escape).ToList()).ToList();
     }

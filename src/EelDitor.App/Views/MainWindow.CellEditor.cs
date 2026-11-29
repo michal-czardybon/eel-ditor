@@ -505,9 +505,13 @@ public partial class MainWindow
                 case Key.Right when plain:
                     if (MarkdownCommands.HandleHorizontalMove(editor, cellView, e.Key == Key.Right, shift)) e.Handled = true;
                     break;
-                case Key.Back when e.KeyModifiers == KeyModifiers.None:
+                case Key.Back when e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift:
                 case Key.Delete when e.KeyModifiers == KeyModifiers.None:
                     if (MarkdownCommands.HandleDelete(editor, cellView, e.Key == Key.Back)) e.Handled = true;
+                    break;
+                case Key.Back when e.KeyModifiers == KeyModifiers.Control:
+                case Key.Delete when e.KeyModifiers == KeyModifiers.Control:
+                    if (MarkdownCommands.HandleDeleteWord(editor, cellView, e.Key == Key.Back)) e.Handled = true;
                     break;
             }
         }, RoutingStrategies.Tunnel);

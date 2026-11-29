@@ -82,7 +82,46 @@ test builds away from the running app's folder.
   are left out. HTML from web pages still pastes as plain text (only a table becomes a Markdown table): a snippet copied
   from a page should not turn into markup. Edit → Paste as plain text always takes the text alone.
   `HtmlToMarkdown` (Core) does the conversion with the preview's `HtmlParser`; no library.
-- **Atomic save** via a temp file and replace, keeping attributes.
+  **Every marker it writes must work**, because a marker that does not shows as text: a style is closed before a
+  line break and opened after it (the editor reads Markdown line by line: `**one<br>two**` showed both stars);
+  punctuation at a style's edge next to a letter goes outside the markers (`**Uwaga:**tekst` closes nothing,
+  `**Uwaga**:tekst` does); a highlight inside a word and a sub/superscript with spaces or next to `~` are written
+  as `<mark>`, `<sub>`, `<sup>`; text that would read as markup (`~x~`, `^x^`, `==`, `<br>` typed in Word, a
+  paragraph `---`) is escaped. A header row is taken unbolded only when each cell is one bold span
+  (`**Imię** i **nazwisko**` lost its outer stars). A table pasted into a table, or from a web page, goes through
+  the same conversion (`HtmlToMarkdown.TableCells`); the regex reader it replaced wrote `**Hello **world`.
+- **Atomic save** via a temp file and replace, keeping attributes. The temp file is flushed to the disk itself
+  (`Flush(true)`) before the replace, and so are the settings and the session: with only the system cache flushed,
+  a power cut just after the replace can leave an empty file in place of both versions.
+- **Unsaved work is never lost (Notepad++ style backups).** Every document with unsaved work (changes to a file, or
+  an untitled document with text) has a backup, written 10 s after typing stops and at the latest 30 s after the
+  first unsaved change (documents over 4 M characters: 60 s / 2 min), also when the window loses the focus. The
+  backup is taken from a snapshot of the text and written on a background thread, so typing never waits; it is
+  deleted as soon as nothing is unsaved (saved, closed with "Don't save", undone back to the file).
+  - **Closing the window does not ask** about unsaved documents (the user's choice, as in Notepad++: notes can wait):
+    they are backed up and the next start brings them back. The close is synchronous, without a dialog, so a Windows
+    restart or log-off and an installer closing the program (Restart Manager) are never held up. Only a document
+    whose backup could not be written is asked about. **Closing one file** (Ctrl+W, ✕, middle click) still asks.
+  - **Restoring:** a file opens from the disk and the backup's text is put over it as one edit, so the document is
+    unsaved and Ctrl+Z shows the file as it is on disk; nothing is written to the file without the user. A file
+    that changed on disk since the backup gets the "changed on disk" bar (reload / compare / keep mine); a file that
+    is gone comes back with its path, its text and the "deleted" bar; untitled documents come back with their
+    number. Backups the session does not list (a crash before it was written) are restored too, never ignored.
+  - **Where:** `%LOCALAPPDATA%\Eel-ditor\backup` on Windows, `$XDG_STATE_HOME/Eel-ditor/backup` (`~/.local/state`)
+    on Linux; with `EELDITOR_CONFIG_DIR`, `backup` inside it. **Not** `%APPDATA%`, where the settings are: the
+    roaming profile is copied to a server in domains with roaming profiles. **Not** next to the file
+    (`x.md.bak`): that is where OneDrive, Dropbox and git look, the same reason as for shadow files in §7.
+  - **Encrypted on Windows** with DPAPI for the current user (crypt32 called directly, no package): an
+    administrator, another account, or the disk read in another computer cannot read the backups; it costs
+    milliseconds. After an administrator resets the user's password the key is gone: such a backup is renamed
+    `.unreadable` and logged, and the program goes on. On Linux and macOS the folder is the owner's only (700).
+  - **Several windows:** each window holds a lock file in the backup folder while it runs and takes over only the
+    backups of windows whose lock is free (closed or crashed), so `--new-window` never takes a running window's work.
+  - **Crashes:** an error nothing caught makes a last synchronous backup of every document before the process goes
+    down; a killed process or a power cut loses at most the last 10–30 s. `RegisterApplicationRestart` lets Windows
+    start Eel-ditor again after a restart for updates (not after a crash: a failing start would loop).
+  - **Privacy:** a text pasted into an untitled document (a password, say) stays on the disk until that document
+    is closed, as in Notepad++; the encryption above is what protects it.
 - **Dirty marker (●)** compares the text with the file on disk shortly after an edit (files ≤ 4 MB), so typing and
   deleting a character by hand clears it. It is not derived from the undo stack alone.
 - **External changes.** `FileMonitor` = one debounced `FileSystemWatcher` per directory + polling on window activation
@@ -168,6 +207,26 @@ copying a bold fragment must not produce visible stray stars on paste.
 - **Clear formatting** (Ctrl+Space, Markdown menu, context menu) removes every inline style and link from the
   selection (or the spans at the caret). Part of a span is taken out of it (`**ab**cd**ef**`); a link goes only as a
   whole, keeping its text. Headings and lists are block formatting and stay.
+- **Every edit keeps markers hidden** (a review of the ways stars still showed, 2026-11-29). AvaloniaEdit's own
+  editing sees the source, not what is shown, so the edits it did itself are done here:
+  - **Ctrl+Backspace / Ctrl+Delete** delete the shown word as a selection of it would be deleted (a whole span with its
+    markers, part of one keeping them); AvaloniaEdit took the hidden `**` for a word and deleted only it. Shift+Backspace
+    is Backspace.
+  - **Joining lines** (Backspace at a line start, Delete at its end) is checked like a deletion: `**Uwaga:**` + `tekst`
+    or `słowo` + `**(a)**` would show the stars, so the style is dropped (the text stays).
+  - **Paste** puts the text where it shows as pasted: next to hidden markers in the place in that run of markers
+    that needs the fewest markers (`" x"` at `**|ab**` goes before the `**`); pasted markup or a line break inside a
+    style closes the style around it, so the pasted text keeps its own formatting (`*x*` into `**ab|cd**` →
+    `**ab***x***cd**`; Word paste works like that); otherwise a marker left showing is moved over a space or dropped.
+    Over a selection the selection is deleted as by Delete. Touching spans of one style are joined after a paste
+    or a deletion: `**a****b**` is fine for the editor, but CommonMark and GitHub show its stars.
+  - **Drag and drop** of text within the document moves it like Cut and Paste (balanced markers, the same paste),
+    and tells the drag source "copied" so that AvaloniaEdit does not delete the raw selection again; it moved the raw
+    text, and a mouse selection easily takes in a zero-width `**` without its partner.
+  - The parser follows CommonMark's rule of 3 where a lone `*` meets `**` (either can open and close there): in
+    `**ab*x*cd**` the first `*` opens the italic instead of half closing the bold (it showed `cd**`), and
+    `***ab**cd**ef***` keeps `cd` italic, so taking bold off part of a bold italic word works. Longer runs are matched
+    as before, because the editor's own intermediate forms (`**a****b**`) rely on it.
 
 **Lists** (`ListEdit`): Enter in an item starts the next one (the rest of the line moves into it), Shift+Enter adds a
 line inside the item indented to its text, Enter on an empty item ends the list. Ctrl+Enter / Ctrl+Shift+Enter (and
@@ -300,6 +359,13 @@ give a shorter table. The work is bounded, so typing in a large table stays quic
   `TableClipboard` holds the conversions. A pasted table's first row becomes the
   header only when the source marked it as one (`<th>`/`<thead>`, or a Markdown separator); otherwise the new table
   gets an empty header and every pasted row stays a body row.
+  **Text pasted into a cell stays in the cell** (also Paste as text): a `|` is escaped and a line break becomes
+  `<br>` (a `|` split the cell). Formatted text from Word that is not a table goes into the cell at the caret as
+  Markdown, its paragraphs and list items as lines of the cell (they became rows of their own, without their bold).
+  Nothing is pasted onto the separator row. A table inside a pasted cell gives a line per row (` · ` between cells).
+- **Insert table** puts the table on lines of its own with blank lines around it (in the middle of a line the rest
+  of the line was joined to its last row); in a table it goes after the table, because a table cannot hold one and
+  inserted in a row it split the row.
 - **Split table** (at a body row): a blank line ends the first table, the second starts with copies of the header and
   the separator (column names and alignment stay).
   The document selection is not used because it can only take whole rows.

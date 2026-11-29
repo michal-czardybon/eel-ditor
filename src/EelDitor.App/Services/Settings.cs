@@ -70,7 +70,11 @@ public sealed class AppSettings
 
 public sealed class SessionFile
 {
+    /// <summary>The file; empty for an untitled document (it comes back from its <see cref="Backup"/>).</summary>
     public string Path { get; set; } = "";
+
+    /// <summary>The backup of the document's unsaved changes, if any (see <see cref="EelDitor.Core.Files.BackupFile"/>).</summary>
+    public string? Backup { get; set; }
     public int CaretOffset { get; set; }
     public double VerticalOffset { get; set; }
     public int? EncodingCodePage { get; set; }
@@ -82,6 +86,9 @@ public sealed class Session
 {
     public List<SessionFile> Files { get; set; } = [];
     public string? ActivePath { get; set; }
+
+    /// <summary>The active document when it is untitled: its backup id.</summary>
+    public string? ActiveBackup { get; set; }
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
@@ -91,21 +98,42 @@ internal partial class SettingsJsonContext : JsonSerializerContext;
 
 public static class SettingsStore
 {
+    private static readonly string? CustomDirectory =
+        Environment.GetEnvironmentVariable("EELDITOR_CONFIG_DIR") is { Length: > 0 } custom ? custom : null;
+
     /// <summary>%APPDATA%/Eel-ditor, or EELDITOR_CONFIG_DIR when set (tests, portable use).</summary>
-    public static string Directory { get; private set; } =
-        Environment.GetEnvironmentVariable("EELDITOR_CONFIG_DIR") is { Length: > 0 } custom
-            ? custom
-            : DefaultDirectory();
+    public static string Directory { get; private set; } = CustomDirectory ?? DefaultDirectory();
+
+    /// <summary>
+    /// Backups of unsaved documents. Never in the roaming profile (%APPDATA%, copied to a server with roaming profiles)
+    /// and never next to the files (OneDrive, git): %LOCALAPPDATA%/Eel-ditor/backup on Windows,
+    /// $XDG_STATE_HOME/Eel-ditor/backup (~/.local/state) on Linux. With EELDITOR_CONFIG_DIR it is "backup" in there.
+    /// </summary>
+    public static string BackupDirectory { get; private set; } =
+        CustomDirectory is { } dir ? Path.Combine(dir, "backup") : DefaultBackupDirectory();
 
     /// <summary>%APPDATA%/Eel-ditor (~/.config/Eel-ditor).</summary>
     private static string DefaultDirectory() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppInfo.FolderName);
 
-    /// <summary>Tests: start from an empty settings directory.</summary>
-    internal static void UseDirectory(string directory) => Directory = directory;
+    private static string DefaultBackupDirectory()
+    {
+        string root = OperatingSystem.IsLinux()
+            ? Environment.GetEnvironmentVariable("XDG_STATE_HOME") is { Length: > 0 } state && Path.IsPathRooted(state)
+                ? state
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "state")
+            : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return Path.Combine(root, AppInfo.FolderName, "backup");
+    }
+
+    /// <summary>Tests: start from an empty settings directory (backups go to its "backup" folder).</summary>
+    internal static void UseDirectory(string directory)
+    {
+        Directory = directory;
+        BackupDirectory = Path.Combine(directory, "backup");
+    }
 
     private static string SettingsPath => Path.Combine(Directory, "settings.json");
-    private static string SessionPath => Path.Combine(Directory, "session.json");
 
     public static AppSettings Load()
     {
@@ -123,9 +151,13 @@ public static class SettingsStore
 
     public static void Save(AppSettings settings) => Write(SettingsPath, settings, SettingsJsonContext.Default.AppSettings);
 
-    public static Session LoadSession() => Read(SessionPath, SettingsJsonContext.Default.Session) ?? new Session();
+    /// <summary>The session in <paramref name="directory"/> (default: <see cref="Directory"/>).</summary>
+    public static Session LoadSession(string? directory = null) =>
+        Read(Path.Combine(directory ?? Directory, "session.json"), SettingsJsonContext.Default.Session) ?? new Session();
 
-    public static void SaveSession(Session session) => Write(SessionPath, session, SettingsJsonContext.Default.Session);
+    /// <summary>A window passes the folder it started with: its session never lands in another configuration's folder.</summary>
+    public static void SaveSession(Session session, string? directory = null) =>
+        Write(Path.Combine(directory ?? Directory, "session.json"), session, SettingsJsonContext.Default.Session);
 
     private static T? Read<T>(string path, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info) where T : class
     {
@@ -144,9 +176,13 @@ public static class SettingsStore
     {
         try
         {
-            System.IO.Directory.CreateDirectory(Directory);
+            System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             string tmp = path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(value, info));
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(fs, value, info);
+                fs.Flush(flushToDisk: true); // a power cut must not leave an empty session in place of the old one
+            }
             File.Move(tmp, path, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

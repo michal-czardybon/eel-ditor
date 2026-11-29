@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -6,82 +5,13 @@ namespace EelDitor.Markdown;
 
 /// <summary>
 /// Table rows on the clipboard. Copying puts the rows as Markdown (plain text, for editors) and as an HTML table (for
-/// Word, Excel, mail); pasting takes rows from an HTML table (Word, Excel, web pages), from Markdown rows or from
-/// tab-separated text (Excel), and writes them as Markdown rows.
+/// Word, Excel, mail); pasting takes rows from Markdown rows or from tab-separated text (Excel), and writes them as
+/// Markdown rows. (An HTML table is read by <c>HtmlToMarkdown.TableCells</c>, which keeps its styles as Word paste does.)
 /// </summary>
 public static partial class TableClipboard
 {
-    [GeneratedRegex(@"<table\b[^>]*>(.*?)</table>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
-    private static partial Regex TableRegex();
-
-    [GeneratedRegex(@"<tr\b[^>]*>(.*?)</tr>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
-    private static partial Regex RowRegex();
-
-    [GeneratedRegex(@"<(t[dh])\b[^>]*>(.*?)</\1>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
-    private static partial Regex CellRegex();
-
-    [GeneratedRegex(@"<br\s*/?>|</p>\s*<p\b[^>]*>", RegexOptions.IgnoreCase)]
-    private static partial Regex BreakRegex();
-
-    [GeneratedRegex(@"<(/?)(b|strong|i|em|s|del|strike|code)\b[^>]*>", RegexOptions.IgnoreCase)]
-    private static partial Regex StyleTagRegex();
-
-    [GeneratedRegex(@"<!--.*?-->|<style\b.*?</style>|<script\b.*?</script>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
-    private static partial Regex JunkRegex();
-
-    [GeneratedRegex(@"<[^>]+>")]
-    private static partial Regex TagRegex();
-
-    [GeneratedRegex(@"\s+")]
-    private static partial Regex SpacesRegex();
-
     [GeneratedRegex(@"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")]
     private static partial Regex SeparatorRegex();
-
-    /// <summary>The rows of the first HTML table in <paramref name="html"/> (cells as Markdown), or null.</summary>
-    public static List<List<string>>? FromHtml(string html)
-    {
-        var table = TableRegex().Match(html);
-        if (!table.Success) return null;
-        var rows = new List<List<string>>();
-        foreach (Match row in RowRegex().Matches(table.Groups[1].Value))
-        {
-            var cells = CellRegex().Matches(row.Groups[1].Value).Select(c => CellFromHtml(c.Groups[2].Value)).ToList();
-            if (cells.Count > 0) rows.Add(cells);
-        }
-        return rows.Count > 0 ? rows : null;
-    }
-
-    /// <summary>
-    /// Whether the first HTML table marks its first row as a header (<c>&lt;thead&gt;</c> or <c>&lt;th&gt;</c> cells).
-    /// Word and most pages do not: their rows are all body rows.
-    /// </summary>
-    public static bool HasHeader(string html)
-    {
-        var table = TableRegex().Match(html);
-        if (!table.Success) return false;
-        if (Regex.IsMatch(table.Groups[1].Value, @"<thead\b", RegexOptions.IgnoreCase)) return true;
-        var first = RowRegex().Match(table.Groups[1].Value);
-        return first.Success && Regex.IsMatch(first.Groups[1].Value, @"<th\b", RegexOptions.IgnoreCase);
-    }
-
-    private static string CellFromHtml(string html)
-    {
-        html = JunkRegex().Replace(html, "");
-        html = BreakRegex().Replace(html, "\u0001");                       // a line break inside the cell
-        html = StyleTagRegex().Replace(html, m => m.Groups[2].Value.ToLowerInvariant() switch
-        {
-            "b" or "strong" => "**",
-            "i" or "em" => "*",
-            "s" or "del" or "strike" => "~~",
-            _ => "`",
-        });
-        string text = WebUtility.HtmlDecode(TagRegex().Replace(html, ""));
-        text = SpacesRegex().Replace(text, " ").Replace("\u0001", "\n");
-        // Markers left empty or around spaces only ("** **") would show as text.
-        text = text.Replace("****", "").Replace("** **", " ");
-        return string.Join("\n", text.Split('\n').Select(l => l.Trim())).Trim('\n');
-    }
 
     /// <summary>
     /// Rows of tab-separated text (Excel, Google Sheets), or null for one line without tabs (plain text). Several

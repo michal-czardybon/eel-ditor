@@ -7,7 +7,8 @@ namespace EelDitor.Markdown;
 /// </summary>
 public static class InlineParser
 {
-    private readonly record struct Delim(int Pos, int Length, char Ch);
+    /// <param name="CanClose">The run could close emphasis too (it is between two letters, say).</param>
+    private readonly record struct Delim(int Pos, int Length, char Ch, bool CanClose = false);
 
     public static void Parse(string line, int start, int end, LineRender into, MdStyle baseStyle = MdStyle.None)
     {
@@ -172,6 +173,11 @@ public static class InlineParser
                 {
                     var op = stack[s];
                     if (op.Ch != c) continue;
+                    // CommonMark's "rule of 3" where a lone marker meets a double one: when either run could both
+                    // open and close, "*" does not close "**" and "**" does not close "*" ("**ab*x*cd**": the
+                    // first "*" opens the italic instead of half closing the bold; "***ab**cd**ef***" keeps "cd"
+                    // italic only). Longer runs are matched as before ("**a****b**" is two bold spans).
+                    if (c is '*' or '_' && (op.CanClose || canOpen) && op.Length + run == 3 && (op.Length == 1 || run == 1)) continue;
                     int use = c is '~' or '=' || (op.Length >= 2 && remaining >= 2) ? 2 : 1;
                     MdStyle style = c switch { '~' => MdStyle.Strike, '=' => MdStyle.Highlight, _ => use == 2 ? MdStyle.Bold : MdStyle.Italic };
                     int openerMarkStart = op.Pos + op.Length - use;
@@ -187,7 +193,7 @@ public static class InlineParser
                     s = stack.Count; // restart search from the (new) top
                 }
             }
-            if (remaining > 0 && canOpen) stack.Add(new Delim(pos, remaining, c));
+            if (remaining > 0 && canOpen) stack.Add(new Delim(pos, remaining, c, canClose));
             i += run;
         }
 

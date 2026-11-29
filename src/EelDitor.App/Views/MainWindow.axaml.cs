@@ -69,6 +69,7 @@ public partial class MainWindow : Window
         SetupEditorContextMenu();
         SetupConflicts();
         SetupCellEditorDismiss();
+        SetupBackups();
         ApplyThemeToEditor();
 
         FilesTree.SelectionChanged += OnTreeSelectionChanged;
@@ -89,6 +90,8 @@ public partial class MainWindow : Window
         // handledEventsToo: the editor's own text drag & drop sees the files first and may mark the event handled.
         AddHandler(DragDrop.DragOverEvent, OnDragOver, handledEventsToo: true);
         AddHandler(DragDrop.DropEvent, OnDrop, handledEventsToo: true);
+        // Before the editor: text moved within formatted Markdown keeps its markers (see OnTextDrop).
+        AddHandler(DragDrop.DropEvent, OnTextDrop, RoutingStrategies.Tunnel);
         _monitor.Changed += path => Dispatcher.UIThread.Post(() => OnFileChangedOnDisk(path));
         Activated += (_, _) =>
         {
@@ -762,10 +765,15 @@ public partial class MainWindow : Window
             case Key.Right when plain:
                 if (MarkdownCommands.HandleHorizontalMove(Editor, _markdown, e.Key == Key.Right, shift)) e.Handled = true;
                 break;
-            case Key.Back when e.KeyModifiers == KeyModifiers.None:
+            case Key.Back when e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift:
             case Key.Delete when e.KeyModifiers == KeyModifiers.None:
                 if ((e.Key == Key.Delete && ClearSelectedCells())
                     || MarkdownCommands.HandleDelete(Editor, _markdown, e.Key == Key.Back)) e.Handled = true;
+                break;
+            // Ctrl+Backspace / Ctrl+Delete: the shown word (AvaloniaEdit took a hidden "**" for a word).
+            case Key.Back when e.KeyModifiers == KeyModifiers.Control:
+            case Key.Delete when e.KeyModifiers == KeyModifiers.Control:
+                if (MarkdownCommands.HandleDeleteWord(Editor, _markdown, e.Key == Key.Back)) e.Handled = true;
                 break;
             case Key.Enter when plain:
                 // In a list: the next item (renumbered), or Shift+Enter for a line inside the item.
@@ -909,6 +917,28 @@ public partial class MainWindow : Window
         if (e.DataTransfer.TryGetFiles() is { Length: > 0 }) e.DragEffects = DragDropEffects.Copy;
     }
 
+    /// <summary>
+    /// Text dragged within the formatted Markdown document is moved (copied with Ctrl) as Cut and Paste move it,
+    /// not as AvaloniaEdit's raw move, which left a lone hidden "**" showing on both sides. The drop tells the drag
+    /// source "copied", so the source does not delete the selection again. A drag from elsewhere (its text is not
+    /// the editor's selection) is left to the editor.
+    /// </summary>
+    private void OnTextDrop(object? sender, DragEventArgs e)
+    {
+        if (_markdown is not { } view || _diffView is not null || Editor.IsReadOnly || Editor.SelectionLength == 0
+            || Editor.TextArea.Selection is AvaloniaEdit.Editing.RectangleSelection || e.DataTransfer.TryGetText() is not { } dragged
+            || TextUtilities.NormalizeNewLines(dragged, "\n") != TextUtilities.NormalizeNewLines(Editor.SelectedText, "\n")
+            || Editor.GetPositionFromPoint(e.GetPosition(Editor)) is not { } position) return;
+        var doc = Editor.Document;
+        // A table drawn as a grid is edited through its cells.
+        if (view.TablesAsGrid && (view.Model.TableAtLine(position.Line - 1) is not null
+            || view.Model.TableAtLine(doc.GetLineByOffset(Editor.SelectionStart).LineNumber - 1) is not null)) return;
+        e.Handled = true;
+        e.DragEffects = DragDropEffects.Copy;
+        MarkdownCommands.MoveSelection(Editor, view, doc.GetOffset(position.Location), copy: e.KeyModifiers.HasFlag(KeyModifiers.Control));
+        Editor.Focus();
+    }
+
     private async void OnDrop(object? sender, DragEventArgs e)
     {
         if (e.DataTransfer.TryGetFiles() is not { } items) return;
@@ -949,16 +979,40 @@ public partial class MainWindow : Window
 
     // ---------------------------------------------------------------- closing
 
-    protected override async void OnClosing(WindowClosingEventArgs e)
+    /// <summary>
+    /// Closing the window does not ask about unsaved documents (as in Notepad++): they are backed up and come back,
+    /// still unsaved, at the next start. It happens at once, without a dialog, so a Windows restart or log-off (and
+    /// an installer closing the program) is never held up. Only a document whose backup could not be written is
+    /// asked about. Closing one file (Ctrl+W, ✕) still asks.
+    /// </summary>
+    protected override void OnClosing(WindowClosingEventArgs e)
     {
         if (_closingConfirmed) { base.OnClosing(e); return; }
-        e.Cancel = true;
-        var dirty = _files.Documents.Where(d => d.IsDirty).ToList();
-        foreach (var d in dirty)
+        var unprotected = _backups?.WriteAllNow(_files.Documents.ToList()) ?? _files.Documents.Where(d => d.NeedsBackup).ToList();
+        if (unprotected.Count > 0)
+        {
+            e.Cancel = true;
+            _ = CloseAskingAsync(unprotected);
+            return;
+        }
+        FinishClosing();
+        base.OnClosing(e);
+    }
+
+    private async Task CloseAskingAsync(List<EditorDocument> unprotected)
+    {
+        foreach (var d in unprotected)
         {
             Activate(d);
             if (!await ConfirmCloseAsync(d)) return;
+            _backups?.Forget(d); // saved or discarded: an older backup must not bring it back
         }
+        FinishClosing();
+        Close();
+    }
+
+    private void FinishClosing()
+    {
         SaveSession();
         _settings.WindowMaximized = WindowState == WindowState.Maximized;
         if (WindowState == WindowState.Normal)
@@ -973,7 +1027,7 @@ public partial class MainWindow : Window
         SavePreviewSplit();
         SettingsStore.Save(_settings);
         _monitor.Dispose();
+        _backups?.Dispose();
         _closingConfirmed = true;
-        Close();
     }
 }

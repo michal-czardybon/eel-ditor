@@ -93,7 +93,8 @@ public class GitConsoleTests
         string file = Path.Combine(root, "a.txt");
         File.WriteAllText(file, "one\n");
         await Git(root, "add", "a.txt");
-        SettingsStore.UseDirectory(TestDirs.New());
+        string settingsDir = TestDirs.New();
+        SettingsStore.UseDirectory(settingsDir);
         SettingsStore.SaveSession(new Session { ActivePath = file, Files = [new SessionFile { Path = file }] });
 
         var w = new MainWindow(new AppSettings(), [SingleInstance.GitArgumentPrefix + root]);
@@ -106,6 +107,8 @@ public class GitConsoleTests
         Until(() => w.CurrentDiffView is not null);
         Assert.Empty(docs);
         w.Close();
+        // From this test's folder: while it awaits, another test may switch the shared settings folder.
+        SettingsStore.UseDirectory(settingsDir);
         Assert.Equal(file, SettingsStore.LoadSession().ActivePath);
     }
 

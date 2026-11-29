@@ -225,6 +225,7 @@ public partial class MainWindow
         };
         rev.PropertyChanged += OnDocumentPropertyChanged;
         _files.Add(rev);
+        _backups?.Track(rev);
         Activate(rev);
         SetStatusMessage(Loc.T("Git.RevisionOpened", commit.ShortHash, Path.GetFileName(commit.PathAtCommit)));
     }

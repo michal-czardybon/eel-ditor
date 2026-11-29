@@ -543,7 +543,7 @@ public partial class MainWindow
         if (input is null) return;
         var parts = input.ToLowerInvariant().Split('x', '×', '*', ' ');
         if (parts.Length < 2 || !int.TryParse(parts[0], out int cols) || !int.TryParse(parts[^1], out int rows)) return;
-        MarkdownCommands.InsertTable(Editor, Math.Clamp(cols, 1, 50), Math.Clamp(rows, 0, 500), Loc.T("Table.ColumnHeader"));
+        MarkdownCommands.InsertTable(Editor, Math.Clamp(cols, 1, 50), Math.Clamp(rows, 0, 500), Loc.T("Table.ColumnHeader"), _markdown);
         Editor.Focus();
     }
 

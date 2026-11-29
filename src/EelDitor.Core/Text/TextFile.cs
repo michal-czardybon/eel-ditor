@@ -222,7 +222,11 @@ public static class TextFile
 
         if (!File.Exists(fullPath))
         {
-            await File.WriteAllBytesAsync(fullPath, bytes, ct).ConfigureAwait(false);
+            await using (var fs = new FileStream(fullPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous))
+            {
+                await fs.WriteAsync(bytes, ct).ConfigureAwait(false);
+                await Task.Run(() => fs.Flush(flushToDisk: true), ct).ConfigureAwait(false);
+            }
             return File.GetLastWriteTimeUtc(fullPath);
         }
 
@@ -236,7 +240,9 @@ public static class TextFile
             await using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous))
             {
                 await fs.WriteAsync(bytes, ct).ConfigureAwait(false);
-                await fs.FlushAsync(ct).ConfigureAwait(false);
+                // To the disk itself, not only to the system's cache: otherwise a power cut just after the replace
+                // can leave an empty file in place of both the old and the new content.
+                await Task.Run(() => fs.Flush(flushToDisk: true), ct).ConfigureAwait(false);
             }
             try
             {

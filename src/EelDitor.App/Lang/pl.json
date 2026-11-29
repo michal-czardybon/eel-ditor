@@ -437,6 +437,7 @@
   "Status.MdPlain": "Markdown: zwykły tekst",
   "Status.Mixed": "Mieszane",
   "Status.Position": "Ln: {0}   Kol: {1}   Zazn: {2} | {3}",
+  "Status.BackupsRestored": "Przywrócono niezapisane zmiany z kopii zapasowych (dokumenty: {0}).",
   "Status.Reloaded": "Plik {0} zmienił się na dysku — wczytano ponownie.",
   "Status.Saved": "Zapisano {0}.",
   "Status.Spaces": "Spacje: {0}",

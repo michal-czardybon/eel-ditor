@@ -15,8 +15,9 @@ decision is made or changed, add it there with the reason.
   set in `Directory.Build.props`), which locks it. Never kill it; build tests
   into a separate artifacts folder:
   `dotnet test tests/EelDitor.App.Tests --artifacts-path <scratch>/testart` (same for Core and Markdown tests).
-- Headless tests: `using Avalonia.Headless;` for `KeyPress`/`MouseDown`; never `Close()` a window with a dirty
-  document (a modal save prompt hangs the test).
+- Headless tests: `using Avalonia.Headless;` for `KeyPress`/`MouseDown`. Closing a window backs up dirty documents
+  without asking, but closing one dirty file (Ctrl+W, `CloseDocumentAsync`) opens a modal save prompt that hangs the
+  test. `SimulateCrashForTests()` leaves a window's backups for the next window to restore.
 - Tests must use `SettingsStore.UseDirectory(TestDirs.New())`.
 - Random-key explorer: `EELDITOR_EXPLORE=1`.
 - Installer: `.\build-installer.ps1` (Inno Setup 6).

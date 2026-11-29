@@ -64,6 +64,75 @@ public class HtmlToMarkdownTests
     public void AWebPage_IsNotAWordProcessor() =>
         Assert.False(HtmlToMarkdown.IsFromWordProcessor("<html><body><p>Hello <b>web</b></p></body></html>"));
 
+    private static string InWord(string body) => "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\"><body>" + body + "</body></html>";
+
+    [Theory]
+    // A style over a line break: the editor reads Markdown line by line, so it is closed and opened again.
+    [InlineData("<p class=MsoNormal><b>one<br>two</b> rest</p>", "**one**\n**two** rest")]
+    [InlineData("<p class=MsoNormal><b>Title<br></b>next</p>", "**Title**\nnext")]
+    // Punctuation at the edge of a style, next to a letter: outside the markers ("**Uwaga:**tekst" closes nothing).
+    [InlineData("<p class=MsoNormal><b>Uwaga:</b>tekst</p>", "**Uwaga**:tekst")]
+    [InlineData("<p class=MsoNormal>słowo<b>(a)</b></p>", "słowo(**a)**")]
+    [InlineData("<p class=MsoNormal><b>„cytat”</b>dalej</p>", "**„cytat**”dalej")]
+    // Sub/superscript with spaces and a highlight inside a word: tags, which work anywhere.
+    [InlineData("<p class=MsoNormal>x<sub>a b</sub> y</p>", "x<sub>a b</sub> y")]
+    [InlineData("<p class=MsoNormal>H<sub>2</sub>O</p>", "H~2~O")]
+    [InlineData("<p class=MsoNormal><s>a</s><sub>b</sub></p>", "~~a~~<sub>b</sub>")]
+    [InlineData("<p class=MsoNormal>x<mark>hl</mark>y</p>", "x<mark>hl</mark>y")]
+    // Text that Markdown would read as markup stays text.
+    [InlineData("<p class=MsoNormal>a==b ~x~ 2^3^</p>", "a\\==b \\~x\\~ 2\\^3\\^")]
+    [InlineData("<p class=MsoNormal>text &lt;br&gt; here</p>", "text \\<br> here")]
+    [InlineData("<p class=MsoNormal>---</p>", "\\---")]
+    [InlineData("<p class=MsoNormal>a<br># b</p>", "a\n\\# b")]
+    [InlineData("<p class=MsoNormal><code>a`b</code></p>", "``a`b``")]
+    public void WordStyles_AreWrittenSoThatTheirMarkersWork(string body, string markdown) =>
+        Assert.Equal(markdown, HtmlToMarkdown.Convert(InWord(body)));
+
+    [Fact]
+    public void AHeaderRowPartlyBold_IsNotUnbolded()
+    {
+        // The outer stars of "**Imię** i **nazwisko**" taken off left "Imię** i **nazwisko" in the header.
+        string md = HtmlToMarkdown.Convert(InWord("<table><tr><td><b>Imię</b> i <b>nazwisko</b></td><td><b>Wiek</b></td></tr><tr><td>Jan</td><td>3</td></tr></table>"));
+        Assert.Equal("|  |  |\n|---|---|\n| **Imię** i **nazwisko** | **Wiek** |\n| Jan | 3 |", md);
+    }
+
+    [Fact]
+    public void ATableInACell_GivesALinePerRow()
+    {
+        string md = HtmlToMarkdown.Convert("<table><tr><td>a<table><tr><td>b</td><td>c</td></tr><tr><td>d</td></tr></table></td></tr></table>");
+        Assert.Equal("|  |\n|---|\n| a<br>b · c<br>d |", md);
+    }
+
+    [Fact]
+    public void TableCells_FromWord_KeepStylesAndLines()
+    {
+        // The shape Word puts on the clipboard: paragraphs, spans, &nbsp;, bold, a line break.
+        const string html = """
+            <html><body><!--StartFragment--><table class=MsoTableGrid border=1>
+            <tr><td width=100><p class=MsoNormal><b><span lang=PL>Słowo</span></b><o:p></o:p></p></td>
+                <td><p class=MsoNormal>Znaczenie&nbsp;1</p><p class=MsoNormal>druga linia</p></td></tr>
+            <tr><td><p>a | b</p></td><td><p><i>kursywa</i> i tekst</p></td></tr>
+            <tr><td><b>Hello </b>world</td><td><em> e </em>f</td></tr>
+            </table><!--EndFragment--></body></html>
+            """;
+        var (rows, header) = HtmlToMarkdown.TableCells(html)!.Value;
+        Assert.False(header);
+        Assert.Equal(["**Słowo**", "Znaczenie 1\ndruga linia"], rows[0]);
+        Assert.Equal(["a | b", "*kursywa* i tekst"], rows[1]);
+        // The regex reader this replaced wrote "**Hello **world" and "* e *f", whose stars showed.
+        Assert.Equal(["**Hello** world", "*e* f"], rows[2]);
+    }
+
+    [Theory]
+    [InlineData("<table><tr><td>a</td></tr></table>", false)]                       // Word: no header
+    [InlineData("<table><tr><th>a</th></tr><tr><td>b</td></tr></table>", true)]
+    [InlineData("<table><thead><tr><td>a</td></tr></thead></table>", true)]
+    public void TableCells_HeaderOnlyWhenMarked(string html, bool header) => Assert.Equal(header, HtmlToMarkdown.TableCells(html)!.Value.Header);
+
+    [Fact]
+    public void ConvertForCell_GivesLinesOfInlineMarkdown() =>
+        Assert.Equal("**X**\nY\n• one", HtmlToMarkdown.ConvertForCell(InWord("<p class=MsoNormal><b>X</b></p><p class=MsoNormal>Y</p><ul><li>one</li></ul>")));
+
     [Fact]
     public void ATableWithoutAHeader_GetsAnEmptyOne()
     {

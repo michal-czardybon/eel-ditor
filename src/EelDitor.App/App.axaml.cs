@@ -32,7 +32,12 @@ public partial class App : Application
                 (desktop.MainWindow as MainWindow)?.ReportError(e.Exception);
             };
             TaskScheduler.UnobservedTaskException += (_, e) => { ErrorLog.Write(e.Exception); e.SetObserved(); };
-            AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) ErrorLog.Write(ex); };
+            // The process is going down: a last backup of the unsaved documents.
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            {
+                if (e.ExceptionObject is Exception ex) ErrorLog.Write(ex);
+                (desktop.MainWindow as MainWindow)?.BackUpBeforeCrash();
+            };
             desktop.ShutdownMode = Avalonia.Controls.ShutdownMode.OnMainWindowClose;
             StartupTrace.Mark("main window: create");
             var window = new MainWindow(settings, Program.StartupArgs);

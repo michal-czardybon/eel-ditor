@@ -437,6 +437,7 @@
   "Status.MdPlain": "Markdown: plain text",
   "Status.Mixed": "Mixed",
   "Status.Position": "Ln: {0}   Col: {1}   Sel: {2} | {3}",
+  "Status.BackupsRestored": "Restored unsaved changes from backups (documents: {0}).",
   "Status.Reloaded": "{0} changed on disk and was reloaded.",
   "Status.Saved": "Saved {0}.",
   "Status.Spaces": "Spaces: {0}",
