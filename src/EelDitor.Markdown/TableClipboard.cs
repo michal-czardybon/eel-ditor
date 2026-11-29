@@ -83,11 +83,14 @@ public static partial class TableClipboard
         return string.Join("\n", text.Split('\n').Select(l => l.Trim())).Trim('\n');
     }
 
-    /// <summary>Rows of tab-separated text (Excel, Google Sheets), or null when it has no tabs.</summary>
+    /// <summary>
+    /// Rows of tab-separated text (Excel, Google Sheets), or null for one line without tabs (plain text). Several
+    /// lines without tabs are one column (a column copied from Excel): pasted into a table as text, they broke its row.
+    /// </summary>
     public static List<List<string>>? FromTsv(string text)
     {
-        var lines = text.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
-        if (lines.Length == 0 || !lines[0].Contains('\t')) return null;
+        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n').Split('\n');
+        if (lines.Length == 0 || lines.Length == 1 && !lines[0].Contains('\t')) return null;
         return lines.Select(l => l.Split('\t').Select(c => c.Trim()).ToList()).ToList();
     }
 

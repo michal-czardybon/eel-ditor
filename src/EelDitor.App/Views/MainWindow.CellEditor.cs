@@ -626,12 +626,13 @@ public partial class MainWindow
     /// <summary>
     /// On a grid row, like in a spreadsheet: Left / Right go to the neighbouring cell (stopping at the row's edge),
     /// Up / Down to the same cell of the row above / below (past the table's edge: the line before / after it), and
-    /// Enter edits the current cell. False when the caret is not on a grid row.
+    /// Enter edits the current cell, Backspace clears it and edits it (Delete only clears). False when the caret is not
+    /// on a grid row.
     /// </summary>
     private bool HandleGridKey(Key key)
     {
         if (_markdown is not { TablesAsGrid: true } view) return false;
-        if (view.CaretGridRow is not { } line) return EnterGridFromAdjacentLine(view, key);
+        if (view.CaretGridRow is not { } line) return key != Key.Back && EnterGridFromAdjacentLine(view, key);
         if (view.CurrentCell is not { } current
             || view.Model.TableAtLine(line.LineNumber - 1) is not { } table) return false;
         if (Editor.SelectionLength > 0) Editor.TextArea.ClearSelection();
@@ -651,6 +652,15 @@ public partial class MainWindow
             case Key.Enter:
                 if (Editor.IsReadOnly) return false;
                 EditTableCell(current.Line, current.Cell);
+                return true;
+            case Key.Back:
+                // Like in a spreadsheet: the current cell starts again empty. Its editor writes the change into the
+                // row and the whole edit is one undo step, so Ctrl+Z after the edit brings the text back.
+                if (!Editor.IsReadOnly)
+                {
+                    EditTableCell(current.Line, current.Cell);
+                    if (CellEditor is { } cell && cell.Document.TextLength > 0) cell.Document.Remove(0, cell.Document.TextLength);
+                }
                 return true;
             case Key.Left when current.Cell > 0:
                 GoTo(row, current.Cell - 1);

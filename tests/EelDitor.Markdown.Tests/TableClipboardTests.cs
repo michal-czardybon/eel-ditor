@@ -28,6 +28,8 @@ public class TableClipboardTests
     {
         Assert.Equal([["a", "b"], ["1", "2"]], TableClipboard.FromTsv("a\tb\r\n1\t2\r\n")!);
         Assert.Null(TableClipboard.FromTsv("zwykły tekst"));
+        Assert.Null(TableClipboard.FromTsv("zwykły tekst\r\n"));
+        Assert.Equal([["x"], ["y"]], TableClipboard.FromTsv("x\r\ny\r\n")!);   // one column from Excel
         Assert.Equal(["| a | b |", "| 1 | 2 |"], TableClipboard.MarkdownRows("| a | b |\n|---|---|\n| 1 | 2 |\n")!);
         Assert.Null(TableClipboard.MarkdownRows("| a |\nnie wiersz"));
     }

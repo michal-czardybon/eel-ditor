@@ -233,6 +233,10 @@ give a shorter table. The work is bounded, so typing in a large table stays quic
   the row's edge to the previous row's last / next row's first cell, Up/Down keep the cell index), the separator is
   skipped and past the table's edge the caret goes to the line before/after it; Enter edits the current cell. A double
   click edits the cell with the caret where it was clicked (nothing selected); F2 and Enter select the cell's text. Without this the row, being one element, sent the caret to its first or last cell.
+  Backspace clears the current cell and edits it, Delete only clears (the spreadsheet convention; user's decision).
+  An editor always open in the current cell (the caret in a cell = editing, as in a Word table) was considered and
+  not done: the arrows would move through the text instead of from cell to cell, and Shift+arrows, Delete, Copy and
+  the style commands would act on the editor's text, not on the selected cells — two models in one table.
 - **Images in tables are shown as their text** (italic) in every view — as text, as a grid and in the cell editor —
   because a grid cell cannot hold a preview; before, the preview appeared in some views and not in others.
 - **Selecting text in a grid** is a separate display-only selection (`GridTextSelection`): drag inside one cell selects
@@ -288,7 +292,8 @@ give a shorter table. The work is bounded, so typing in a large table stays quic
   separator) and an HTML table (Windows "HTML Format", others text/html) for Word and Excel. With no text or block
   selected, Copy takes the current cell in either table view. Copy column writes the same formats for the current
   column, including its header. Pasting Markdown rows, an HTML table (Word, web), or tab-separated text (Excel)
-  overwrites from the top-left selected cell or the current cell. The clipboard determines the footprint, and the
+  overwrites from the top-left selected cell or the current cell; several lines without tabs are one column (Excel
+  copies a column so; pasted as text they broke the row). The clipboard determines the footprint, and the
   table gains rows or columns only where that footprint runs past an edge. The separator stays in place. Outside a
   table, pasted Markdown rows or HTML become a new
   Markdown table. Cut copies the selected cells and clears their contents, retaining the rows, columns, and selection.

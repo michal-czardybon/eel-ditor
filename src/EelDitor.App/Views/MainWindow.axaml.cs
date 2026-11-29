@@ -745,8 +745,10 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        // On a table drawn as a grid: the arrows go from cell to cell, Enter edits the current cell.
-        if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Enter && HandleGridKey(e.Key))
+        // On a table drawn as a grid: the arrows go from cell to cell, Enter edits the current cell, Backspace clears
+        // it and edits it.
+        if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Enter or Key.Back
+            && HandleGridKey(e.Key))
         {
             e.Handled = true;
             return;

@@ -382,6 +382,101 @@ public class TableCellOperationsTests
         Assert.Equal([3, 4], View(w).GridSelection.CellBlock!.Value.Lines);
     }
 
+    [AvaloniaFact]
+    public void BackspaceOnAGridCell_ClearsItAndEditsIt_InOneUndoStep()
+    {
+        const string source = "| a | b |\n|---|---|\n| **left** | x<br>y |\n";
+        var (w, doc) = Open(source, wrap: true);
+        w.Editor.TextArea.Focus();
+        CaretIn(w, doc, 3, "x<br>");
+        Press(w, Key.Back, RawInputModifiers.None, PhysicalKey.Backspace);
+        Settle();
+        Assert.NotNull(w.CellEditor);
+        Assert.Equal("", w.CellEditor!.Text);
+        Assert.Equal("| **left** |  |", Line(doc, 3));
+        w.CellEditor.TextArea.PerformTextInput("z");
+        CellKey(w, Key.Escape);
+        Assert.Null(w.CellEditor);
+        Assert.Equal("| **left** | z |", Line(doc, 3));
+        Run(w, "edit.undo");
+        Assert.Equal(source, doc.Document.Text);
+    }
+
+    [AvaloniaFact]
+    public void BackspaceOnAnEmptyGridCell_OpensItsEditor_AndDeleteOnlyClears()
+    {
+        const string source = "| a | b |\n|---|---|\n|  |  |\n";
+        var (w, doc) = Open("| a | b |\n|---|---|\n| left |  |\n", wrap: true);
+        w.Editor.TextArea.Focus();
+        CaretIn(w, doc, 3, "left");
+        Press(w, Key.Delete, RawInputModifiers.None, PhysicalKey.Delete);
+        Settle();
+        Assert.Null(w.CellEditor);                      // Delete clears the current cell, no editing
+        Assert.Equal(source, doc.Document.Text);
+
+        Press(w, Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight);
+        Press(w, Key.Back, RawInputModifiers.None, PhysicalKey.Backspace);
+        Settle();
+        Assert.NotNull(w.CellEditor);
+        Assert.Equal((3, 1), View(w).CurrentCell);
+        Assert.Equal(source, doc.Document.Text);
+        CellKey(w, Key.Escape);
+        Assert.Equal(source, doc.Document.Text);
+    }
+
+    [AvaloniaFact]
+    public void BackspaceOnAGridCell_OfAReadOnlyDocument_ChangesNothing()
+    {
+        const string source = "| a | b |\n|---|---|\n| left | right |\n";
+        var (w, doc) = Open(source, wrap: true);
+        w.Editor.TextArea.Focus();
+        CaretIn(w, doc, 3, "right");
+        w.Editor.IsReadOnly = true;
+        Press(w, Key.Back, RawInputModifiers.None, PhysicalKey.Backspace);
+        Settle();
+        Assert.Null(w.CellEditor);
+        Assert.Equal(source, doc.Document.Text);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ShiftInsert_PastesLikeCtrlV_InTextInTheCellEditorAndOnSelectedCells(bool shiftInsert)
+    {
+        const string source = "Text \n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n";
+        var (w, doc) = Open(source, wrap: true);
+        void Paste()
+        {
+            if (shiftInsert) Press(w, Key.Insert, RawInputModifiers.Shift, PhysicalKey.Insert);
+            else Press(w, Key.V, RawInputModifiers.Control, PhysicalKey.V);
+        }
+        w.Editor.TextArea.Focus();
+        Await(w.Clipboard!.SetTextAsync("pasted").ContinueWith(_ => 0));
+        w.Editor.CaretOffset = 5;
+        Paste();
+        Settle();
+        Assert.Equal("Text pasted", Line(doc, 1));
+
+        CaretIn(w, doc, 5, "2");
+        Press(w, Key.Enter, RawInputModifiers.None, PhysicalKey.Enter);
+        Settle();
+        Assert.NotNull(w.CellEditor);
+        Paste();
+        Settle();
+        Assert.Equal("pasted", w.CellEditor!.Text);
+        CellKey(w, Key.Escape);
+        Assert.Equal("| 1 | pasted |", Line(doc, 5));
+
+        w.Editor.TextArea.Focus();
+        CaretIn(w, doc, 5, "1");
+        View(w).GridSelection.Select(new(5, 0, 0), new(6, 0, 0));
+        Await(w.Clipboard!.SetTextAsync("x\r\ny").ContinueWith(_ => 0));
+        Paste();
+        Settle();
+        Assert.Equal("| x | pasted |", Line(doc, 5));
+        Assert.Equal("| y | 4 |", Line(doc, 6));
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]

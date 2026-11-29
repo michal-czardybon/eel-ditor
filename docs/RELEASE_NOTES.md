@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- **NEW:** Backspace on a table cell shown as a grid clears the cell and starts editing it, as in a spreadsheet. Delete still only clears.
+- **FIXED:** Pasting several lines without tabs (a column copied from Excel) into a table fills the cells below each other instead of breaking the table row.
+
 ## 0.3.6
 
 - **NEW:** Create and open a file from a folder's context menu in Open Files.
