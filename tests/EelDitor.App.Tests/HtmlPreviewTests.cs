@@ -425,7 +425,7 @@ public class HtmlPreviewTests
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public void MarkdownEditor_ScrollsToTheLastLineAndNoFurther(bool withPreview)
+    public void MarkdownEditor_ScrollsUntilTheLastLineIsInTheMiddle_AndNoFurther(bool withPreview)
     {
         var (w, _) = Open("long.md", string.Join("\n\n", Enumerable.Repeat("Wiersz.", 150)));
         if (withPreview) w.RunCommand("view.preview");
@@ -433,9 +433,9 @@ public class HtmlPreviewTests
         Dispatcher.UIThread.RunJobs();
         var tv = w.Editor.TextArea.TextView;
         var scroll = (ILogicalScrollable)tv;
-        double bottom = tv.DocumentHeight - scroll.Viewport.Height;
-        Assert.True(bottom > 0);
-        Assert.Equal(tv.DocumentHeight, scroll.Extent.Height, 2);
+        // Half a view below the last line (the user's choice; it was none).
+        double bottom = tv.DocumentHeight - scroll.Viewport.Height / 2;
+        Assert.True(bottom > scroll.Viewport.Height);
         w.Editor.SetVerticalOffset(bottom + scroll.Viewport.Height);
         w.UpdateLayout();
         Dispatcher.UIThread.RunJobs();

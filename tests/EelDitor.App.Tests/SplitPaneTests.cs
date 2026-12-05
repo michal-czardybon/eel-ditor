@@ -196,7 +196,8 @@ public class SplitPaneTests
         Assert.Equal(primary.FolderLabel.FullPath, secondary.FolderLabel.FullPath);
         Assert.False(primary.ReadOnlyIndicator.IsVisible);
         Assert.True(secondary.ReadOnlyIndicator.IsVisible);
-        Assert.Equal(Loc.T("Diff.ReadOnly"), ToolTip.GetTip(secondary.ReadOnlyIndicator));
+        // Said in words (a padlock was not clear).
+        Assert.Equal(Loc.T("Pane.ReadOnly"), ((TextBlock)secondary.ReadOnlyIndicator.Child!).Text);
 
         doc.Document.Insert(0, "Changed\n");
         Assert.Equal(primary.FileNameLabel.Text, secondary.FileNameLabel.Text);
