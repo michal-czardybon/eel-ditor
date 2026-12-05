@@ -2,6 +2,15 @@
 
 ## 0.4.2
 
+- **NEW:** The status bar shows the level of the heading at the caret ("Heading 2").
+- **NEW:** Tab right after a list marker (`- `, `1. `) nests the item under the one above; Shift+Tab takes it a level up.
+- **NEW:** A long document scrolls until its last line is in the middle of the window.
+- **CHANGED:** The secondary pane says "Read-only" in words instead of a padlock, and typing or pasting there explains that it is read-only.
+- **FIXED:** Going back to a document restores the caret, the selection and the exact place in view (it often came back elsewhere in long wrapped documents).
+- **FIXED:** Saving (Ctrl+S) no longer ends the edit of a table cell.
+- **FIXED:** While a table cell is edited, typing more text no longer makes its column narrower.
+- **FIXED:** A file without an extension is shown as plain text (words such as "in" and "is" were coloured as keywords).
+- **FIXED:** Paste and Cut with the keyboard in the secondary pane no longer change the main editor's text.
 - **FIXED:** Stars, tildes and equals signs shown as text no longer turn into formatting when a space between them is deleted or a letter is typed between them (`a * b * c` without its spaces stays as it is, instead of turning italic). A star pasted next to another stays a star.
 - **FIXED:** Text typed right after a marker typed by hand goes after it: typing `2*3*4` gives `2*3*4`, not `2*34*`.
 - **FIXED:** Enter inside a link gives two links to the same address instead of showing its brackets and address.

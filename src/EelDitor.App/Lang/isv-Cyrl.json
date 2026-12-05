@@ -388,6 +388,8 @@
   "Menu.View.ZoomIn": "Увеличи",
   "Menu.View.ZoomOut": "Уменши",
   "Menu.View.ZoomReset": "Нормалны размєр",
+  "Pane.ReadOnly": "Само за читање",
+  "Pane.ReadOnlyTyping": "Тој поглед је само за читање. Редактуј текст в главном погледу.",
   "Panel.AllFormats": "Все форматы",
   "Panel.CloseGroup": "Затвори фајлы из того каталога",
   "Panel.CloseOtherGroups": "Затвори фајлы из другых каталогов",

@@ -111,7 +111,9 @@ public partial class MainWindow
     /// <summary>Commands that apply to the cell editor's text while a table cell is edited (from the menu or toolbar).</summary>
     private static readonly HashSet<string> CellEditorCommands =
         ["md.bold", "md.italic", "md.strike", "md.code", "md.highlight", "md.sub", "md.sup", "md.clearFormat",
-            "edit.copy", "edit.paste", "edit.selectAll", "view.whitespace", "view.eol", "view.allChars"];
+            "edit.copy", "edit.paste", "edit.selectAll", "view.whitespace", "view.eol", "view.allChars",
+            // Saving keeps the cell being edited open (its text is written into the row first).
+            "file.save", "file.saveAll"];
 
     private void Add(string id, string labelKey, Action execute, string[]? gestures = null, Func<bool>? canExecute = null, Func<bool>? isChecked = null, string? tooltipKey = null)
     {
@@ -179,6 +181,7 @@ public partial class MainWindow
 
     private async Task CutAsync()
     {
+        if (RefuseInSecondaryPane()) return;
         if (_diffView is { } diff)
         {
             if (CanCut) diff.ActiveEditor.Cut();
@@ -282,9 +285,9 @@ public partial class MainWindow
         Add("file.open", "Menu.File.Open", () => _ = OpenFilesDialogAsync(), ["Ctrl+O"]);
         Add("file.reload", "Menu.File.Reload", () => { if (_active is not null) _ = ReloadAsync(_active, null); }, ["F5"],
             () => _active is { FilePath: not null, DiskState: not DiskState.Deleted });
-        Add("file.save", "Menu.File.Save", () => { if (_active is not null) _ = SaveAsync(_active); }, ["Ctrl+S"], () => _active is not null);
+        Add("file.save", "Menu.File.Save", () => { _cellEditCheckpoint?.Invoke(); if (_active is not null) _ = SaveAsync(_active); }, ["Ctrl+S"], () => _active is not null);
         Add("file.saveAs", "Menu.File.SaveAs", () => { if (_active is not null) _ = SaveAsync(_active, saveAs: true); }, ["F12", "Ctrl+Alt+S"]);
-        Add("file.saveAll", "Menu.File.SaveAll", () => _ = SaveAllAsync(), ["Ctrl+Shift+S"], () => _files.Documents.Any(doc => doc.IsDirty));
+        Add("file.saveAll", "Menu.File.SaveAll", () => { _cellEditCheckpoint?.Invoke(); _ = SaveAllAsync(); }, ["Ctrl+Shift+S"], () => _files.Documents.Any(doc => doc.IsDirty));
         Add("file.close", "Menu.File.Close", () => { if (_active is not null) CloseByUser(_active); }, ["Ctrl+W", "Ctrl+F4"], () => _active is not null);
         Add("file.closeAll", "Menu.File.CloseAll", () => _ = CloseManyAsync(_files.Documents), ["Ctrl+Shift+W"]);
         Add("file.closeOthers", "Menu.File.CloseOthers", () => _ = CloseManyAsync(_files.Documents.Where(d => !ReferenceEquals(d, _active))));

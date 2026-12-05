@@ -139,6 +139,15 @@ public sealed partial class EditorDocument : ObservableObject
 
     // View state restored when the document is shown again.
     public int CaretOffset { get; set; }
+    /// <summary>The other end of the selection (the caret is one end); equal to <see cref="CaretOffset"/> without one.</summary>
+    public int SelectionAnchor { get; set; }
+    /// <summary>
+    /// The first line in view and how far down into it the view starts (0: not known; then <see cref="VerticalOffset"/>).
+    /// A pixel offset alone points elsewhere when the document is shown again: the heights of wrapped lines that
+    /// were scrolled past are estimates again until they are drawn.
+    /// </summary>
+    public int TopLine { get; set; }
+    public double TopLineOffset { get; set; }
     public double VerticalOffset { get; set; }
     public double HorizontalOffset { get; set; }
 

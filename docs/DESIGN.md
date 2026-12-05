@@ -156,6 +156,15 @@ test builds away from the running app's folder.
 - **The current file's header** (name and folder above the editor) is larger than the rest of the chrome (name 15 px,
   folder 12.5 px, 34 px high): the open file is the reference point of the whole window, including the Git and Map
   tabs, so it must stand out.
+- **Back to a document, back to the same place**: the caret, the selection and the view come back exactly. The view
+  is kept as the first line in view and how far into it (not as a pixel offset): AvaloniaEdit forgets the measured
+  heights of wrapped lines when another document is shown, so the old pixel offset pointed tens of lines away. It is
+  set again after each layout until that line is first (a line not drawn yet counts as one row).
+- **Scrolling below the last line**: a document longer than the view scrolls until its last line is in the middle of
+  the view (user's choice, between Notepad++, which goes on until only the last line shows, and none at all). The
+  editor's own option gives a whole view of space; `EditorScroll.KeepOnText` holds it at half, as the offset changes.
+- **Syntax by extension only**: a file without an extension is plain text (looked up by "", it got a grammar that
+  coloured words such as "in" and "is").
 
 ---
 
@@ -245,7 +254,9 @@ copying a bold fragment must not produce visible stray stars on paste.
 **Lists** (`ListEdit`): Enter in an item starts the next one (the rest of the line moves into it), Shift+Enter adds a
 line inside the item indented to its text, Enter on an empty item ends the list. Ctrl+Enter / Ctrl+Shift+Enter (and
 the menus) insert an item below / above. An ordered list is renumbered only when it is numbered in sequence; a list
-written as `1. 1. 1.` keeps its numbers (fewer changed lines). Wrapped list items cannot get a hanging indent: Avalonia's
+written as `1. 1. 1.` keeps its numbers (fewer changed lines). **Tab right after the marker** (`- |`, `1. |`) nests the
+item under the one above it, indented to that item's text (as Markdown nests lists), with its continuation lines and
+nested items; Shift+Tab there takes it a level up. The first item of a list has nothing to nest under: Tab types. Wrapped list items cannot get a hanging indent: Avalonia's
 text formatter ignores paragraph indentation (verified; AvaloniaEdit's `WordWrapIndentation` has no effect), see §13.
 
 **Renumber items** (list menus, only in an ordered list) numbers the caret's list 1…N, keeping its delimiter and
@@ -261,6 +272,9 @@ the cell editor too; Ctrl+click elsewhere in a grid acts as a plain click (Avalo
 `PlainLinks` underlines and opens bare addresses the same way. Only web and mail addresses go to the system; paths
 open in the editor; nothing else is executed. AvaloniaEdit's own hyperlinks stay off (they would conflict with
 hidden markup and open any URI scheme).
+
+**Heading level on the status bar**: in the formatted view a heading's `##` is hidden, so the status bar shows the
+level of the caret's heading ("Heading 2").
 
 **Horizontal rules** (`---`, `***`, `___`; not a setext underline, not YAML front matter) are drawn as a line across
 the whole view; Backspace or Delete anywhere on it removes the whole line.
@@ -287,6 +301,9 @@ proportion to the amount of text, then single columns of width move between colu
 (wrapped as the grid wraps). Equal shares of the wide columns (the earlier rule) made a column of long descriptions as
 narrow as one of short notes, so its rows were tall and the notes half empty; equal shares are still used when they
 give a shorter table. The work is bounded, so typing in a large table stays quick.
+**While a cell is edited its column does not get narrower** than it has been during the edit (unless its text gets
+shorter): the best layout for each new text could take width from the column being typed into, which looked as if
+more text shrank it (a search over many tables found it often).
 - **Every character on its own columns.** A grid row is drawn run by run; a character drawn wider or narrower than the
   columns it is counted for (an emoji or symbol from a fallback font, a non-breaking hyphen) is drawn alone, made
   smaller to fit or centred: drawn inside a run, it pushed the rest of the run into the next characters ("(" over a
@@ -338,7 +355,8 @@ give a shorter table. The work is bounded, so typing in a large table stays quic
 - **Keys of the cell editor** (user's decision): Enter starts a new line in the cell (a `<br>`), as Shift+Enter does;
   Ctrl+Enter, Esc or a click elsewhere end the edit and keep it, like in a spreadsheet (Shift+Enter alone was not
   discoverable). Tab / Shift+Tab and an arrow at the edge of the text (before the first or after the last shown
-  character, on the first or last drawn line) go on to the neighbouring cell, still editing. A click on the menu or the
+  character, on the first or last drawn line) go on to the neighbouring cell, still editing. **Save (Ctrl+S) and Save all do not end the edit**: the cell's text is written into its row
+  and saved, and what is typed afterwards is an undo step of its own. A click on the menu or the
   toolbar does not end the edit: the style commands (bold, highlight, clear formatting…) apply to the text selected in
   the cell editor. Copy, paste and Select all also operate inside the cell editor. Copy balances style markers
   around the selection so pasted paragraphs keep their formatting. (The popup's light dismiss is not used: it swallowed the
@@ -577,6 +595,9 @@ device-independent pixels along that axis.
 - View → Secondary pane opens a passive, read-only editor. The open-files context menu chooses its document,
   and View → Swap main and secondary panes moves the secondary document into the main editor for editing.
   Two views of one file share its text and undo history, with independent caret and scroll positions.
+  Its header says "Read-only" in words (a padlock was not clear); typing, Delete or Paste there puts "This pane is
+  read-only. Edit the text in the main editor." on the status bar. Paste and Cut with the keyboard in that pane went
+  to the main editor, out of sight; they are refused there.
   HTML preview, the secondary editor, and comparison are mutually exclusive. Opening one closes the current mode
   so the window shows at most two document panes.
 - View → HTML preview (Ctrl+Shift+V, as in VS Code) renders the current file to the right of or below the text: an

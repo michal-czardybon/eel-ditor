@@ -35,6 +35,9 @@
           <TextBlock x:Name="StatusMessage" Classes="status" Foreground="{DynamicResource DimTextBrush}" TextTrimming="CharacterEllipsis" />
         </DockPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal">
+          <!-- The heading level of the caret's line (Markdown), e.g. "Heading 2". -->
+          <TextBlock x:Name="StatusHeading" Classes="status" IsVisible="False" />
+          <Border x:Name="StatusHeadingSep" Classes="statusSep" IsVisible="False" />
           <TextBlock x:Name="StatusPosition" Classes="status" />
           <Border Classes="statusSep" />
           <Button x:Name="StatusEol" Classes="status" />

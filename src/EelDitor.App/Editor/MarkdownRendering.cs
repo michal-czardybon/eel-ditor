@@ -475,6 +475,12 @@ public sealed class MarkdownView : IDisposable
 
     internal (int Line, int Cell, int Width)? DraftCellWidth { get; private set; }
 
+    /// <summary>
+    /// The column of the cell being edited in a grid and the widest it has been during the edit: it does not get
+    /// narrower while text is typed (see <see cref="TableWrap"/>.ColumnWidths).
+    /// </summary>
+    internal (int Line, int Cell, int Width)? KeptCellWidth { get; set; }
+
     internal void SetDraftCellWidth(int line, int cell, int width)
     {
         var draft = width > 0 ? (line, cell, width) : ((int, int, int)?)null;
@@ -1366,7 +1372,8 @@ internal sealed class TableGridGenerator(MarkdownView view) : VisualLineElementG
             var columns = TableWrap.ColumnTexts(table, view.Source, view.Model.GetLine);
             if (view.DraftCellWidth is { } draft && table.RowAtLine(draft.Line - 1) is not null && draft.Cell < columns.Length)
                 columns[draft.Cell].Natural = Math.Max(columns[draft.Cell].Natural, draft.Width);
-            _layouts[table.FirstLine] = layout = new TableGridLayout(TableWrap.ColumnWidths(columns, available), available);
+            (int, int)? keep = view.KeptCellWidth is { } kept && table.RowAtLine(kept.Line - 1) is not null ? (kept.Cell, kept.Width) : null;
+            _layouts[table.FirstLine] = layout = new TableGridLayout(TableWrap.ColumnWidths(columns, available, keep), available);
         }
         return layout;
     }

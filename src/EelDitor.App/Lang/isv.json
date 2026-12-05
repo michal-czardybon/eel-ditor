@@ -388,6 +388,8 @@
   "Menu.View.ZoomIn": "Uveliči",
   "Menu.View.ZoomOut": "Umenši",
   "Menu.View.ZoomReset": "Normalny razměr",
+  "Pane.ReadOnly": "Samo za čitanje",
+  "Pane.ReadOnlyTyping": "Toj pogled je samo za čitanje. Redaktuj tekst v glavnom pogledu.",
   "Panel.AllFormats": "Vse formaty",
   "Panel.CloseGroup": "Zatvori fajly iz togo kataloga",
   "Panel.CloseOtherGroups": "Zatvori fajly iz drugyh katalogov",

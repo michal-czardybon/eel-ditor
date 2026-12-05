@@ -1020,7 +1020,7 @@ public static class MarkdownCommands
     public static bool HandleTab(TextEditor editor, MarkdownView view, bool backwards)
     {
         if (editor.SelectionLength > 0 && editor.TextArea.Selection.IsMultiline) return false;
-        if (TableAtCaret(editor, view) is not var (table, _, _)) return false;
+        if (TableAtCaret(editor, view) is not var (table, _, _)) return editor.SelectionLength == 0 && IndentListItem(editor, view, backwards);
         var line = editor.Document.GetLineByOffset(editor.CaretOffset);
         var target = TableEditor.AdjacentCell(table, view.Source, line.LineNumber - 1, editor.CaretOffset - line.Offset, !backwards);
         if (target is null)
@@ -1036,6 +1036,74 @@ public static class MarkdownCommands
         editor.SelectionLength = 0;
         editor.CaretOffset = dl.Offset + target.Value.Column;
         return true;
+    }
+
+    /// <summary>
+    /// Tab right after a list marker ("- |", "1. |", "- [ ] |"): the item goes one level deeper, under the item
+    /// above it (indented to that item's text, as Markdown nests lists), with its own continuation lines and nested
+    /// items. Shift+Tab there takes it one level up. False elsewhere (Tab types as usual), for the first item of a
+    /// list (it has nothing to nest under) and for items in quotes.
+    /// </summary>
+    public static bool IndentListItem(TextEditor editor, MarkdownView view, bool outdent)
+    {
+        var doc = editor.Document;
+        var line = doc.GetLineByOffset(editor.CaretOffset);
+        if (view.RenderFor(line).Kind is not (MdLineKind.Normal or MdLineKind.Heading)) return false;
+        string text = doc.GetText(line);
+        if (ListEdit.Parse(text) is not { } item || item.Prefix.Any(c => c is not (' ' or '\t'))) return false;
+        if (editor.CaretOffset - line.Offset != item.ContentStart) return false;
+        var lines = AllLines(doc);
+        int index = line.LineNumber - 1;
+        int newIndent;
+        if (!outdent)
+        {
+            // The item above at the same level: this one goes under its text.
+            int above = -1;
+            for (int i = index - 1; i >= 0; i--)
+            {
+                if (lines[i].Trim().Length == 0) continue;
+                if (ListEdit.Parse(lines[i]) is not { } other) { if (IndentOf(lines[i]) <= item.Indent) break; continue; }
+                if (other.Indent < item.Indent) break;
+                if (other.Indent == item.Indent) { above = i; break; }
+            }
+            if (above < 0) return false;
+            var parent = ListEdit.Parse(lines[above])!;
+            newIndent = parent.Indent + parent.Marker.Length + parent.Space.Length;
+        }
+        else
+        {
+            if (item.Indent == 0) return false;
+            // The nearest item above with less indentation: this one goes to its level.
+            newIndent = 0;
+            for (int i = index - 1; i >= 0; i--)
+                if (ListEdit.Parse(lines[i]) is { } other && other.Indent < item.Indent) { newIndent = other.Indent; break; }
+        }
+        int delta = newIndent - item.Indent;
+        int last = ListEdit.ItemEnd(lines, index);
+        int caretInLine = editor.CaretOffset - line.Offset + delta;
+        using (doc.RunUpdate())
+            for (int n = last; n >= index; n--)
+            {
+                var l = doc.GetLineByNumber(n + 1);
+                string t = doc.GetText(l);
+                if (t.Trim().Length == 0) continue;
+                if (delta > 0) doc.Insert(l.Offset, new string(' ', delta));
+                else
+                {
+                    int remove = 0;
+                    while (remove < -delta && remove < t.Length && t[remove] == ' ') remove++;
+                    if (remove > 0) doc.Remove(l.Offset, remove);
+                }
+            }
+        editor.CaretOffset = doc.GetLineByNumber(index + 1).Offset + caretInLine;
+        return true;
+    }
+
+    private static int IndentOf(string line)
+    {
+        int n = 0;
+        while (n < line.Length && line[n] == ' ') n++;
+        return n;
     }
 
     /// <summary>

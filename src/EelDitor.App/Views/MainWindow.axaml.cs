@@ -315,7 +315,7 @@ public partial class MainWindow : Window
     private void ConfigureEditor()
     {
         Editor.Document = _emptyDocument;
-        EditorScroll.KeepOnText(Editor);
+        EditorScroll.KeepOnText(Editor, halfPageBelow: true);
         SymbolWeight.Install(Editor.TextArea.TextView);
         Editor.FontFamily = new FontFamily(_settings.FontFamily);
         SymbolWidths.Use(Editor.FontFamily);
@@ -330,7 +330,8 @@ public partial class MainWindow : Window
         o.HighlightCurrentLine = _settings.HighlightCurrentLine;
         o.EnableHyperlinks = false;
         o.EnableEmailHyperlinks = false;
-        o.AllowScrollBelowDocument = false;
+        // Up to half a view below the last line (held there by KeepOnText).
+        o.AllowScrollBelowDocument = true;
         // Marks for spaces, tabs and line ends are drawn outside the text layout (AvaloniaEdit's own changed line
         // heights and the width of headings).
         _whitespaceMarks = new EelDitor.App.Editor.WhitespaceMarks(Editor) { Spaces = _settings.ShowSpacesAndTabs, LineEnds = _settings.ShowEndOfLine };
@@ -427,8 +428,17 @@ public partial class MainWindow : Window
         if (_active is not null)
         {
             _active.CaretOffset = Editor.CaretOffset;
+            // The selection comes back too (a rectangular one as a plain range).
+            _active.SelectionAnchor = Editor.SelectionLength == 0 ? Editor.CaretOffset
+                : Editor.CaretOffset == Editor.SelectionStart ? Editor.SelectionStart + Editor.SelectionLength : Editor.SelectionStart;
             _active.VerticalOffset = Editor.VerticalOffset;
             _active.HorizontalOffset = Editor.HorizontalOffset;
+            var tv = Editor.TextArea.TextView;
+            if (tv.GetDocumentLineByVisualTop(tv.VerticalOffset) is { } topLine)
+            {
+                _active.TopLine = topLine.LineNumber;
+                _active.TopLineOffset = tv.VerticalOffset - tv.GetVisualTopByDocumentLine(topLine.LineNumber);
+            }
         }
 
         _markdown?.Dispose();
@@ -453,13 +463,11 @@ public partial class MainWindow : Window
         ApplySyntax(doc);
         ApplyCyrillicView(doc);
         Editor.WordWrap = _settings.WordWrap && !doc.IsLarge;
-        Editor.CaretOffset = Math.Clamp(doc.CaretOffset, 0, doc.Document.TextLength);
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (!ReferenceEquals(_active, doc)) return;
-            Editor.SetVerticalOffset(doc.VerticalOffset);
-            Editor.SetHorizontalOffset(doc.HorizontalOffset);
-        }, DispatcherPriority.Background);
+        int caret = Math.Clamp(doc.CaretOffset, 0, doc.Document.TextLength);
+        int anchor = Math.Clamp(doc.SelectionAnchor, 0, doc.Document.TextLength);
+        Editor.CaretOffset = caret;
+        if (anchor != caret) Editor.TextArea.Selection = AvaloniaEdit.Editing.Selection.Create(Editor.TextArea, anchor, caret);
+        RestoreScroll(doc, attempts: 4);
 
         SyncTreeSelection();
         UpdateTitle();
@@ -471,6 +479,35 @@ public partial class MainWindow : Window
         UpdateGitPanel();
         ScanConflicts();
         UpdateTableTools();
+    }
+
+    /// <summary>
+    /// Scrolls a document shown again to the line that was first in view. The heights of lines not drawn yet are
+    /// estimates, so the offset can be cut short (near the end of a long wrapped document) until the lines in view
+    /// are laid out: it is set again after each layout, a few times, until the line is first in view.
+    /// </summary>
+    private void RestoreScroll(EditorDocument doc, int attempts)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(_active, doc)) return;
+            var tv = Editor.TextArea.TextView;
+            bool byLine = doc.TopLine is > 0 && doc.TopLine <= doc.Document.LineCount;
+            double target = doc.VerticalOffset;
+            if (byLine)
+            {
+                // A wrapped line not drawn yet counts as one row: the view goes to its start first, so that it is
+                // measured, and to the place inside it on the next attempt.
+                double lineTop = tv.GetVisualTopByDocumentLine(doc.TopLine);
+                double lineHeight = doc.TopLine < doc.Document.LineCount ? tv.GetVisualTopByDocumentLine(doc.TopLine + 1) - lineTop : double.MaxValue;
+                target = lineTop + (doc.TopLineOffset < lineHeight ? doc.TopLineOffset : 0);
+            }
+            Editor.SetVerticalOffset(target);
+            Editor.SetHorizontalOffset(doc.HorizontalOffset);
+            if (!byLine || attempts <= 1) return;
+            Editor.UpdateLayout();
+            if (Math.Abs(tv.VerticalOffset - (tv.GetVisualTopByDocumentLine(doc.TopLine) + doc.TopLineOffset)) > 1) RestoreScroll(doc, attempts - 1);
+        }, DispatcherPriority.Background);
     }
 
     private CyrillicViewGenerator? _cyrillicView;
@@ -582,7 +619,10 @@ public partial class MainWindow : Window
         if (doc.IsLarge && doc.SyntaxOverride is null || doc.SyntaxOverride == EditorDocument.PlainTextSyntax) return null;
         var lang = doc.SyntaxOverride is { } overrideId
             ? _textMateRegistry.GetAvailableLanguages().FirstOrDefault(l => l.Id == overrideId)
-            : doc.SyntaxPath is not { } path ? null : _textMateRegistry.GetLanguageByExtension(Path.GetExtension(path));
+            // A file without an extension is plain text: looked up by "", it got a grammar that coloured words
+            // such as "in" and "is" as keywords.
+            : doc.SyntaxPath is not { } path || Path.GetExtension(path).Length == 0 ? null
+            : _textMateRegistry.GetLanguageByExtension(Path.GetExtension(path));
         if (lang is null) return null;
         syntaxName = lang.Aliases?.FirstOrDefault() ?? lang.Id;
         return _textMateRegistry.GetScopeByLanguageId(lang.Id);
@@ -836,6 +876,10 @@ public partial class MainWindow : Window
         }
         StatusPosition.Text = Loc.T("Status.Position", caret.Line, caret.Column, selChars, selLines);
         StatusInsert.Text = area.OverstrikeMode ? "OVR" : "INS";
+        // A heading's level is not visible in the formatted view (its "##" is hidden): it is shown here.
+        int level = Editor.Document == _emptyDocument ? 0 : HeadingLevelAtCaret;
+        StatusHeading.IsVisible = StatusHeadingSep.IsVisible = level > 0;
+        if (level > 0) StatusHeading.Text = Loc.T("Menu.Md.H" + Math.Min(level, 6));
     }
 
     internal void ReportError(Exception ex) =>

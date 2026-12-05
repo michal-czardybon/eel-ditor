@@ -37,6 +37,12 @@ public partial class MainWindow
 {
     private Border? _cellEditorHost;
     private Action? _endCellEdit;
+
+    /// <summary>
+    /// Writes the cell being edited into its row for a save, keeping the edit open (null when no cell is edited).
+    /// What is typed after the save is an undo step of its own.
+    /// </summary>
+    private Action? _cellEditCheckpoint;
     private TextEditor? _cellEditor;
     private WhitespaceMarks? _cellWhitespaceMarks;
     private MarkdownView? _cellView;
@@ -298,6 +304,8 @@ public partial class MainWindow
         bool liveChanged = false;
         // In place: the whole edit is one undo step (each change is written into the row as it is typed).
         if (inPlace) mainDoc.UndoStack.StartUndoGroup();
+        // Typing does not make the column narrower than it has been during this edit.
+        if (inPlace) view.KeptCellWidth = (lineNumber, cellIndex, gridColumns!.Value);
 
         bool saved = false, cancelled = false;
         // Saves; false when the text cannot be written without breaking the table (the editor stays open and says why).
@@ -372,6 +380,7 @@ public partial class MainWindow
                 && view.GridLayout(t) is { } grid && cellIndex < grid.Widths.Length)
             {
                 currentColumns = grid.Widths[cellIndex];
+                if (currentColumns > (view.KeptCellWidth?.Width ?? 0)) view.KeptCellWidth = (lineNumber, cellIndex, currentColumns);
                 if (cellLayout.Columns != currentColumns)
                 {
                     cellLayout.Columns = currentColumns;
@@ -428,9 +437,25 @@ public partial class MainWindow
             }, DispatcherPriority.Background);
         };
         mainView.ScrollOffsetChanged += scrolled;
+        _cellEditCheckpoint = () =>
+        {
+            // The text that cannot go into the row stays in the editor with its reason shown; the file is saved without it.
+            if (!Write(editor.Document.Text)) return;
+            if (inPlace)
+            {
+                // The saved state ends the undo step; what follows is a new one (it would otherwise make the
+                // document unsaved again when the edit ends).
+                mainDoc.UndoStack.EndUndoGroup();
+                mainDoc.UndoStack.StartUndoGroup();
+            }
+            originalLine = mainDoc.GetText(mainDoc.GetLineByNumber(lineNumber));
+            original = committed;
+            liveChanged = false;
+        };
         _endCellEdit = () =>
         {
             _endCellEdit = null;
+            _cellEditCheckpoint = null;
             // Hand focus back before detaching the focused overlay, so Avalonia does not choose the menu.
             if (host.IsKeyboardFocusWithin && Editor.IsEffectivelyVisible) Editor.TextArea.Focus();
             _cellEditorHost = null;
@@ -442,6 +467,7 @@ public partial class MainWindow
             if (inPlace)
             {
                 view.SetDraftCellWidth(lineNumber, cellIndex, 0);
+                view.KeptCellWidth = null;
                 view.SetCellEditorRowHeight(lineNumber, 0);
             }
             // Clicking elsewhere saves, like in a spreadsheet; if that is impossible, the edit is dropped and reported.

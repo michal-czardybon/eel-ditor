@@ -388,6 +388,8 @@
   "Menu.View.ZoomIn": "Powiększ",
   "Menu.View.ZoomOut": "Pomniejsz",
   "Menu.View.ZoomReset": "Domyślny rozmiar",
+  "Pane.ReadOnly": "Tylko do odczytu",
+  "Pane.ReadOnlyTyping": "Ten panel jest tylko do odczytu. Edytuj tekst w głównym edytorze.",
   "Panel.AllFormats": "Wszystkie formaty",
   "Panel.CloseGroup": "Zamknij pliki z tego katalogu",
   "Panel.CloseOtherGroups": "Zamknij pliki z pozostałych katalogów",

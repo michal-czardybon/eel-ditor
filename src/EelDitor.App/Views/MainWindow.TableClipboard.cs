@@ -100,6 +100,7 @@ public partial class MainWindow
 
     private async Task PasteAsync()
     {
+        if (RefuseInSecondaryPane()) return;
         if (_diffView is { } diff)
         {
             if (!diff.ActiveEditor.IsReadOnly) diff.ActiveEditor.Paste();
@@ -198,6 +199,7 @@ public partial class MainWindow
     /// <param name="converted">Text to paste instead of the clipboard's (the Markdown made from Word's HTML).</param>
     private async Task PasteTextAsync(string? converted = null)
     {
+        if (converted is null && RefuseInSecondaryPane()) return;
         var editor = _diffView?.ActiveEditor ?? Editor;
         var document = editor.Document;
         if (editor.IsReadOnly) return;

@@ -87,7 +87,7 @@ public static class TableWrap
         public int Amount { get; set; }
     }
 
-    /// <summary>The text of every column of a table (header and body rows), for <see cref="ColumnWidths(IReadOnlyList{ColumnText}, int)"/>.</summary>
+    /// <summary>The text of every column of a table (header and body rows), for ColumnWidths.</summary>
     public static ColumnText[] ColumnTexts(MarkdownTable table, ILineSource source, Func<int, LineRender> render)
     {
         var columns = Enumerable.Range(0, table.ColumnCount).Select(_ => new ColumnText()).ToArray();
@@ -128,8 +128,11 @@ public static class TableWrap
     /// of each row, wrapped as the grid wraps it), which helps rows with one long cell.</item>
     /// <item>The old equal shares are kept when they still give a shorter table.</item>
     /// </list>
+    /// <paramref name="keep"/>: a column that must not get narrower than the given width (up to its natural width),
+    /// the column of the cell being edited: as text was typed into it, the best layout for the table could make it
+    /// narrower again, which looked as if the typing shrank the column.
     /// </summary>
-    public static int[] ColumnWidths(IReadOnlyList<ColumnText> columns, int available)
+    public static int[] ColumnWidths(IReadOnlyList<ColumnText> columns, int available, (int Column, int Width)? keep = null)
     {
         int n = columns.Count;
         var natural = columns.Select(c => Math.Max(1, c.Natural)).ToArray();
@@ -140,6 +143,12 @@ public static class TableWrap
         int fair = Math.Max(MinColumnWidth, content / n);
         var min = Enumerable.Range(0, n)
             .Select(c => Math.Min(natural[c], Math.Max(MinColumnWidth, Math.Min(columns[c].LongestWord, fair)))).ToArray();
+        if (keep is { } k && k.Column >= 0 && k.Column < n)
+        {
+            int kept = Math.Min(natural[k.Column], k.Width);
+            // Only while the other columns keep their minimum.
+            if (min.Sum() - min[k.Column] + kept <= content) min[k.Column] = Math.Max(min[k.Column], kept);
+        }
         if (min.Sum() > content) return equal; // very narrow
         var amount = columns.Select(c => Math.Max(1.0, c.Amount)).ToArray();
 
@@ -162,7 +171,8 @@ public static class TableWrap
         }
 
         Improve(columns, widths, min, natural);
-        return Height(columns, equal) < Height(columns, widths) ? equal : widths;
+        bool equalKeeps = keep is not { } kc || kc.Column < 0 || kc.Column >= n || equal[kc.Column] >= min[kc.Column];
+        return equalKeeps && Height(columns, equal) < Height(columns, widths) ? equal : widths;
     }
 
     /// <summary>How many lines a cell's line takes, wrapped at <paramref name="width"/> as <see cref="WrapRanges"/> does.</summary>

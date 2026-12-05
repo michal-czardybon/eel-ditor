@@ -388,6 +388,8 @@
   "Menu.View.ZoomIn": "Zoom in",
   "Menu.View.ZoomOut": "Zoom out",
   "Menu.View.ZoomReset": "Reset zoom",
+  "Pane.ReadOnly": "Read-only",
+  "Pane.ReadOnlyTyping": "This pane is read-only. Edit the text in the main editor.",
   "Panel.AllFormats": "All formats",
   "Panel.CloseGroup": "Close files from this folder",
   "Panel.CloseOtherGroups": "Close files from other folders",

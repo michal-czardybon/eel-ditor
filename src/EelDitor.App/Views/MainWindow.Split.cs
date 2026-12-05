@@ -105,6 +105,17 @@ public partial class MainWindow
         else if ((_secondaryDocument ?? _active) is { } doc) OpenSecondaryPane(doc);
     }
 
+    /// <summary>
+    /// With the keyboard in the read-only secondary pane, Paste and Cut went to the main editor, out of sight: they
+    /// are refused there, and the status bar says why.
+    /// </summary>
+    private bool RefuseInSecondaryPane()
+    {
+        if (_secondaryEditor is not { IsKeyboardFocusWithin: true }) return false;
+        SetStatusMessage(Loc.T("Pane.ReadOnlyTyping"));
+        return true;
+    }
+
     internal void OpenSecondaryPane(EditorDocument doc)
     {
         if (_secondaryEditor is not null && ReferenceEquals(doc, _secondaryDocument)) return;
@@ -119,7 +130,7 @@ public partial class MainWindow
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Visible,
             };
-            EditorScroll.KeepOnText(editor);
+            EditorScroll.KeepOnText(editor, halfPageBelow: true);
             SymbolWeight.Install(editor.TextArea.TextView);
             _secondaryMarks = new WhitespaceMarks(editor);
             _secondaryTextMate = editor.InstallTextMate(_textMateRegistry);
@@ -129,6 +140,17 @@ public partial class MainWindow
                 Zoom(e.Delta.Y > 0 ? 1 : -1);
                 e.Handled = true;
             }, RoutingStrategies.Tunnel);
+            // Typing into the read-only pane did nothing, without a word why: the status bar says so.
+            editor.TextArea.AddHandler(TextInputEvent, (_, e) =>
+            {
+                if (!string.IsNullOrEmpty(e.Text)) SetStatusMessage(Loc.T("Pane.ReadOnlyTyping"));
+            }, RoutingStrategies.Tunnel);
+            editor.TextArea.AddHandler(KeyDownEvent, (_, e) =>
+            {
+                bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+                if (e.Key is Key.Back or Key.Delete or Key.Enter && !ctrl || ctrl && e.Key is Key.V or Key.X)
+                    SetStatusMessage(Loc.T("Pane.ReadOnlyTyping"));
+            }, RoutingStrategies.Tunnel, handledEventsToo: true);
             var header = _secondaryHeader = new DocumentPaneHeader();
             header.ShowReadOnlyIndicator();
             header.CloseButton.Click += (_, _) => CloseSecondaryPane();
