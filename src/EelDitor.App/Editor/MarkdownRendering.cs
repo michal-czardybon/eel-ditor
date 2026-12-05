@@ -298,11 +298,51 @@ public sealed class MarkdownView : IDisposable
             _editor.Select(start, 0);
         }
         if (ApplyPendingStyle(e.Text)) { e.Handled = true; EndLineBreakUndoGroup(); return; }
+        // Enter inside a table row shown as text: a line break in the cell (<br>, as in the cell editor). A real one
+        // split the row, and the table with it.
+        if (e.Text is "\n" or "\r\n" or "\r" && LineBreakInRow() is { } br)
+        {
+            e.Handled = true;
+            if (br)
+            {
+                int at = _editor.CaretOffset;
+                _document.Insert(at, "<br>");
+                _editor.CaretOffset = at + 4;
+            }
+            EndLineBreakUndoGroup();
+            return;
+        }
         // Enter inside bold, italic…: the markers are closed and reopened around the break.
         if (e.Text.Contains('\n') && MarkdownCommands.PrepareLineBreakInStyle(_editor, this)) return;
-        MarkdownCommands.AdjustCaretForTyping(_editor, this, e.Text);
+        // Right after a marker typed by hand the text goes after it: "2*3*" + "4" is "2*3*4", not "2*34*" (typing
+        // right after a styled word extends its style only when the marker was there before).
+        bool afterTypedMarker = _typedMarkerEnd == _editor.CaretOffset && ReferenceEquals(_typedMarkerVersion, _document.Version);
+        if (!afterTypedMarker) MarkdownCommands.AdjustCaretForTyping(_editor, this, e.Text);
         MarkdownCommands.EnsureTypingShowsAsTyped(_editor, this, e.Text);
+        _typedCheck = MarkdownCommands.TypingCheck(_editor, this, e.Text);
     }
+
+    /// <summary>
+    /// Enter on a table row: true inside a cell (a &lt;br&gt; goes in), false on the separator row (nothing happens),
+    /// null at the very start or end of the row or off a table (an ordinary line break).
+    /// </summary>
+    private bool? LineBreakInRow()
+    {
+        var line = _document.GetLineByOffset(_editor.CaretOffset);
+        if (Model.TableAtLine(line.LineNumber - 1)?.RowAtLine(line.LineNumber - 1) is not { } row) return null;
+        int col = _editor.CaretOffset - line.Offset;
+        string text = _document.GetText(line);
+        if (col == 0 || col >= text.TrimEnd().Length || col <= text.Length - text.TrimStart().Length) return null;
+        if (row.Kind == MdLineKind.TableSeparator) return false;
+        return row.Cells.Any(c => col >= c.Start && col <= c.End) ? true : null;
+    }
+
+    /// <summary>Where the last typed marker character ends, and the document version right after it was typed.</summary>
+    private int _typedMarkerEnd = -1;
+    private AvaloniaEdit.Document.ITextSourceVersion? _typedMarkerVersion;
+
+    /// <summary>What the line must show once the typed text is in (see <see cref="MarkdownCommands.TypingCheck"/>).</summary>
+    private MarkdownCommands.TypedText? _typedCheck;
 
     private bool _lineBreakUndoGroup;
 
@@ -394,10 +434,17 @@ public sealed class MarkdownView : IDisposable
 
     private void OnTextEntered(object? sender, TextInputEventArgs e)
     {
+        var check = _typedCheck;
+        _typedCheck = null;
+        // A letter or space that made stars shown as text work as markers ("a ** b" + "x" in between): escaped.
+        if (check is not null && !_editor.IsReadOnly) MarkdownCommands.KeepTypedTextShown(_editor, this, check);
         EndLineBreakUndoGroup();
         if (string.IsNullOrEmpty(e.Text) || _editor.IsReadOnly) return;
         // The caret follows the removed markers by itself (the document moves it).
         MarkdownCommands.MergeAdjacentSpans(_document, this, _document.GetLineByOffset(_editor.CaretOffset).LineNumber);
+        bool marker = MarkdownCommands.IsMarkerText(e.Text);
+        _typedMarkerEnd = marker ? _editor.CaretOffset : -1;
+        _typedMarkerVersion = marker ? _document.Version : null;
     }
 
     /// <summary>Directory that relative image paths and links are resolved against (the file's folder).</summary>

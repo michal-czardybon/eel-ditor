@@ -830,7 +830,7 @@ public static class MarkdownCommands
             // A marker left showing: moved over a space, or the style dropped (the text stays).
             var firstLine = doc.GetLineByNumber(line.LineNumber);
             string now = doc.GetText(firstLine);
-            if (RepairMarkers(now, expFirst, parse) is { } repaired && repaired != now)
+            if ((EscapeRevealed(now, expFirst, parse) ?? RepairMarkers(now, expFirst, parse)) is { } repaired && repaired != now)
             {
                 ReplaceDifference(doc, firstLine.Offset, now, repaired);
                 if (single) editor.CaretOffset = firstLine.Offset + CaretAtVisible(repaired, parse, v + firstShown.Length);
@@ -839,7 +839,7 @@ public static class MarkdownCommands
             {
                 var lastLine = doc.GetLineByNumber(endLine);
                 now = doc.GetText(lastLine);
-                if (RepairMarkers(now, expLast, parse) is { } repairedLast && repairedLast != now)
+                if ((EscapeRevealed(now, expLast, parse) ?? RepairMarkers(now, expLast, parse)) is { } repairedLast && repairedLast != now)
                     ReplaceDifference(doc, lastLine.Offset, now, repairedLast);
                 lastLine = doc.GetLineByNumber(endLine);
                 editor.CaretOffset = lastLine.Offset + CaretAtVisible(doc.GetText(lastLine), parse, lastShown.Length);
@@ -1196,7 +1196,20 @@ public static class MarkdownCommands
         // Joining two lines: checked like any other deletion ("**Uwaga:**" + "tekst" would show the stars).
         if (JoinLines(editor, view, line, backwards ? SkipHiddenBackward(render, col) == 0 : SkipHiddenForward(render, col) >= line.Length, backwards))
             return true;
-        if (render.Hidden.Count == 0) return false;
+        if (render.Hidden.Count == 0)
+        {
+            // No markup yet, but deleting a space between lone stars can make some ("a * b * c" → "a *b* c").
+            int at = backwards ? col - 1 : col;
+            if (at < 0 || at >= text.Length || IsMarkerChar(text[at]) || text.IndexOfAny(MarkerChars.ToCharArray()) < 0
+                || view.Model.TableAtLine(line.LineNumber - 1) is not null && view.TablesAsGrid) return false;
+            var lineParse = ParserFor(view, doc, line.LineNumber);
+            string plain = text.Remove(at, 1), expected = InlineStyleEdit.Visible(text, render).Text.Remove(at, 1);
+            if (lineParse(plain) is not { } after || InlineStyleEdit.Visible(plain, after).Text == expected
+                || EscapeRevealed(plain, expected, lineParse) is not { } escaped) return false;
+            ReplaceDifference(doc, line.Offset, text, escaped);
+            editor.CaretOffset = line.Offset + CaretBeforeEscape(escaped, lineParse, at);
+            return true;
+        }
 
         int target = backwards ? SkipHiddenBackward(render, col) : SkipHiddenForward(render, col);
         int charCol = backwards ? target - 1 : target;
@@ -1257,8 +1270,9 @@ public static class MarkdownCommands
         static bool Plain(LineRender r) => r.Kind is MdLineKind.Normal or MdLineKind.Heading && r.TableIndex < 0;
         var r1 = view.RenderFor(first);
         var r2 = view.RenderFor(second);
-        if (!Plain(r1) || !Plain(r2) || r1.Hidden.Count == 0 && r2.Hidden.Count == 0) return false;
+        if (!Plain(r1) || !Plain(r2)) return false;
         string t1 = doc.GetText(first), t2 = doc.GetText(second);
+        if (r1.Hidden.Count == 0 && r2.Hidden.Count == 0) return false;
         // What the joined line must show: both lines' text (the second one's inline markup only: a heading's "## "
         // is text in the middle of a line).
         string shown1 = InlineStyleEdit.Visible(t1, r1).Text;
@@ -1266,6 +1280,8 @@ public static class MarkdownCommands
         string joined = t1 + t2;
         var parse = InlineStyleEdit.LineParser;
         if (parse(joined) is { } r && InlineStyleEdit.Visible(joined, r).Text == shown1 + shown2) return false;
+        // Markers that start working once the lines are one ("**one" + "two**", bold broken over a line by another
+        // editor) are left to work: joining is how such a style is mended.
         if (RepairMarkers(joined, shown1 + shown2, parse) is not { } repaired) return false;
         doc.Replace(first.Offset, second.EndOffset - first.Offset, repaired);
         editor.CaretOffset = first.Offset + CaretAtVisible(repaired, parse, shown1.Length);
@@ -1403,6 +1419,9 @@ public static class MarkdownCommands
         // "r *[x]*" without the space) with that span's markers removed: the same text, without visible markers.
         if (RepairMarkers(text.Remove(charCol, 1), expected, parse) is { } repaired)
             return (repaired, CaretAtVisible(repaired, parse, v));
+        // 5. Characters that showed as text became markers ("a * b *c" without the space): they are escaped.
+        if (EscapeRevealed(text.Remove(charCol, 1), expected, parse) is { } escaped)
+            return (escaped, CaretBeforeEscape(escaped, parse, v));
         return null;
     }
 
@@ -1530,6 +1549,45 @@ public static class MarkdownCommands
         return null;
     }
 
+    /// <summary>
+    /// The opposite of <see cref="RepairMarkers"/>: a line whose edit made characters that showed as text work as
+    /// markers ("a * b * c" without the spaces is "a *b* c", in italic: the stars vanished). The markers of the span
+    /// that came into being are escaped ("a \*b\* c"), so that the line shows <paramref name="expected"/>, the text
+    /// it showed with the edit. Null when no span (or pair of spans) escaped does that.
+    /// </summary>
+    internal static string? EscapeRevealed(string text, string expected, Func<string, LineRender?> parse)
+    {
+        if (parse(text) is not { } r) return null;
+        bool MarkerRun(HiddenRange h) => h.Length > 0 && text.AsSpan(h.Start, h.Length).IndexOfAnyExcept("*_~=`^") < 0;
+        var spans = r.Styles
+            .Select(s => (Open: r.Hidden.LastOrDefault(h => h.End == s.Start), Close: r.Hidden.FirstOrDefault(h => h.Start == s.End)))
+            .Where(p => MarkerRun(p.Open) && MarkerRun(p.Close)).Distinct().Take(12).ToList();
+        string Escaped(params HiddenRange[] runs)
+        {
+            var sb = new System.Text.StringBuilder(text);
+            foreach (int i in runs.SelectMany(h => Enumerable.Range(h.Start, h.Length)).Distinct().OrderByDescending(i => i)) sb.Insert(i, '\\');
+            return sb.ToString();
+        }
+        bool Shows(string t) => parse(t) is { } x && InlineStyleEdit.Visible(t, x).Text == expected;
+        foreach (var p in spans)
+            if (Escaped(p.Open, p.Close) is var one && Shows(one)) return one;
+        for (int i = 0; i < spans.Count; i++)
+            for (int j = i + 1; j < spans.Count; j++)
+                if (Escaped(spans[i].Open, spans[i].Close, spans[j].Open, spans[j].Close) is var two && Shows(two)) return two;
+        return null;
+    }
+
+    /// <summary>
+    /// <see cref="CaretAtVisible"/>, but before the hidden backslash of an escaped character (between the backslash
+    /// and its star the next typed letter would undo the escape).
+    /// </summary>
+    private static int CaretBeforeEscape(string text, Func<string, LineRender?> parse, int visible)
+    {
+        int col = CaretAtVisible(text, parse, visible);
+        if (col > 0 && col < text.Length && text[col - 1] == '\\' && parse(text) is { } r && r.IsHidden(col - 1)) col--;
+        return col;
+    }
+
     /// <summary>The column in <paramref name="text"/> before its visible character number <paramref name="visible"/>.</summary>
     private static int CaretAtVisible(string text, Func<string, LineRender?> parse, int visible)
     {
@@ -1573,7 +1631,7 @@ public static class MarkdownCommands
             }
             string now = doc.GetText(selLine);
             if (lineParse(now) is { } after && InlineStyleEdit.Visible(now, after).Text != expectedShown
-                && RepairMarkers(now, expectedShown, lineParse) is { } repaired)
+                && (RepairMarkers(now, expectedShown, lineParse) ?? EscapeRevealed(now, expectedShown, lineParse)) is { } repaired)
             {
                 // The deletion left a marker shown as text ("** linia"): moved over the space, or removed.
                 int caretCol = editor.CaretOffset - selLine.Offset, visibleCaret = 0;
@@ -1762,6 +1820,46 @@ public static class MarkdownCommands
         }
     }
 
+    /// <summary>What a line must show once the typed text is in it, and where the caret goes then (in shown characters).</summary>
+    public sealed record TypedText(int LineNumber, string Expected, int CaretVisible, Func<string, LineRender?> Parse);
+
+    /// <summary>The text is made of the characters that write Markdown markup (stars, tildes, tags…), typed on purpose.</summary>
+    public static bool IsMarkerText(string text) => text.Length > 0 && text.All(c => MarkerChars.Contains(c) || c is '>' or '/' or '[' or ']' or '(' or ')' or '\\');
+
+    /// <summary>
+    /// Before a letter, digit or space is inserted at the caret: what the line must show afterwards, when it holds
+    /// characters that could start working as markers ("a ** b" + "x" between the stars reads as italic "x"). Null
+    /// otherwise. Markers typed on purpose are not checked (typing "*b*" makes italic).
+    /// </summary>
+    public static TypedText? TypingCheck(TextEditor editor, MarkdownView view, string typed)
+    {
+        if (typed.Length == 0 || editor.SelectionLength > 0 || !typed.All(c => char.IsLetterOrDigit(c) || c == ' ')) return null;
+        var doc = editor.Document;
+        var line = doc.GetLineByOffset(editor.CaretOffset);
+        string text = doc.GetText(line);
+        if (text.IndexOfAny(MarkerChars.ToCharArray()) < 0) return null;
+        var render = view.RenderFor(line);
+        if (render.Kind is not (MdLineKind.Normal or MdLineKind.Heading or MdLineKind.TableBody or MdLineKind.TableHeader)) return null;
+        int col = editor.CaretOffset - line.Offset;
+        var (shown, _) = InlineStyleEdit.Visible(text, render);
+        int v = 0;
+        for (int i = 0; i < col; i++) if (!render.IsHidden(i)) v++;
+        return new TypedText(line.LineNumber, shown.Insert(v, typed), v + typed.Length, ParserFor(view, doc, line.LineNumber));
+    }
+
+    /// <summary>After the typed text is in: stars that it made work as markers are escaped, so the line shows as typed.</summary>
+    public static void KeepTypedTextShown(TextEditor editor, MarkdownView view, TypedText check)
+    {
+        var doc = editor.Document;
+        if (check.LineNumber > doc.LineCount) return;
+        var line = doc.GetLineByNumber(check.LineNumber);
+        string now = doc.GetText(line);
+        if (check.Parse(now) is not { } r || InlineStyleEdit.Visible(now, r).Text == check.Expected) return;
+        if (EscapeRevealed(now, check.Expected, check.Parse) is not { } escaped) return;
+        ReplaceDifference(doc, line.Offset, now, escaped);
+        editor.CaretOffset = line.Offset + CaretBeforeEscape(escaped, check.Parse, check.CaretVisible);
+    }
+
     /// <summary>
     /// Called after <see cref="AdjustCaretForTyping"/>: when the text typed at the caret would not show as typed
     /// there (a space before a closing "**", a letter between "**" and "**" of two neighbouring spans), the caret
@@ -1880,16 +1978,27 @@ public static class MarkdownCommands
         int headingStart = HeadingPrefix(whole, text) is { } hp2 ? hp2.End : -1;
         var spans = render.Styles.Where(s => s.Start < col && col < s.End && s.Start != headingStart && (s.Style & (SplittableStyles | MdStyle.Link)) != 0)
             .OrderBy(s => s.Start).ThenByDescending(s => s.End).ToList();
-        if (spans.Count == 0 || spans.Any(s => s.Style.HasFlag(MdStyle.Link))) return false;
+        if (spans.Count == 0) return false;
         int left = col, right = col;
         while (left > 0 && text[left - 1] == ' ') left--;
         while (right < text.Length && text[right] == ' ') right++;
         if (spans.Any(s => left <= s.Start || right >= s.End)) return false;
-        var markers = new List<string>();
+        var opens = new List<string>();
+        var closes = new List<string>();
         foreach (var s in spans)
         {
             var open = render.Hidden.LastOrDefault(h => h.End == s.Start);
             if (open.Length == 0) return false;
+            if (s.Style.HasFlag(MdStyle.Link))
+            {
+                // A link becomes two links to the same address ("[ab|cd](url)" → "[ab](url)" / "[cd](url)"); split
+                // as it was, its brackets and address showed.
+                var close = render.Hidden.FirstOrDefault(h => h.Start == s.End);
+                if (close.Length == 0 || text[open.Start] != '[') return false;
+                opens.Add(text[open.Start..open.End]);
+                closes.Add(text[close.Start..close.End]);
+                continue;
+            }
             char c = text[open.Start];
             string? marker = s.Style.HasFlag(MdStyle.Code) ? text[open.Start..open.End]
                 : (s.Style & MergeableStyles) switch
@@ -1902,9 +2011,10 @@ public static class MarkdownCommands
                     _ => null,
                 };
             if (marker is null) return false;
-            markers.Add(marker);
+            opens.Add(marker);
+            closes.Add(marker);
         }
-        string closing = string.Concat(Enumerable.Reverse(markers)), opening = string.Concat(markers);
+        string closing = string.Concat(Enumerable.Reverse(closes)), opening = string.Concat(opens);
         string first = text[..left] + closing, second = opening + text[right..];
         int a = VisibleBefore(left), b = VisibleBefore(right);
         if (!Same(first, 0, a) || !Same(second, b, shown.Length)) return false;

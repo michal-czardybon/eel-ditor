@@ -223,6 +223,20 @@ copying a bold fragment must not produce visible stray stars on paste.
   - **Drag and drop** of text within the document moves it like Cut and Paste (balanced markers, the same paste),
     and tells the drag source "copied" so that AvaloniaEdit does not delete the raw selection again; it moved the raw
     text, and a mouse selection easily takes in a zero-width `**` without its partner.
+  - **What shows as text stays text.** Deleting a space (or a selection, a word) or typing a letter or space must not
+    make stars shown as text start working as markers: `a * b * c` without its spaces would turn `b` italic and
+    the stars would vanish. Their span is escaped instead (`a \*b\* c`), in one undo step, in every view and the cell
+    editor. A pasted `*` next to a lone `*` stays a star too (pasted text shows as pasted). **Typed markers do
+    work** — typing `*b*` makes italic, the user writes Markdown — and what is typed right after a marker typed
+    by hand goes after it (`2*3*` + `4` stays `2*3*4`; the rule that a letter after a styled word extends the
+    style applies only when the marker was there before). Joining lines is the exception: `**one` + `two**`
+    (bold broken over a line by another editor, its stars showing) becomes bold, as the file meant.
+  - **Enter inside a link** gives two links to the same address (split, its brackets and address showed); **Enter
+    inside a table row** shown as text writes `<br>` in the cell (it split the row and broke the table), as the
+    cell editor does; at the very start or end of the row it is an ordinary line break, on the separator nothing.
+  - Not done (limitations): the editor reads emphasis line by line, so `**bold` / `text**` broken over two lines
+    of a paragraph (written by other editors) shows its stars until the lines are joined; a line typed as `***`
+    or `---` is a rule while it is so, and Backspace on it removes it whole.
   - The parser follows CommonMark's rule of 3 where a lone `*` meets `**` (either can open and close there): in
     `**ab*x*cd**` the first `*` opens the italic instead of half closing the bold (it showed `cd**`), and
     `***ab**cd**ef***` keeps `cd` italic, so taking bold off part of a bold italic word works. Longer runs are matched

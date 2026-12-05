@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.4.2
+
+- **FIXED:** Stars, tildes and equals signs shown as text no longer turn into formatting when a space between them is deleted or a letter is typed between them (`a * b * c` without its spaces stays as it is, instead of turning italic). A star pasted next to another stays a star.
+- **FIXED:** Text typed right after a marker typed by hand goes after it: typing `2*3*4` gives `2*3*4`, not `2*34*`.
+- **FIXED:** Enter inside a link gives two links to the same address instead of showing its brackets and address.
+- **FIXED:** Enter inside a table row shown as text adds a line break in the cell (`<br>`) instead of breaking the table.
+- **FIXED:** Joining two lines of bold broken over a line break by another editor (`**one` / `two**`) makes it bold.
+
 ## 0.4.1
 
 - **NEW:** Backspace on a table cell shown as a grid clears the cell and starts editing it, as in a spreadsheet. Delete still only clears.

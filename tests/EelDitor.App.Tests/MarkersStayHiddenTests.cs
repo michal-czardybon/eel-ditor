@@ -85,6 +85,130 @@ public class MarkersStayHiddenTests
     }
 
     [AvaloniaTheory]
+    // Characters that showed as text must not turn into markers when a space between them goes: the stars,
+    // tildes or equals signs stay visible (escaped) instead of the text suddenly turning italic.
+    [InlineData("a * b * c", "* b", 2, PhysicalKey.Backspace, "a *b * c")]
+    [InlineData("a *b * c", " * c", 0, PhysicalKey.Delete, "a \\*b\\* c")]
+    [InlineData("x ~a ~ y", " ~ y", 0, PhysicalKey.Delete, "x \\~a\\~ y")]
+    [InlineData("x ==a == y", " == y", 0, PhysicalKey.Delete, "x \\=\\=a\\=\\= y")]
+    // The same next to real markup on the line.
+    [InlineData("**b** a *b * c", " * c", 0, PhysicalKey.Delete, "**b** a \\*b\\* c")]
+    public void DeletingASpace_DoesNotTurnShownStarsIntoMarkers(string source, string at, int delta, PhysicalKey key, string expected)
+    {
+        var (w, d) = Open(source);
+        w.Editor.CaretOffset = d.Document.Text.IndexOf(at, StringComparison.Ordinal) + delta;
+        Key(w, key);
+        Assert.Equal(expected, Text(d));
+        d.Document.UndoStack.Undo();
+        Assert.Equal(source, Text(d));             // one undo step
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void DeletingASelection_DoesNotTurnShownStarsIntoMarkers()
+    {
+        var (w, d) = Open("a *b c *d");
+        w.Editor.Select(4, 3);                      // " c "
+        Key(w, PhysicalKey.Delete);
+        Assert.Equal("a \\*b\\*d", Text(d));
+        w.Close();
+    }
+
+    private static void TypeChars(MainWindow w, string text)
+    {
+        w.Editor.TextArea.Focus();
+        foreach (char c in text)
+        {
+            w.Editor.TextArea.PerformTextInput(c.ToString());
+            Settle();
+        }
+    }
+
+    [AvaloniaFact]
+    public void ALetterTypedBetweenStars_DoesNotMakeThemMarkers()
+    {
+        var (w, d) = Open("a ** b");
+        w.Editor.CaretOffset = 3;
+        TypeChars(w, "xy");
+        Assert.Equal("a \\*xy\\* b", Text(d));      // was "a *xy* b", italic, the stars gone
+        w.Close();
+    }
+
+    [AvaloniaTheory]
+    // Typed markers make styles, as always; what is typed right after a marker typed by hand goes after it
+    // ("2*3*" + "4" gave "2*34*": the 4 went into the italic, the star moved).
+    [InlineData("2*3*4", "2*3*4")]
+    [InlineData("**bold**x", "**bold**x")]
+    [InlineData("x *b* y", "x *b* y")]
+    public void TypingMarkdown_KeepsTheCharactersInTheirOrder(string typed, string expected)
+    {
+        var (w, d) = Open("");
+        TypeChars(w, typed);
+        Assert.Equal(expected, Text(d));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void TypingAfterAStyledWord_StillExtendsIt()
+    {
+        // The marker was there before: a letter typed after it goes into the style, as before.
+        var (w, d) = Open("**bold** x");
+        w.Editor.CaretOffset = 8;
+        TypeChars(w, "s");
+        Assert.Equal("**bolds** x", Text(d));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task AStarPastedNextToAStar_StaysAStar()
+    {
+        // Pasted text shows as pasted: "*" pasted after "*abc" does not make it italic.
+        var (w, d) = Open("*abc");
+        w.Editor.CaretOffset = 4;
+        await Paste(w, null, "*");
+        Assert.Equal("\\*abc\\*", Text(d));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void EnterInALink_GivesTwoLinks()
+    {
+        var (w, d) = Open("x [abcd](https://x.org) y");
+        w.Editor.CaretOffset = 5;
+        w.Editor.TextArea.Focus();
+        w.Editor.TextArea.PerformTextInput("\n");
+        Settle();
+        Assert.Equal("x [ab](https://x.org)\n[cd](https://x.org) y", Text(d));   // was "x [ab" / "cd](https://x.org) y"
+        w.Close();
+    }
+
+    [AvaloniaTheory]
+    // Enter in a table row shown as text split the row (and the table): in a cell it is a <br>, as in the cell editor.
+    [InlineData("| **cd** | d |", "d** |", "| **c<br>d** | d |")]
+    [InlineData("| cd | d |", "d | d", "| c<br>d | d |")]
+    public void EnterInATableRow_IsALineBreakInTheCell(string row, string at, string expected)
+    {
+        var (w, d) = Open("| a | b |\n|---|---|\n" + row + "\n");
+        w.Editor.CaretOffset = d.Document.Text.IndexOf(at, StringComparison.Ordinal);
+        w.Editor.TextArea.Focus();
+        w.Editor.TextArea.PerformTextInput("\n");
+        Settle();
+        Assert.Equal("| a | b |\n|---|---|\n" + expected + "\n", Text(d));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void JoiningBoldBrokenOverTwoLines_MakesItBold()
+    {
+        // A file from another editor: the bold was broken over a line break, its stars showed; joined, it works.
+        var (w, d) = Open("**one\ntwo**");
+        w.Editor.CaretOffset = 5;
+        Key(w, PhysicalKey.Delete);
+        Assert.Equal("**onetwo**", Text(d));
+        w.Close();
+    }
+
+    [AvaloniaTheory]
     // Next to hidden markers the text goes where the line shows it as pasted.
     [InlineData("**ab** c", 2, " x", " x**ab** c")]
     [InlineData("**ab** c", 4, "x ", "**ab**x  c")]
