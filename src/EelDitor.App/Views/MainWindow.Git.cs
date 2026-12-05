@@ -262,13 +262,14 @@ public partial class MainWindow
         window.Show(this);
     }
 
-    private void ShowGitLog(string root)
+    internal GitLogWindow ShowGitLog(string root)
     {
-        if (_gitLog is { } open && RepositoryComparer.Equals(open.Root, root)) { open.Activate(); return; }
+        if (_gitLog is { } open && RepositoryComparer.Equals(open.Root, root)) { open.Activate(); return open; }
         _gitLog?.Close();
-        var window = _gitLog = new GitLogWindow(root);
+        var window = _gitLog = new GitLogWindow(root, this);
         window.Closed += (_, _) => _gitLog = null;
         window.Show(this);
+        return window;
     }
 
     /// <summary>

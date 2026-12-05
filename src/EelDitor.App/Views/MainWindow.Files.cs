@@ -395,6 +395,7 @@ public partial class MainWindow
         }
         if (ReferenceEquals(doc, _active)) Activate(next);
         _files.Remove(doc);
+        _history.Remove(doc);
         if (_files.Documents.Count == 0) NewDocument();
         if (doc.Document.TextLength > LargeDocumentChars) Dispatcher.UIThread.Post(GiveMemoryBack, DispatcherPriority.Background);
     }
@@ -553,6 +554,7 @@ public partial class MainWindow
                 VerticalOffset = d.VerticalOffset,
                 EncodingCodePage = d.Encoding.IsUnicode ? null : d.Encoding.CodePage,
                 Pinned = d.Pinned,
+                Confidential = d.Confidential,
                 Syntax = d.SyntaxOverride,
             }).ToList(),
         };

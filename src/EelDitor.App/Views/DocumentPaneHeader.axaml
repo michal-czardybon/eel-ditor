@@ -7,6 +7,11 @@
     <DockPanel Height="34">
       <Button x:Name="CloseButton" DockPanel.Dock="Right" Content="✕" Padding="10,0" Background="Transparent"
               VerticalAlignment="Stretch" ToolTip.Tip="{loc:T Menu.File.Close}" />
+      <!-- The main pane: back to the document shown before and forward again (like undo and redo). -->
+      <Button x:Name="ForwardButton" DockPanel.Dock="Right" Content="→" Padding="8,0" Background="Transparent"
+              VerticalAlignment="Stretch" IsVisible="False" />
+      <Button x:Name="BackButton" DockPanel.Dock="Right" Content="←" Padding="8,0" Background="Transparent"
+              VerticalAlignment="Stretch" IsVisible="False" />
       <!-- Words, not a padlock: the padlock was not clear (user's feedback). -->
       <Border x:Name="ReadOnlyIndicator" DockPanel.Dock="Right" IsVisible="False" Margin="8,0,0,0" Padding="6,1"
               VerticalAlignment="Center" CornerRadius="3" BorderThickness="1" BorderBrush="{DynamicResource BorderSubtleBrush}">

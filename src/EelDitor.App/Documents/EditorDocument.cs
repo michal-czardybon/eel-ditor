@@ -78,6 +78,17 @@ public sealed partial class EditorDocument : ObservableObject
     [ObservableProperty]
     private bool _pinned;
 
+    /// <summary>
+    /// Marked confidential by the user: its text is hidden after a minute without use and when a Teams call starts,
+    /// until it is shown again (<see cref="ConfidentialHidden"/>). Kept in the session.
+    /// </summary>
+    [ObservableProperty]
+    private bool _confidential;
+
+    /// <summary>A confidential document's text is hidden now (a cover with "Show confidential content" instead).</summary>
+    [ObservableProperty]
+    private bool _confidentialHidden;
+
     [ObservableProperty]
     private bool _isActive;
 

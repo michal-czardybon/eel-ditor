@@ -60,6 +60,8 @@ public partial class MainWindow : Window
         StartupTrace.Mark("  textmate");
 
         ConfigureEditor();
+        InitNavigation();
+        InitConfidential();
         BuildCommands();
         BuildMenu();
         BuildToolbar();
@@ -81,6 +83,12 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 CloseByUser(doc);
             }
+        });
+        // A click on the document already chosen (no selection change) shows it too when it is hidden.
+        FilesTree.AddHandler(TappedEvent, (_, e) =>
+        {
+            if (e.Source is Avalonia.StyledElement { DataContext: EditorDocument { ConfidentialHidden: true } doc } && ReferenceEquals(doc, _active))
+                RevealConfidential(doc);
         });
         FilesTree.ContainerPrepared += OnTreeContainerPrepared;
         _files.GroupsRebuilt += (_, _) => SyncTreeSelection();
@@ -291,6 +299,7 @@ public partial class MainWindow : Window
     private void UpdateDocumentHeader()
     {
         DocHeader.ShowDocument(_active);
+        UpdateNavigationButtons();
         // While comparing, the comparison has its own ✕ (Close diff); a second ✕ here would close the file instead.
         DocHeader.CloseButton.IsVisible = _diffView is null;
     }
@@ -422,6 +431,7 @@ public partial class MainWindow : Window
     internal void Activate(EditorDocument? doc)
     {
         if (ReferenceEquals(doc, _active)) return;
+        if (!_navigating && _active is not null && doc is not null) _history.Visit(_active, doc);
         CloseCellEditor();
         // The comparison belongs to the document it was opened for; switching files closes it.
         if (_diffView is not null) CloseDiff();
@@ -479,6 +489,9 @@ public partial class MainWindow : Window
         UpdateGitPanel();
         ScanConflicts();
         UpdateTableTools();
+        UpdateConfidentialWatch();
+        UpdateConfidentialCover();
+        if (BlameOn) _ = RefreshBlameAsync();
     }
 
     /// <summary>
@@ -652,7 +665,10 @@ public partial class MainWindow : Window
     private void OnTreeSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_syncingTree) return;
-        if (FilesTree.SelectedItem is EditorDocument doc) Activate(doc);
+        if (FilesTree.SelectedItem is not EditorDocument doc) return;
+        Activate(doc);
+        // Chosen in Open files: a hidden confidential document is shown (as by its cover's link).
+        RevealConfidential(doc);
     }
 
     private void OnTreeContainerPrepared(object? sender, Avalonia.Controls.ContainerPreparedEventArgs e)

@@ -150,10 +150,23 @@
                 <TextBlock x:Name="LoadingText" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center"
                            Foreground="{DynamicResource DimTextBrush}" />
                 <Canvas x:Name="CellEditorLayer" ClipToBounds="True" />
+                <!-- A confidential document while hidden: its text is covered (MainWindow.Confidential.cs). -->
+                <Border x:Name="ConfidentialCover" IsVisible="False" Background="{DynamicResource EditorBrush}">
+                  <Button x:Name="ConfidentialShow" Classes="link" HorizontalAlignment="Center" VerticalAlignment="Center"
+                          >
+                    <TextBlock Text="{loc:T Confidential.Show}" TextDecorations="Underline" />
+                  </Button>
+                </Border>
               </Panel>
           </DockPanel>
           <GridSplitter Grid.Column="1" x:Name="PreviewSplitter" IsVisible="False" Background="{DynamicResource BorderSubtleBrush}" ResizeDirection="Columns" />
           <Border Grid.Column="2" x:Name="PreviewHost" Background="{DynamicResource EditorBrush}" ClipToBounds="True" />
+          <Border Grid.Column="2" x:Name="PreviewConfidentialCover" IsVisible="False" Background="{DynamicResource EditorBrush}">
+            <Button x:Name="PreviewConfidentialShow" Classes="link" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    >
+              <TextBlock Text="{loc:T Confidential.Show}" TextDecorations="Underline" />
+            </Button>
+          </Border>
         </Grid>
 
         <GridSplitter Grid.Row="1" x:Name="ResultsSplitter" Height="4" IsVisible="False"
@@ -164,6 +177,13 @@
   </DockPanel>
 
   <Window.Styles>
+    <!-- A link-like button: "Show confidential content" on the cover of a hidden document. -->
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
     <Style Selector="TextBlock.active">
       <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
     </Style>

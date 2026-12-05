@@ -107,4 +107,54 @@ public sealed class GitServiceTests : IDisposable
         Assert.True(File.Exists(a));
         Assert.False(await GitService.IsTrackedAsync(root, "a.txt"));
     }
+
+    [Fact]
+    public async Task CommitDetails_HaveTheWholeMessageAndParents()
+    {
+        if (!GitService.IsAvailable) return;
+        var root = await InitRepoAsync();
+        File.WriteAllText(Path.Combine(root, "a.txt"), "two\n");
+        await Git("commit", "-q", "-am", "Subject line\n\nBody line one.\nBody line two.");
+        var log = await GitService.LogAsync(root, max: 10);
+        var details = await GitService.CommitDetailsAsync(root, log[0].Hash);
+        Assert.NotNull(details);
+        Assert.Equal("Subject line\n\nBody line one.\nBody line two.", details!.Message);
+        Assert.Equal("Test", details.Author);
+        Assert.Equal("test@example.invalid", details.AuthorEmail);
+        Assert.Equal([log[1].Hash], details.Parents);
+    }
+
+    [Fact]
+    public async Task Log_PagesWithSkip_AndDiffFiles_ListsChangesBetweenTwoCommits()
+    {
+        if (!GitService.IsAvailable) return;
+        var root = await InitRepoAsync();
+        File.WriteAllText(Path.Combine(root, "b.txt"), "b\n");
+        await Git("add", "b.txt");
+        await Git("commit", "-q", "-m", "second");
+        File.WriteAllText(Path.Combine(root, "a.txt"), "changed\n");
+        await Git("commit", "-q", "-am", "third");
+        var all = await GitService.LogAsync(root, max: 10);
+        Assert.Equal(["third", "second", "first"], all.Select(c => c.Subject));
+        var page = await GitService.LogAsync(root, max: 2, skip: 2);
+        Assert.Equal(["first"], page.Select(c => c.Subject));
+        var files = await GitService.DiffFilesAsync(root, all[2].Hash, all[0].Hash);
+        Assert.Equal(["M a.txt", "A b.txt"], files!.Select(f => f.Status + " " + f.Path).OrderByDescending(x => x));
+    }
+
+    [Fact]
+    public async Task Blame_TellsTheCommitOfEachLine_AndUnsavedLinesAreUncommitted()
+    {
+        if (!GitService.IsAvailable) return;
+        var root = await InitRepoAsync();                       // a.txt: "one" in "first"
+        File.WriteAllText(Path.Combine(root, "a.txt"), "one\ntwo\n");
+        await Git("commit", "-q", "-am", "second");
+        var blame = await GitService.BlameAsync(root, "a.txt", System.Text.Encoding.UTF8.GetBytes("one\ntwo\nthree\n"));
+        Assert.NotNull(blame);
+        Assert.Equal([1, 2, 3], blame!.Select(b => b.Line));
+        Assert.Equal(["first", "second"], blame.Take(2).Select(b => b.Summary));
+        Assert.True(blame[2].Uncommitted);
+        Assert.Equal("Test", blame[0].Author);
+        Assert.Null(await GitService.BlameAsync(root, "untracked.txt", System.Text.Encoding.UTF8.GetBytes("x\n")));
+    }
 }

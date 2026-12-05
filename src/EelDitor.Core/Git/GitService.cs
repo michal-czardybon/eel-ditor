@@ -33,6 +33,19 @@ public sealed record GitCommit(string Hash, string Author, DateTimeOffset Date, 
 
 public sealed record GitCommitFile(string Status, string Path, string? OriginalPath = null);
 
+/// <summary>Everything about one commit for its details: the whole message, the author and committer, the parents.</summary>
+public sealed record GitCommitDetails(string Hash, string Author, string AuthorEmail, DateTimeOffset AuthorDate,
+    string Committer, DateTimeOffset CommitDate, IReadOnlyList<string> Parents, string Message);
+
+/// <summary>One line of <c>git blame</c>: its number in the file (1-based) and the commit that last changed it.</summary>
+public sealed record BlameLine(int Line, string Hash, string Author, DateTimeOffset Date, string Summary)
+{
+    public string ShortHash => Hash.Length > 8 ? Hash[..8] : Hash;
+
+    /// <summary>All zeros: the line is not committed yet.</summary>
+    public bool Uncommitted => Hash.All(c => c == '0');
+}
+
 /// <summary>
 /// Thin wrapper over the <c>git</c> command line. Runs at below-normal priority so it never competes with
 /// typing, and works with any git installation on PATH (no native libgit2 dependency).
@@ -206,11 +219,11 @@ public static class GitService
         return r.ExitCode == 0 ? r.Output : null;
     }
 
-    public static async Task<IReadOnlyList<GitCommit>> LogAsync(string root, string? relativePath = null, int max = 500, CancellationToken ct = default)
+    public static async Task<IReadOnlyList<GitCommit>> LogAsync(string root, string? relativePath = null, int max = 500, CancellationToken ct = default, int skip = 0)
     {
         if (!await AvailableAsync().ConfigureAwait(false)) return [];
         string[] args = relativePath is null
-            ? ["log", "--topo-order", "-z", $"-n{max}", "--format=%H%x00%an%x00%aI%x00%s"]
+            ? ["log", "--topo-order", "-z", $"-n{max}", $"--skip={skip}", "--format=%H%x00%an%x00%aI%x00%s"]
             : ["log", "--follow", "--name-only", $"-n{max}", "--date=iso-strict",
                 "--format=%x1e%H%x1f%an%x1f%ad%x1f%s", "--", relativePath];
         var r = await Run(root, args, ct).ConfigureAwait(false);
@@ -257,6 +270,110 @@ public static class GitService
             else files.Add(new GitCommitFile(status, path));
         }
         return files;
+    }
+
+    /// <summary>The whole commit: message with its body, author and committer with dates, parents; null when unknown.</summary>
+    public static async Task<GitCommitDetails?> CommitDetailsAsync(string root, string hash, CancellationToken ct = default)
+    {
+        var r = await Run(root, ["show", "-s", "-z", "--format=%H%x00%an%x00%ae%x00%aI%x00%cn%x00%cI%x00%P%x00%B", hash, "--"], ct)
+            .ConfigureAwait(false);
+        if (r.ExitCode != 0) return null;
+        var f = Encoding.UTF8.GetString(r.Output).Split('\0');
+        if (f.Length < 8) return null;
+        DateTimeOffset.TryParse(f[3], out var authored);
+        DateTimeOffset.TryParse(f[5], out var committed);
+        return new GitCommitDetails(f[0], f[1], f[2], authored, f[4], committed,
+            f[6].Split(' ', StringSplitOptions.RemoveEmptyEntries), f[7].TrimEnd('\n'));
+    }
+
+    /// <summary>Files that differ between two commits (renames followed), as <see cref="CommitFilesAsync"/> lists them.</summary>
+    public static async Task<IReadOnlyList<GitCommitFile>?> DiffFilesAsync(string root, string from, string to, CancellationToken ct = default)
+    {
+        var r = await Run(root, ["diff", "--name-status", "-z", "-M", from, to, "--"], ct).ConfigureAwait(false);
+        return r.ExitCode != 0 ? null : ParseNameStatus(Encoding.UTF8.GetString(r.Output));
+    }
+
+    private static List<GitCommitFile> ParseNameStatus(string output)
+    {
+        var files = new List<GitCommitFile>();
+        var fields = output.Split('\0');
+        for (int i = 0; i + 1 < fields.Length;)
+        {
+            string status = fields[i++];
+            string path = fields[i++];
+            if (status.Length == 0 || path.Length == 0) break;
+            if (status[0] is 'R' or 'C' && i < fields.Length && fields[i].Length > 0)
+                files.Add(new GitCommitFile(status, fields[i++], path));
+            else files.Add(new GitCommitFile(status, path));
+        }
+        return files;
+    }
+
+    /// <summary>
+    /// Who last changed each line of the file (<c>git blame --porcelain</c>), for the file as committed (HEAD) or,
+    /// with <paramref name="contents"/>, for that text (the editor's, unsaved lines then show as uncommitted).
+    /// One entry per line; null when git cannot tell (an untracked file).
+    /// </summary>
+    public static async Task<IReadOnlyList<BlameLine>?> BlameAsync(string root, string relativePath, byte[]? contents = null, CancellationToken ct = default)
+    {
+        if (!await AvailableAsync().ConfigureAwait(false)) return null;
+        Result r;
+        if (contents is null) r = await Run(root, ["blame", "--porcelain", "--", relativePath], ct).ConfigureAwait(false);
+        else
+        {
+            // The editor's text through a temporary file (git blame --contents reads it).
+            string temp = System.IO.Path.GetTempFileName();
+            try
+            {
+                await File.WriteAllBytesAsync(temp, contents, ct).ConfigureAwait(false);
+                r = await Run(root, ["blame", "--porcelain", "--contents", temp, "--", relativePath], ct).ConfigureAwait(false);
+            }
+            finally { try { File.Delete(temp); } catch (IOException) { } }
+        }
+        return r.ExitCode != 0 ? null : ParseBlame(Encoding.UTF8.GetString(r.Output));
+    }
+
+    /// <summary>The porcelain format: a header line "hash orig final [count]", the commit's fields once, a TAB line of text.</summary>
+    public static List<BlameLine> ParseBlame(string output)
+    {
+        var lines = new List<BlameLine>();
+        var commits = new Dictionary<string, (string Author, DateTimeOffset Date, string Summary)>();
+        string? hash = null;
+        int final = 0;
+        string author = "", summary = "";
+        long time = 0;
+        string zone = "+0000";
+        foreach (var line in output.Split('\n'))
+        {
+            if (line.StartsWith('\t'))
+            {
+                if (hash is null) continue;
+                if (!commits.TryGetValue(hash, out var info))
+                {
+                    var offset = TimeSpan.Zero;
+                    if (zone.Length == 5 && int.TryParse(zone[1..3], out int h) && int.TryParse(zone[3..], out int m))
+                        offset = new TimeSpan(h, m, 0) * (zone[0] == '-' ? -1 : 1);
+                    info = (author, DateTimeOffset.FromUnixTimeSeconds(time).ToOffset(offset), summary);
+                    commits[hash] = info;
+                }
+                lines.Add(new BlameLine(final, hash, info.Author, info.Date, info.Summary));
+                hash = null;
+                continue;
+            }
+            var parts = line.Split(' ');
+            if (parts.Length >= 3 && parts[0].Length == 40 && parts[0].All(Uri.IsHexDigit))
+            {
+                hash = parts[0];
+                int.TryParse(parts[2], out final);
+                if (!commits.ContainsKey(hash)) { author = ""; summary = ""; time = 0; zone = "+0000"; }
+                continue;
+            }
+            if (line.StartsWith("author ", StringComparison.Ordinal)) author = line[7..];
+            else if (line.StartsWith("author-time ", StringComparison.Ordinal)) long.TryParse(line[12..], out time);
+            else if (line.StartsWith("author-tz ", StringComparison.Ordinal)) zone = line[10..];
+            else if (line.StartsWith("summary ", StringComparison.Ordinal)) summary = line[8..];
+        }
+        return lines;
     }
 
     /// <summary>The first parent of a commit, or null for a root commit.</summary>

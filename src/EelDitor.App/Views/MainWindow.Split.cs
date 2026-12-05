@@ -70,9 +70,13 @@ public partial class MainWindow
         Grid.SetColumn(PreviewHost, stacked ? 0 : 2);
         Grid.SetRow(PreviewSplitter, stacked ? 1 : 0);
         Grid.SetRow(PreviewHost, stacked ? 2 : 0);
+        // The cover of a hidden confidential document in that pane goes where the pane is.
+        Grid.SetColumn(PreviewConfidentialCover, stacked ? 0 : 2);
+        Grid.SetRow(PreviewConfidentialCover, stacked ? 2 : 0);
         PreviewSplitter.ResizeDirection = stacked ? GridResizeDirection.Rows : GridResizeDirection.Columns;
         PreviewSplitter.IsVisible = split;
         UpdateSplitMinimum();
+        UpdateConfidentialCover();
     }
 
     private void UpdateSplitMinimum()

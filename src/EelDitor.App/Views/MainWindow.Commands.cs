@@ -385,6 +385,9 @@ public partial class MainWindow
         Add("view.filter", "Menu.View.FilterFiles", () => { FilterBox.Focus(); FilterBox.SelectAll(); }, ["Ctrl+Shift+P", "Ctrl+Alt+F"]);
         Add("view.goToFile", "Menu.View.GoToFile", () => ShowQuickOpen(), ["Ctrl+P", "Ctrl+Shift+O"]);
         Add("view.nextDoc", "Menu.View.NextDocument", () => CycleVisual(1), ["Ctrl+PageDown"]);
+        // Registered after the table commands: in a table Alt+Left/Right move columns, elsewhere they go back/forward.
+        Add("nav.back", "Nav.Back", () => NavigateDocuments(back: true), ["Alt+Left"], () => CanNavigate(back: true));
+        Add("nav.forward", "Nav.Forward", () => NavigateDocuments(back: false), ["Alt+Right"], () => CanNavigate(back: false));
         Add("view.prevDoc", "Menu.View.PrevDocument", () => CycleVisual(-1), ["Ctrl+PageUp"]);
         Add("view.themeDark", "Menu.View.ThemeDark", () => SetTheme(AppTheme.Dark), null, () => true, () => _settings.Theme == AppTheme.Dark);
         Add("view.themeSystem", "Menu.View.ThemeSystem", () => SetTheme(AppTheme.System), null, () => true, () => _settings.Theme == AppTheme.System);
@@ -440,6 +443,8 @@ public partial class MainWindow
         Add("conflict.incoming", "Conflict.AcceptIncoming", () => ResolveConflict(ConflictChoice.Incoming), null, () => _conflicts.Count > 0 && InGitRepo, tooltipKey: "Conflict.AcceptIncomingTip");
         Add("conflict.both", "Conflict.AcceptBoth", () => ResolveConflict(ConflictChoice.Both), null, () => _conflicts.Count > 0 && InGitRepo);
         Add("git.log", "Menu.Compare.History", () => { if (_active is not null) _ = ShowHistoryAsync(_active); }, ["Ctrl+Shift+Y", "Ctrl+Alt+H"], () => InGitRepo);
+        Add("git.repoLog", "Git.RepoLog", () => { if (_active?.FilePath is { } p && GitService.FindRoot(p) is { } root) ShowGitLog(root); }, null, () => InGitRepo);
+        Add("git.blame", "Git.Blame", ToggleBlame, null, () => BlameOn || InGitRepo, () => BlameOn);
 
         // Settings / help
         Add("settings.open", "Menu.Settings.Open", () => _ = ShowSettingsAsync());
@@ -565,7 +570,8 @@ public partial class MainWindow
             Item("view.sidebar"), Item("view.filesPanel"), Item("view.gitPanel"), Item("view.map"), Item("view.preview"),
             Item("view.secondary"), Item("view.swapPanes"),
             Sub("Menu.View.SplitDirection", Item("view.splitAcross"), Item("view.splitStacked")),
-            Item("view.results"), Item("view.filter"), Item("view.goToFile"), Item("view.nextDoc"), Item("view.prevDoc"), Sep(),
+            Item("view.results"), Item("view.filter"), Item("view.goToFile"), Item("view.nextDoc"), Item("view.prevDoc"),
+            Item("nav.back"), Item("nav.forward"), Sep(),
             Item("view.zoomIn"), Item("view.zoomOut"), Item("view.zoomReset"), Sep(),
             Sub("Menu.View.Theme", Item("view.themeDark"), Item("view.themeSystem"), Item("view.themeLight"))));
 
@@ -593,7 +599,7 @@ public partial class MainWindow
             Item("diff.close"), Sep(),
             _conflictsMenu = Sub("Menu.Compare.Conflicts", Item("conflict.next"), Item("conflict.prev"), Sep(),
                 Item("conflict.current"), Item("conflict.incoming"), Item("conflict.both")), Sep(),
-            Item("git.log")));
+            Item("git.log"), Item("git.repoLog"), Item("git.blame")));
 
         MainMenu.Items.Add(Sub("Menu.Settings", Item("settings.open"), indentMenu, Item("settings.autoReload")));
         MainMenu.Items.Add(Sub("Menu.Help", Item("help.shortcuts"), Item("help.about")));
@@ -839,6 +845,15 @@ public partial class MainWindow
             menu.Items.Add(BuildDisplayAsMenu(doc));
             menu.Items.Add(new Separator());
             menu.Items.Add(M(doc.Pinned ? "Panel.Unpin" : "Panel.Pin", () => { doc.Pinned = !doc.Pinned; _files.Rebuild(); }));
+            var confidential = new MenuItem
+            {
+                Header = Loc.T("Panel.Confidential"),
+                ToggleType = MenuItemToggleType.CheckBox,
+                IsChecked = doc.Confidential,
+            };
+            ToolTip.SetTip(confidential, Loc.T("Panel.ConfidentialTip"));
+            confidential.Click += (_, _) => SetConfidential(doc, !doc.Confidential);
+            menu.Items.Add(confidential);
             menu.Items.Add(M("Menu.File.CopyPath", () => _ = CopyToClipboardAsync(doc.FilePath), hasPath));
             menu.Items.Add(M("Menu.File.Reveal", () => RevealInFileManager(doc.FilePath), hasPath));
             menu.Items.Add(M("Menu.File.Console", () => OpenConsole(doc.DirectoryPath), hasPath));

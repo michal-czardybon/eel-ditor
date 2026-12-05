@@ -2,6 +2,10 @@
 
 ## 0.4.2
 
+- **NEW:** Back and Forward between the documents shown: ← → in the document header, Alt+Left / Alt+Right (outside tables) and the mouse's back and forward buttons.
+- **NEW:** Confidential documents (Open files menu): their text is hidden after a minute without input and when a Teams call starts; one click shows it again.
+- **NEW:** The repository log shows the whole commit message and details, opens a file's changes or that version, compares it with the working copy, and compares two commits (Ctrl+click). It can load older commits.
+- **NEW:** Blame (Compare menu): who last changed each line, next to the line numbers; a click opens that commit in the log.
 - **NEW:** The status bar shows the level of the heading at the caret ("Heading 2").
 - **NEW:** Tab right after a list marker (`- `, `1. `) nests the item under the one above; Shift+Tab takes it a level up.
 - **NEW:** A long document scrolls until its last line is in the middle of the window.

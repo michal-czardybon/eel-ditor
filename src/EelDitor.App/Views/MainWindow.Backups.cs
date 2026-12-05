@@ -104,6 +104,9 @@ public partial class MainWindow
         doc.CaretOffset = entry.CaretOffset;
         doc.VerticalOffset = entry.VerticalOffset;
         doc.Pinned = entry.Pinned;
+        // A confidential document comes back hidden: the window may open with someone watching.
+        doc.Confidential = entry.Confidential;
+        doc.ConfidentialHidden = entry.Confidential;
         if (entry.Syntax is not null) doc.SyntaxOverride = entry.Syntax;
     }
 

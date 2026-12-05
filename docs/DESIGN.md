@@ -156,6 +156,18 @@ test builds away from the running app's folder.
 - **The current file's header** (name and folder above the editor) is larger than the rest of the chrome (name 15 px,
   folder 12.5 px, 34 px high): the open file is the reference point of the whole window, including the Git and Map
   tabs, so it must stand out.
+- **Back and Forward between documents** (user's request: after a look at another document, the one being edited
+  was forgotten): ← → in the document's header, Alt+Left / Alt+Right, the mouse's back and forward buttons. A history
+  like a browser's (Back, then Forward goes again where Back came from; showing another document clears Forward;
+  closed documents drop out), not the most-recently-used order of Ctrl+Tab. Alt+Left/Right in a table still move
+  columns (that binding comes first); elsewhere they go back and forward. The tooltips say where the buttons lead.
+- **Confidential documents** (Open files menu → Confidential, kept in the session): their text is hidden after a
+  minute without keyboard or mouse input (the system's idle time, so a user who walked away is covered) and when a
+  Teams call starts (Teams using the microphone, from Windows' CapabilityAccessManager records, new and classic Teams).
+  Both are moments: a document shown again during a call stays shown. A cover with one link, "Show confidential
+  content", takes the place of the text in the editor, and in the secondary pane or preview when they show it; the
+  map is hidden too and a cell being edited closes. The link, or choosing the document in Open files, shows it. After
+  a restart a confidential document comes back hidden. Nothing is polled while no document is confidential.
 - **Back to a document, back to the same place**: the caret, the selection and the view come back exactly. The view
   is kept as the first line in view and how far into it (not as a pixel offset): AvaloniaEdit forgets the measured
   heights of wrapped lines when another document is shown, so the old pixel offset pointed tens of lines away. It is
@@ -496,6 +508,16 @@ diff-friendly mode.
 - **Git panel:** unstaged/staged lists, commit message, Rescan / Commit / Push. File context menu: log, diff vs HEAD,
   stage/unstage, revert (with confirmation), remove from repo = `git rm --cached` (the safer variant: the file stays on
   disk). No credentials are requested; push relies on the user's credential manager.
+- **Repository log** (Git panel → Log, Compare → Repository log), TortoiseGit-like: the selected commit's whole message,
+  hash, parents, author with e-mail and committer; its files; for a file (double click: the changes) Show changes,
+  Open this version, Compare with working copy. Two commits selected (Ctrl+click) list the files that differ
+  between the oldest and the newest of them, and Show changes compares those two versions. "Load more" goes 100
+  commits further back.
+- **Blame** (Compare → Blame): a column left of the line numbers with the commit that last changed each line (short
+  hash, date, author; the label on the first line of a block in view, blocks of one commit shaded alternately, the
+  subject in the tooltip). It is the blame of the text as it is in the editor (`git blame --contents`), so lines
+  changed since the last commit say "not committed", and it follows the edits after a pause and the document shown.
+  A click opens the repository log at that commit (loading further back until it is found).
 - **Git panel toolbars**, one per section: Rescan, Stage, Pull above the unstaged list; Unstage, Commit, Push,
   Console under the "staged" header, followed by the commit message. **Why:** one row of seven buttons usually wrapped,
   and the split shows what each button acts on. Git's commands keep git's English names in

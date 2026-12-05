@@ -79,6 +79,7 @@ public sealed class SessionFile
     public double VerticalOffset { get; set; }
     public int? EncodingCodePage { get; set; }
     public bool Pinned { get; set; }
+    public bool Confidential { get; set; }
     public string? Syntax { get; set; }
 }
 
