@@ -21,9 +21,20 @@ public partial class MainWindow
     private bool _diskComparison;
     private int _headRefreshVersion;
 
-    private sealed record HeadComparison(string Root, string Path, EditorDocument? Document, string? OriginalPath = null);
+    /// <summary>
+    /// A comparison with git: <paramref name="Base"/> is the revision on the left ("HEAD", ":" the index, null nothing:
+    /// an untracked file); the right is the live <paramref name="Document"/>, or without one the revision
+    /// <paramref name="Right"/> (":" for a staged change; null: a deleted file, nothing to read).
+    /// </summary>
+    private sealed record HeadComparison(string Root, string Path, EditorDocument? Document, string? OriginalPath = null,
+        string? Base = "HEAD", string? Right = ":");
 
     internal DiffView? CurrentDiffView => _diffView;
+
+    /// <summary>A git comparison of a file that is not the active document (a staged change of a file not open).</summary>
+    private bool ComparesAnotherFile => _headComparison is { } c && !string.Equals(
+        System.IO.Path.GetFullPath(System.IO.Path.Combine(c.Root, c.Path)), _active?.FilePath is { } p ? System.IO.Path.GetFullPath(p) : null,
+        StringComparison.OrdinalIgnoreCase);
     private DiffLinePanel? _diffLinePanel;
 
     /// <summary>Opens a comparison with a read-only left side (HEAD, disk version, commit).</summary>
@@ -129,17 +140,23 @@ public partial class MainWindow
         if (_diffView is not { } view || _headComparison is not { } comparison
             || !RepositoryComparer.Equals(comparison.Root, root)) return;
         int version = ++_headRefreshVersion;
-        var head = await GitService.ShowAsync(root, "HEAD", comparison.Path);
-        if (head is null && comparison.OriginalPath is { } original)
-            head = await GitService.ShowAsync(root, "HEAD", original);
+        byte[]? head = null;
+        if (comparison.Base is { } baseRevision)
+        {
+            head = await GitService.ShowAsync(root, baseRevision, comparison.Path);
+            // A file not in the index (yet) is compared with HEAD, as when it was opened.
+            if (head is null && baseRevision == ":") head = await GitService.ShowAsync(root, "HEAD", comparison.Path);
+            if (head is null && comparison.OriginalPath is { } original)
+                head = await GitService.ShowAsync(root, "HEAD", original);
+        }
 
         // An editable working side stays attached to its live document. A staged comparison has two snapshots.
-        var index = comparison.Document is null ? await GitService.ShowAsync(root, ":", comparison.Path) : null;
+        var index = comparison is { Document: null, Right: { } rightRevision } ? await GitService.ShowAsync(root, rightRevision, comparison.Path) : null;
         if (!ReferenceEquals(view, _diffView) || version != _headRefreshVersion) return;
         string Decode(byte[]? bytes) => bytes is null ? ""
             : comparison.Document is { } doc ? DecodeFor(doc, bytes) : TextFile.Decode(bytes).Text;
         string left = Decode(head);
-        string? right = comparison.Document is null ? Decode(index) : null;
+        string? right = comparison is { Document: null, Right: not null } ? Decode(index) : null;
         await view.RefreshSnapshotsAsync(left, right);
     }
 

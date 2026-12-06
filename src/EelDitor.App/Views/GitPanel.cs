@@ -227,6 +227,9 @@ public sealed class GitPanel : DockPanel
     }
 
     /// <summary>Selects rows of a list (tests).</summary>
+    /// <summary>"Open file" on a row (its menu item, a double click).</summary>
+    internal void RequestOpen(GitRow row) => OpenRequested?.Invoke(row);
+
     internal void SelectRows(bool staged, Func<GitRow, bool> which)
     {
         var list = staged ? _staged : _unstaged;
@@ -272,7 +275,7 @@ public sealed class GitPanel : DockPanel
             UpdateStageButtons();
             if (list.SelectedItems?.Count == 1 && list.SelectedItem is GitRow r) ShowChangesRequested?.Invoke(r);
         };
-        list.DoubleTapped += (_, _) => { if (list.SelectedItem is GitRow r) OpenRequested?.Invoke(r); };
+        list.DoubleTapped += (_, _) => { if (list.SelectedItem is GitRow r) RequestOpen(r); };
         var menu = new ContextMenu();
         menu.Opening += (_, _) =>
         {
@@ -286,7 +289,7 @@ public sealed class GitPanel : DockPanel
                 menu.Items.Add(M("Git.Discard", () => DiscardRequested?.Invoke(rows.Where(r => !r.Entry.IsUntracked).ToList())));
             menu.Items.Add(new Separator());
             menu.Items.Add(M("Git.ShowChanges", () => ShowChangesRequested?.Invoke(rows[0])));
-            menu.Items.Add(M("Git.OpenFile", () => OpenRequested?.Invoke(rows[0])));
+            menu.Items.Add(M("Git.OpenFile", () => RequestOpen(rows[0])));
         };
         list.ContextMenu = menu;
     }

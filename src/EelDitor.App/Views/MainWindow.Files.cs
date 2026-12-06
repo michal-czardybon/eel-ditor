@@ -534,7 +534,9 @@ public partial class MainWindow
 
     private void SaveSession()
     {
-        if (_gitOnlyStartup && _files.Documents.All(doc => doc.FilePath is null)) return;
+        // A window started on a repository keeps the saved session until the user opens a file: files opened only to
+        // compare them from the Git tab do not count.
+        if (_gitOnlyStartup && _files.Documents.All(doc => doc.FilePath is null || doc.OpenedToCompare)) return;
         _gitOnlyStartup = false;
         if (_active is not null)
         {

@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -86,7 +87,7 @@ public class GitConsoleTests
     }
 
     [AvaloniaFact]
-    public async Task RepositoryLaunch_OpensGitWithoutOpeningFilesOrReplacingTheSavedSession()
+    public async Task RepositoryLaunch_OpensGitWithoutReplacingTheSavedSession_EvenWhenAComparedFileIsOpened()
     {
         if (!GitService.IsAvailable) return;
         string root = await Init(NewDir());
@@ -95,7 +96,10 @@ public class GitConsoleTests
         await Git(root, "add", "a.txt");
         string settingsDir = TestDirs.New();
         SettingsStore.UseDirectory(settingsDir);
-        SettingsStore.SaveSession(new Session { ActivePath = file, Files = [new SessionFile { Path = file }] });
+        // The user's session elsewhere: the window started on the repository must leave it as it is.
+        string mine = Path.Combine(NewDir(), "mine.txt");
+        File.WriteAllText(mine, "mine\n");
+        SettingsStore.SaveSession(new Session { ActivePath = mine, Files = [new SessionFile { Path = mine }] });
 
         var w = new MainWindow(new AppSettings(), [SingleInstance.GitArgumentPrefix + root]);
         w.Show();
@@ -105,11 +109,14 @@ public class GitConsoleTests
         Assert.Empty(docs);
         Panel(w).SelectRows(staged: true, _ => true);
         Until(() => w.CurrentDiffView is not null);
-        Assert.Empty(docs);
+        // The compared file is opened (the active document), but only to compare it.
+        Assert.True(Assert.Single(docs).OpenedToCompare);
+        Assert.Equal(file, ((OpenFilesModel)w.DataContext!).Active?.FilePath);
+        for (int i = 0; i < 100; i++) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(20); } // a delayed session save
         w.Close();
         // From this test's folder: while it awaits, another test may switch the shared settings folder.
         SettingsStore.UseDirectory(settingsDir);
-        Assert.Equal(file, SettingsStore.LoadSession().ActivePath);
+        Assert.Equal(mine, SettingsStore.LoadSession().ActivePath);
     }
 
     [AvaloniaFact]
@@ -215,6 +222,73 @@ public class GitConsoleTests
         Assert.Same(diff, w.CurrentDiffView);
         Assert.Same(right, diff.RightEditor.Document);
         Assert.Equal(stagedComparison ? "staged" : "working", right.Text.Trim());
+        w.Close();
+    }
+
+    private static Button Tool(MainWindow w, string id) => w.Toolbar.Children.OfType<Button>().Single(b => (string?)b.Tag == id);
+
+    [AvaloniaFact]
+    public async Task AnUnstagedChange_IsAnEditableGitComparison_AndOpenFileLeavesItForTheEditor()
+    {
+        if (!GitService.IsAvailable) return;
+        string root = await Init(NewDir());
+        string path = Path.Combine(root, "a.txt"), other = Path.Combine(root, "other.txt");
+        File.WriteAllText(path, "one\ntwo\n");
+        File.WriteAllText(other, "x\n");
+        await Git(root, "add", ".");
+        await Git(root, "commit", "-q", "-m", "init");
+        File.WriteAllText(path, "one\nTWO\n");
+
+        var w = Open(other);                                   // a.txt is not open
+        Until(() => Rows(w, staged: false).Any());
+        Panel(w).SelectRows(staged: false, r => r.Name == "a.txt");
+        Until(() => w.CurrentDiffView is not null);
+        var diff = w.CurrentDiffView!;
+        var doc = ((OpenFilesModel)w.DataContext!).Active!;
+        // The working copy is the file itself, opened and editable (it was a read-only snapshot).
+        Assert.Equal(path, doc.FilePath);
+        Assert.True(diff.RightEditable);
+        Assert.Same(doc.Document, diff.RightEditor.Document);
+        // A comparison with git: its button is down; "with disk" is about this file.
+        Assert.True(Assert.IsType<ToggleButton>(Tool(w, "diff.head")).IsChecked);
+        Assert.True(Tool(w, "diff.disk").IsEnabled);
+
+        // Alt+Right on the change takes the index's version back.
+        w.RunCommand("diff.next");
+        Dispatcher.UIThread.RunJobs();
+        w.RunCommand("diff.copyRight");
+        Assert.Equal("one\ntwo\n", doc.Document.Text.Replace("\r\n", "\n"));
+
+        // "Open file": the file in the editor, not the comparison again.
+        Panel(w).RequestOpen(Rows(w, staged: false).Single(r => r.Name == "a.txt"));
+        Until(() => w.CurrentDiffView is null);
+        for (int i = 0; i < 20; i++) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+        Assert.Null(w.CurrentDiffView);
+        Assert.Same(doc, ((OpenFilesModel)w.DataContext!).Active);
+        Assert.False(Assert.IsType<ToggleButton>(Tool(w, "diff.head")).IsChecked);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task AStagedChange_MakesTheComparedFileTheActiveDocument()
+    {
+        if (!GitService.IsAvailable) return;
+        string root = await Init(NewDir());
+        string path = Path.Combine(root, "a.txt"), other = Path.Combine(root, "other.txt");
+        File.WriteAllText(path, "one\n");
+        File.WriteAllText(other, "x\n");
+        await Git(root, "add", ".");
+        await Git(root, "commit", "-q", "-m", "init");
+        File.WriteAllText(path, "staged\n");
+        await Git(root, "add", "a.txt");
+
+        var w = Open(other);                                   // a.txt is not open, other.txt is active
+        Until(() => Rows(w, staged: true).Any());
+        Panel(w).SelectRows(staged: true, r => r.Name == "a.txt");
+        Until(() => w.CurrentDiffView is not null);
+        Assert.Equal(path, ((OpenFilesModel)w.DataContext!).Active!.FilePath);
+        Assert.True(Assert.IsType<ToggleButton>(Tool(w, "diff.head")).IsChecked);
+        Assert.True(Tool(w, "diff.disk").IsEnabled);           // about a.txt, not other.txt
         w.Close();
     }
 

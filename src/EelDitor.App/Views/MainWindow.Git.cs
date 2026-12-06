@@ -53,7 +53,7 @@ public partial class MainWindow
         panel.UnstageRequested += rows => _ = GitOnRowsAsync(rows, GitService.UnstageAsync);
         panel.DiscardRequested += rows => _ = DiscardRowsAsync(rows);
         panel.ShowChangesRequested += row => _ = ShowGitChangesAsync(row);
-        panel.OpenRequested += row => _ = OpenFileAsync(row.Entry.FullPath);
+        panel.OpenRequested += row => _ = OpenGitFileAsync(row);
         panel.CommitRequested += message => _ = CommitAsync(message);
         panel.PushRequested += () => _ = PushAsync();
         panel.PullRequested += () => _ = PullAsync();
@@ -273,12 +273,15 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Shows a change from the git tab in the comparison view: unstaged = index ↔ work tree (the live document
-    /// when the file is open), staged = HEAD ↔ index.
+    /// Shows a change from the git tab in the comparison view: unstaged = index ↔ work tree, staged = HEAD ↔ index.
+    /// The work tree is the live document, opened when it is not: its side is editable, so a change can be taken
+    /// back from the index (Alt+Right) or edited there; two read-only snapshots left nothing to do but look.
     /// </summary>
     private async Task ShowGitChangesAsync(GitRow row)
     {
         if (_gitPanel?.Root is not { } root) return;
+        int request = ++_gitShowRequest;
+        bool Current() => request == _gitShowRequest && RepositoryComparer.Equals(_gitPanel?.Root, root);
         var e = row.Entry;
         if (e.IsConflict)
         {
@@ -292,24 +295,59 @@ public partial class MainWindow
         {
             string head = Decode(await GitService.ShowAsync(root, "HEAD", e.OriginalPath ?? rel));
             string index = Decode(await GitService.ShowAsync(root, ":", rel));
-            if (!RepositoryComparer.Equals(_gitPanel?.Root, root)) return;
+            if (!Current()) return;
+            // The compared file is the active document (opened when it is not), as for an unstaged change: the
+            // commands that act on "the file" ("Diff vs version on disk", save, close) act on this one.
+            var shown = _files.FindByPath(e.FullPath) ?? await OpenToCompareAsync(e.FullPath);
+            if (!Current()) return;
+            if (shown is not null) Activate(shown);
             OpenDiff($"HEAD: {rel}", DiffView.ReadOnlyDocument(head), false, $"{Loc.T("Git.Index")}: {rel}", DiffView.ReadOnlyDocument(index), false, e.FullPath);
             _headComparison = new(root, rel, null, e.OriginalPath);
             RefreshCommandStates();
             return;
         }
         byte[]? baseBytes = e.IsUntracked ? null : await GitService.ShowAsync(root, ":", rel) ?? await GitService.ShowAsync(root, "HEAD", rel);
-        if (!RepositoryComparer.Equals(_gitPanel?.Root, root)) return;
-        string baseText = Decode(baseBytes);
-        if (_files.FindByPath(e.FullPath) is { } open)
+        if (!Current()) return;
+        var open = _files.FindByPath(e.FullPath) ?? await OpenToCompareAsync(e.FullPath);
+        if (!Current()) return;
+        string? baseRevision = e.IsUntracked ? null : ":";
+        if (open is not null)
         {
             Activate(open);
-            OpenDiff($"{Loc.T("Git.Index")}: {rel}", baseText, Loc.T("Diff.Working", open.FileName), open.Document, true, e.FullPath);
+            OpenDiff($"{Loc.T("Git.Index")}: {rel}", baseBytes is null ? "" : DecodeFor(open, baseBytes),
+                Loc.T("Diff.Working", open.FileName), open.Document, true, e.FullPath);
+            _headComparison = new(root, rel, open, e.OriginalPath, baseRevision);
+            RefreshCommandStates();
             return;
         }
-        string working = File.Exists(e.FullPath) ? TextFile.Decode(await File.ReadAllBytesAsync(e.FullPath)).Text : "";
-        if (!RepositoryComparer.Equals(_gitPanel?.Root, root)) return;
-        OpenDiff($"{Loc.T("Git.Index")}: {rel}", DiffView.ReadOnlyDocument(baseText), false, Loc.T("Diff.Working", Path.GetFileName(rel)), DiffView.ReadOnlyDocument(working), false, e.FullPath);
+        // Deleted from the work tree: nothing to edit on the right.
+        OpenDiff($"{Loc.T("Git.Index")}: {rel}", DiffView.ReadOnlyDocument(Decode(baseBytes)), false,
+            Loc.T("Diff.Working", Path.GetFileName(rel)), DiffView.ReadOnlyDocument(""), false, e.FullPath);
+        _headComparison = new(root, rel, null, e.OriginalPath, baseRevision, Right: null);
+        RefreshCommandStates();
+    }
+
+    /// <summary>Counts the git tab's requests: a comparison still being read gives way to a later click or "Open file".</summary>
+    private int _gitShowRequest;
+
+    /// <summary>
+    /// "Open file" (or a double click) in the git tab: the file in the editor, to edit, not the comparison that
+    /// selecting its row showed (both used to end in the same comparison).
+    /// </summary>
+    private async Task OpenGitFileAsync(GitRow row)
+    {
+        ++_gitShowRequest;
+        CloseDiff();
+        if (await OpenFileAsync(row.Entry.FullPath) is { } doc) doc.OpenedToCompare = false; // the user's own now
+    }
+
+    /// <summary>A file opened only to be compared from the Git tab (see <see cref="EditorDocument.OpenedToCompare"/>).</summary>
+    private async Task<EditorDocument?> OpenToCompareAsync(string path)
+    {
+        if (!File.Exists(path)) return null;
+        var doc = await OpenFileAsync(path);
+        if (doc is not null) doc.OpenedToCompare = true;
+        return doc;
     }
 
     // ---------------------------------------------------------------- file context menu: Git ›

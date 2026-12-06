@@ -408,7 +408,8 @@ public partial class MainWindow
         {
             if (_diskComparison) CloseDiff();
             else if (_active is { } doc) _ = CompareWithDiskAsync(doc);
-        }, null, () => _diskComparison || _active is { FilePath: not null, DiskState: not DiskState.Deleted }, () => _diskComparison);
+        }, null, () => _diskComparison || _active is { FilePath: not null, DiskState: not DiskState.Deleted } && !ComparesAnotherFile,
+            () => _diskComparison);
         Add("diff.file", "Menu.Compare.WithFile", () => _ = CompareWithFileAsync(), null, () => _active is not null);
         Add("diff.close", "Menu.Compare.Close", CloseDiff, ["Shift+Escape"], () => _diffView is not null);
         Add("diff.sync", "Diff.SyncScroll", () => { if (_diffView is not null) _diffView.SyncScroll = !_diffView.SyncScroll; }, null,

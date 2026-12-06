@@ -548,6 +548,17 @@ diff-friendly mode.
 - **Git panel:** unstaged/staged lists, commit message, Rescan / Commit / Push. File context menu: log, diff vs HEAD,
   stage/unstage, revert (with confirmation), remove from repo = `git rm --cached` (the safer variant: the file stays on
   disk). No credentials are requested; push relies on the user's credential manager.
+- **A row of the Git tab shows its changes as a git comparison:** unstaged = index ↔ the file itself (opened when it is
+  not open, so its side is editable and Alt+Right takes a change back from the index), staged = HEAD ↔ index (two
+  snapshots: the index is not edited as text). "Diff vs HEAD" is down during either, and "Diff vs version on disk" is
+  about that file: **in a git comparison the active document is always the compared file** (opened when it is not, for
+  staged changes too; only a file deleted from the work tree has none, and then "with disk" is off). In a window
+  started on a repository (Explorer's "Eel-ditor Git"), files opened only to be compared (`OpenedToCompare`) do not
+  make it save its session over the user's; a file the user opens (Open file, Ctrl+O) does, as before.
+  **Why:** two read-only snapshots left nothing to do but look, the toolbar did not say what was shown, and "with
+  disk" compared whatever document happened to be active. **Open file** (and a double click) leaves the comparison
+  and shows the file in the editor: selecting the row already shows the changes, so both used to end in the same view.
+  A slower comparison still being read does not come back over a later click.
 - **Repository log** (Git panel → Log, Compare → Repository log), TortoiseGit-like: the selected commit's whole message,
   hash, parents, author with e-mail and committer; its files; for a file (double click: the changes) Show changes,
   Open this version, Compare with working copy. Two commits selected (Ctrl+click) list the files that differ

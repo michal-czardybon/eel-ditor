@@ -1,8 +1,9 @@
 # Release notes
 
-## 0.4.2
+## 0.5.0
 
 - **NEW:** CSV and TSV files open as tables: aligned columns, a grid with word wrap, cell editing, row and column commands and copy/paste of cells. Only the changed fields are written; quotes are hidden like Markdown markers. Rows with too few or too many fields and empty lines are reported in the info bar and marked in the grid; *Next* visits them and *Repair* fixes what it safely can (one Ctrl+Z).
+- **NEW:** A row of the Git tab shows its changes as a git comparison. For an unstaged change, the right side is the file itself (opened if needed), so you can edit it or take a change back from the index with Alt+Right; a staged change shows HEAD against the index. "Diff vs version on disk" and the other file commands act on the compared file.
 - **NEW:** Back and Forward between the documents shown: ← → in the document header, Alt+Left / Alt+Right (outside tables) and the mouse's back and forward buttons.
 - **NEW:** Confidential documents (Open files menu): their text is hidden after a minute without input and when a Teams call starts; one click shows it again.
 - **NEW:** The repository log shows the whole commit message and details, opens a file's changes or that version, compares it with the working copy, and compares two commits (Ctrl+click). It can load older commits.
@@ -10,6 +11,7 @@
 - **NEW:** The status bar shows the level of the heading at the caret ("Heading 2").
 - **NEW:** Tab right after a list marker (`- `, `1. `) nests the item under the one above; Shift+Tab takes it a level up.
 - **NEW:** A long document scrolls until its last line is in the middle of the window.
+- **CHANGED:** *Open file* (and a double click) in the Git tab leaves the comparison and shows the file in the editor.
 - **CHANGED:** The secondary pane says "Read-only" in words instead of a padlock, and typing or pasting there explains that it is read-only.
 - **FIXED:** Going back to a document restores the caret, the selection and the exact place in view (it often came back elsewhere in long wrapped documents).
 - **FIXED:** Saving (Ctrl+S) no longer ends the edit of a table cell.

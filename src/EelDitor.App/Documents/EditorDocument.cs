@@ -158,6 +158,12 @@ public sealed partial class EditorDocument : ObservableObject
     /// <summary>The user's choice whether the first row of a CSV file is a header; null: guessed. Kept in the session.</summary>
     public bool? CsvHeader { get; set; }
 
+    /// <summary>
+    /// Opened by the Git tab only to compare it (not by the user): in a window started on a repository it does not
+    /// make the window save its session over the user's.
+    /// </summary>
+    public bool OpenedToCompare { get; set; }
+
     /// <summary>The user closed the bar about the irregular rows of this CSV file (until it is opened again).</summary>
     public bool CsvNoticeDismissed { get; set; }
 
