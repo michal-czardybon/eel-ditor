@@ -131,14 +131,27 @@ public sealed class LineRender
 
 public enum ColumnAlignment { None, Left, Center, Right }
 
-/// <summary>One cell of a table row. Offsets are relative to the line start.</summary>
+/// <summary>How a table is written: a Markdown table (pipes, a separator row) or a CSV file (one record per line).</summary>
+public enum TableSyntax { Markdown, Csv }
+
+/// <summary>
+/// One cell of a table row. Offsets are relative to the line start. <see cref="ClosingPipe"/> is the pipe (or, in a
+/// CSV file, the delimiter) after the cell.
+/// </summary>
 public sealed record TableCell(int Start, int End, int ClosingPipe)
 {
     /// <summary>Position of the pipe closing this cell, or -1 when the row has no trailing pipe.</summary>
     public bool HasClosingPipe => ClosingPipe >= 0;
 
+    /// <summary>
+    /// The spaces at the edges are text (a CSV field), not padding around it (a Markdown cell): the content is the
+    /// whole field, its quotes included (they are hidden markup).
+    /// </summary>
+    public bool Literal { get; init; }
+
     public int ContentStart(string line)
     {
+        if (Literal) return Start;
         int i = Start;
         while (i < End && line[i] is ' ' or '\t') i++;
         return i;
@@ -146,6 +159,7 @@ public sealed record TableCell(int Start, int End, int ClosingPipe)
 
     public int ContentEnd(string line)
     {
+        if (Literal) return End;
         int i = End;
         while (i > Start && line[i - 1] is ' ' or '\t') i--;
         return i;
@@ -173,7 +187,17 @@ public sealed class MarkdownTable
     public int LastLine => FirstLine + Rows.Count - 1;
     public int ColumnCount => Alignments.Count;
     public TableRow Header => Rows[0];
-    public TableRow Separator => Rows[1];
+
+    /// <summary>The separator row of a Markdown table; a CSV file has none.</summary>
+    public TableRow? Separator => Syntax == TableSyntax.Markdown ? Rows[1] : null;
+
+    public TableSyntax Syntax { get; init; } = TableSyntax.Markdown;
+
+    /// <summary>The field delimiter of a CSV file (',' ';' tab '|'); '|' for Markdown.</summary>
+    public char Delimiter { get; init; } = '|';
+
+    /// <summary>The first row is a header (always in Markdown; in CSV when it looks like one or the user says so).</summary>
+    public bool HasHeader => Rows.Count > 0 && Rows[0].Kind == MdLineKind.TableHeader;
 
     public TableRow? RowAtLine(int line) =>
         line >= FirstLine && line <= LastLine ? Rows[line - FirstLine] : null;

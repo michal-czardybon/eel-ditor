@@ -3,7 +3,12 @@ namespace EelDitor.Markdown;
 /// <summary>Computes virtual padding that visually aligns table columns without editing the source.</summary>
 public static class TableLayout
 {
-    public static void ComputePaddings(MarkdownTable table, ILineSource source, LineRender[] lines)
+    /// <summary>
+    /// The paddings that align the columns. <paramref name="gapAfterDelimiter"/>: also so many cells after each
+    /// delimiter that does not end the line (CSV, whose delimiters have no spaces around them), merged with an
+    /// alignment padding at the same place, so the paddings of a line stay in order.
+    /// </summary>
+    public static void ComputePaddings(MarkdownTable table, ILineSource source, LineRender[] lines, int gapAfterDelimiter = 0)
     {
         int columns = table.Rows.Max(r => r.Cells.Count);
         var widths = new int[columns];
@@ -36,15 +41,28 @@ public static class TableLayout
             {
                 var cell = row.Cells[c];
                 if (!cell.HasClosingPipe) continue;
+                if (gapAfterDelimiter > 0 && cell.ClosingPipe + 1 < text.Length)
+                {
+                    // After this cell's own paddings (all before its delimiter), before the next cell's.
+                    AddPaddingsOf(c);
+                    Add(render, gapAfterDelimiter > 0, new Padding(cell.ClosingPipe + 1, gapAfterDelimiter, ' '));
+                    continue;
+                }
+                AddPaddingsOf(c);
+            }
+
+            void AddPaddingsOf(int c)
+            {
+                var cell = row.Cells[c];
                 int missing = widths[c] - CellWidth(text, cell, render);
-                if (missing <= 0) continue;
+                if (missing <= 0) return;
 
                 if (row.Kind == MdLineKind.TableSeparator)
                 {
                     int lastDash = text.LastIndexOf('-', cell.End - 1, cell.End - cell.Start);
                     int at = lastDash >= cell.Start ? lastDash + 1 : cell.End;
-                    render.Paddings.Add(new Padding(at, missing, '-'));
-                    continue;
+                    Add(render, gapAfterDelimiter > 0, new Padding(at, missing, '-'));
+                    return;
                 }
 
                 int contentStart = cell.ContentStart(text), contentEnd = cell.ContentEnd(text);
@@ -55,24 +73,33 @@ public static class TableLayout
                 var align = c < table.Alignments.Count ? table.Alignments[c] : ColumnAlignment.None;
                 if (empty)
                 {
-                    render.Paddings.Add(new Padding(cell.End, missing, ' '));
+                    Add(render, gapAfterDelimiter > 0, new Padding(cell.End, missing, ' '));
                 }
                 else if (align == ColumnAlignment.Right)
                 {
-                    render.Paddings.Add(new Padding(contentStart, missing, ' '));
+                    Add(render, gapAfterDelimiter > 0, new Padding(contentStart, missing, ' '));
                 }
                 else if (align == ColumnAlignment.Center)
                 {
                     int left = missing / 2;
-                    if (left > 0) render.Paddings.Add(new Padding(contentStart, left, ' '));
-                    render.Paddings.Add(new Padding(padAfter, missing - left, ' '));
+                    if (left > 0) Add(render, gapAfterDelimiter > 0, new Padding(contentStart, left, ' '));
+                    Add(render, gapAfterDelimiter > 0, new Padding(padAfter, missing - left, ' '));
                 }
                 else
                 {
-                    render.Paddings.Add(new Padding(padAfter, missing, ' '));
+                    Add(render, gapAfterDelimiter > 0, new Padding(padAfter, missing, ' '));
                 }
             }
         }
+    }
+
+    /// <summary>Adds a padding; with <paramref name="merge"/>, one at the same place as the last one widens it.</summary>
+    private static void Add(LineRender render, bool merge, Padding padding)
+    {
+        var list = render.Paddings;
+        if (merge && list.Count > 0 && list[^1].Offset == padding.Offset && list[^1].Fill == padding.Fill)
+            list[^1] = list[^1] with { Width = list[^1].Width + padding.Width };
+        else list.Add(padding);
     }
 
     /// <summary>Displayed width of a cell: source width minus hidden markup.</summary>

@@ -555,6 +555,7 @@ public partial class MainWindow
                 EncodingCodePage = d.Encoding.IsUnicode ? null : d.Encoding.CodePage,
                 Pinned = d.Pinned,
                 Confidential = d.Confidential,
+                CsvHeader = d.CsvHeader,
                 Syntax = d.SyntaxOverride,
             }).ToList(),
         };

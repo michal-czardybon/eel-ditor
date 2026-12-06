@@ -426,6 +426,46 @@ row must keep the same number of cells and the other cells unchanged — otherwi
 shown. Line breaks (Enter) are saved as `<br>`; an unchanged cell keeps its tags as written. Hints in the editor
 are minimal (no style hints).
 
+**CSV files** (.csv, .tsv, .tab, or Display as → CSV) are shown as tables with the same views as Markdown tables
+(aligned columns without word wrap, a grid with it, the cell editor, Tab between cells, row and column commands,
+copy/paste of cells), through the same model (`TableSyntax.Csv`: no separator row, literal cells). The source is
+written only where something changes: a command rewrites only the lines it touches, and in them only its fields
+(`CsvEdit`); a value is quoted only when it must be. Quotes around a field and the first of a doubled quote are
+hidden markup, as `**` in Markdown (raw mode shows them). The delimiter is detected (`,` `;` tab `|`); the first row
+is a header when it looks like one (names, none repeated, none a number), with a toggle kept in the session. A few
+columns without a name (merged header cells of a spreadsheet) still allow a header when most columns have a name and
+a column of numbers has a text name above it; an empty last column of lines that all end with the delimiter is no
+column at all (and gets no padding after it: it lay outside the grid row and broke double clicks). A field
+over several lines cannot be shown in a line-per-record table: such a file is shown as text, with a notice. No
+Markdown applies in CSV (styles, lists, typing rules); Enter in the cell editor ends the edit (a record is one line).
+A CSV file is **always a grid** and its lines never wrap (a record is a line): a table wider than the window scrolls
+sideways instead of being cut off at the window's edge (with word wrap on, a grid cannot scroll sideways). Word wrap
+(Alt+Z) chooses for it whether the columns share the window's width (their text wraps in the cells) or have their
+full width. Sharing the width, a CSV grid may still be wider than the window (it scrolls): a column keeps the
+words of its typical cell (95 of 100 cells have no longer word) and the parts of its header's words (split after a
+hyphen: `keyboard-` / `intensity`), up to 12 cells, and is at least 6 wide (or its whole text), so words are rarely
+cut into pieces to squeeze every column into view (4 cells, the minimum of a Markdown grid, which cannot scroll, made
+unreadable columns). Not the longest word of the column: one odd value ("not a number" among small numbers, a URL
+among titles) widened the whole column, and with a limit of 20 a 24-column dictionary needed 430 characters, more than
+a 3440 px screen. A word longer than its cell is cut after a hyphen when one is in reach (Markdown grids too).
+Opening a large file (12 000 records × 24 columns) is kept quick: the text of the columns is read once per model
+(not again when the width changes as the window opens), the padding after delimiters is added in the alignment pass,
+and plain characters are counted without a Unicode lookup. A double click on any cell edits it; the header row is underlined with `+===+` (it draws the line itself,
+there is no separator row), and once scrolled out of view it is **kept at the top** (`StickyHeader`, as a spreadsheet
+freezes its first row; clicks there do not reach the lines under it). The current cell is known as soon as the file
+opens (Enter edited nothing until the caret moved). A Markdown table wider than the window is still cut off when
+words wrap: its paragraphs need word wrap, which rules out scrolling sideways.
+**Irregular CSV files are told, marked and repaired only on request.** The usual number of fields is the most common
+one (`CsvDocument.Check`); rows with fewer or more fields and empty lines (in a file of more than one column) are
+counted in the info bar, and their missing or extra cells are tinted in the grid. Nothing changes by itself (the file
+may be read by a program that expects it as it is): the bar offers *Next* (the caret to the next such row, on its first
+marked cell), *Repair* and *Leave as is*; the same are in the Table menu. Repair (`CsvEdit.Repair`, one Ctrl+Z) pads
+short rows with empty fields, removes extra fields only when they are empty and deletes empty lines; a row with text
+in its extra fields is left for its author, since only they know where that text belongs. Lines above the header
+(a title, notes) are not moved out of the table: a CSV file has no "outside", so that could only delete them. A quoted
+field that does not end on its line (several lines, or a missing quote) shows the file as text, and the bar names that
+line with *Go to the line*.
+
 **Alt+Q / long-line wrap never touch tables.** Long table rows are left long; with word wrap on they are shown as a grid.
 
 ---

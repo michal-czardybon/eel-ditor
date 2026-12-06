@@ -68,7 +68,7 @@ public sealed class WhitespaceMarks : Control
 
         foreach (var visual in textView.VisualLines)
         {
-            if (visual.Elements.Count == 1 && visual.Elements[0] is TableRowElement row)
+            if (visual.Elements.Count > 0 && visual.Elements[0] is TableRowElement row)
             {
                 var origin = visual.GetVisualPosition(0, VisualYPosition.LineTop) - textView.ScrollOffset;
                 double width = textView.WideSpaceWidth, height = textView.DefaultLineHeight;

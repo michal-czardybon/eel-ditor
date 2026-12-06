@@ -106,6 +106,7 @@ public partial class MainWindow
         doc.Pinned = entry.Pinned;
         // A confidential document comes back hidden: the window may open with someone watching.
         doc.Confidential = entry.Confidential;
+        doc.CsvHeader = entry.CsvHeader;
         doc.ConfidentialHidden = entry.Confidential;
         if (entry.Syntax is not null) doc.SyntaxOverride = entry.Syntax;
     }

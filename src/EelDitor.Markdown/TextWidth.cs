@@ -7,8 +7,13 @@ public static class TextWidth
 {
     public static int Of(ReadOnlySpan<char> text)
     {
-        int width = 0;
-        foreach (var rune in text.EnumerateRunes()) width += Of(rune);
+        // Latin letters and the like (below the combining marks): one column each, without looking them up (a large
+        // CSV file measures millions of characters while it opens).
+        int plain = 0;
+        while (plain < text.Length && text[plain] < 0x300) plain++;
+        if (plain == text.Length) return plain;
+        int width = plain;
+        foreach (var rune in text[plain..].EnumerateRunes()) width += Of(rune);
         return width;
     }
 

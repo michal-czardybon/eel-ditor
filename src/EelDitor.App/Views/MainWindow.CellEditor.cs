@@ -184,7 +184,10 @@ public partial class MainWindow
         var cell = row.Cells[cellIndex];
         // <br> tags are line breaks in the editor (Enter); saving turns the line breaks back into <br>. Styles running
         // over a <br> are closed and opened again around the line break (their markers would show), and joined on saving.
-        var (original, splits) = TableCellEdit.CellEditorText(lineText, cell, view.RenderFor(line));
+        // A CSV cell is edited as its value: without its quotes, a doubled quote as one (it is no Markdown).
+        bool csvCell = view.IsCsv;
+        var (original, splits) = csvCell ? (CsvDocument.Value(lineText[cell.Start..cell.End]), [])
+            : TableCellEdit.CellEditorText(lineText, cell, view.RenderFor(line));
 
         // In a grid the editor lies exactly over the cell's text and wraps at the cell's width, so the text keeps its
         // layout while it is edited; it is as tall as the text (plus a line to type into), so no scroll bar is needed.
@@ -241,7 +244,7 @@ public partial class MainWindow
         editor.TextArea.SelectionBrush = Palette.Selection;
         // After typing, the next vertical move starts from the caret's new visual column.
         editor.TextChanged += (_, _) => editor.TextArea.Caret.DesiredXPos = double.NaN;
-        var cellView = new MarkdownView(editor, editor.Document, Palette, _active?.DirectoryPath, cellContent: true) { ShowImages = false };
+        var cellView = new MarkdownView(editor, editor.Document, Palette, _active?.DirectoryPath, cellContent: true, plain: csvCell) { ShowImages = false };
         var cellLayout = new CellLayoutGenerator(cellView) { Columns = currentColumns };
         editor.TextArea.TextView.ElementGenerators.Add(cellLayout);
         // Ctrl+click on a link (and its tooltip) works in the cell being edited too.
@@ -492,6 +495,14 @@ public partial class MainWindow
                 // written is dropped and reported.
                 case Key.Escape:
                 case Key.Enter when ctrl:
+                    e.Handled = true;
+                    if (!Save()) cancelled = true;
+                    CloseCellEditor();
+                    if (cancelled) SetStatusMessage(Loc.T("Table.CellNotSaved", CellEditorError ?? ""));
+                    break;
+                case Key.Enter when csvCell:
+                    // A CSV record is one line: Enter ends the edit and keeps it (a line break would need a field over
+                    // several lines, which the table cannot show).
                     e.Handled = true;
                     if (!Save()) cancelled = true;
                     CloseCellEditor();
@@ -856,6 +867,13 @@ public partial class MainWindow
         var line = doc.GetLineByNumber(lineNumber);
         string text = doc.GetText(line);
         bool isHeader = lineNumber - 1 == table.FirstLine;
+        if (table.Syntax == TableSyntax.Csv)
+        {
+            // The value as one field (quoted when it must be); line breaks pasted into it become spaces.
+            string value = edited.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
+            MarkdownCommands.Apply(doc, CsvEdit.SetCell(table, view.Source, lineNumber - 1, cellIndex, value));
+            return null;
+        }
         var result = TableCellEdit.ApplySource(text, cellIndex, edited, LineText(table.FirstLine), LineText(table.FirstLine + 1), isHeader);
         if (!result.Ok) return "Table.CellProblem." + result.Problem;
         string updated = result.NewLine!;

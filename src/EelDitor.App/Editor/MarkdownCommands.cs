@@ -16,6 +16,7 @@ public static class MarkdownCommands
     /// </summary>
     public static int ToggleStyle(TextEditor editor, MarkdownView view, string marker, MdStyle style)
     {
+        if (view.IsCsv) return 0; // CSV has no styles
         var doc = editor.Document;
         int firstLine = doc.GetLineByOffset(editor.SelectionLength > 0 ? editor.SelectionStart : editor.CaretOffset).LineNumber;
         int lastLine = doc.GetLineByOffset(editor.SelectionLength > 0 ? editor.SelectionStart + editor.SelectionLength : editor.CaretOffset).LineNumber;
@@ -473,7 +474,7 @@ public static class MarkdownCommands
     /// </summary>
     public static bool HandleListEnter(TextEditor editor, MarkdownView view, bool shift)
     {
-        if (editor.SelectionLength > 0 || editor.IsReadOnly) return false;
+        if (editor.SelectionLength > 0 || editor.IsReadOnly || view.IsCsv) return false;
         var doc = editor.Document;
         var line = doc.GetLineByOffset(editor.CaretOffset);
         string text = doc.GetText(line);
@@ -522,6 +523,14 @@ public static class MarkdownCommands
 
     private static Func<string, LineRender?> ParserFor(MarkdownView view, TextDocument doc, int lineNumber)
     {
+        if (view.IsCsv && view.Csv is null) return _ => new LineRender { Kind = MdLineKind.Normal };
+        if (view.Csv is { } csv)
+        {
+            // A CSV row is checked as a CSV row; the other lines of a CSV file are plain text.
+            bool header = view.Model.TableAtLine(lineNumber - 1)?.RowAtLine(lineNumber - 1)?.Kind == MdLineKind.TableHeader;
+            return line => view.Model.TableAtLine(lineNumber - 1) is null ? new LineRender { Kind = MdLineKind.Normal }
+                : CsvDocument.ParseLine(line, csv.Delimiter, header);
+        }
         if (view.Model.TableAtLine(lineNumber - 1) is { } table && table.RowAtLine(lineNumber - 1) is { } row)
         {
             string Line(int index) => doc.GetText(doc.GetLineByNumber(index + 1));
@@ -946,6 +955,7 @@ public static class MarkdownCommands
     {
         if (TableAtCaret(editor, view) is not var (table, row, col)) return false;
         var doc = editor.Document;
+        if (table.Syntax == TableSyntax.Csv) return RunCsvTableCommand(editor, view, table, row, col, command);
         if (command == TableCommand.DeleteTable || (command == TableCommand.DeleteColumn && table.ColumnCount == 1))
         {
             if (editor.IsReadOnly) return false;
@@ -1016,6 +1026,55 @@ public static class MarkdownCommands
         return true;
     }
 
+    /// <summary>
+    /// The table commands for a CSV file (<see cref="CsvEdit"/>): rows and columns inserted, deleted and moved. The whole
+    /// file is the table, so Delete table, Split table and Format table do not apply (and the last column stays).
+    /// </summary>
+    private static bool RunCsvTableCommand(TextEditor editor, MarkdownView view, MarkdownTable table, int row, int col, TableCommand command)
+    {
+        var src = view.Source;
+        var doc = editor.Document;
+        IReadOnlyList<TableEdit> edits = command switch
+        {
+            TableCommand.InsertRowAbove => CsvEdit.InsertRow(table, row, below: false),
+            TableCommand.InsertRowBelow => CsvEdit.InsertRow(table, row, below: true),
+            TableCommand.InsertColumnLeft => CsvEdit.InsertColumn(table, src, col, right: false),
+            TableCommand.InsertColumnRight => CsvEdit.InsertColumn(table, src, col, right: true),
+            TableCommand.DeleteRow => table.Rows.Count > 1 ? CsvEdit.DeleteRows(table, [table.Rows[row].LineIndex]) : [],
+            TableCommand.DeleteColumn => CsvEdit.DeleteColumns(table, src, col, col),
+            TableCommand.MoveRowUp => CsvEdit.MoveRow(table, src, row, -1),
+            TableCommand.MoveRowDown => CsvEdit.MoveRow(table, src, row, 1),
+            TableCommand.MoveColumnLeft => CsvEdit.MoveColumn(table, src, col, -1),
+            TableCommand.MoveColumnRight => CsvEdit.MoveColumn(table, src, col, 1),
+            _ => [],
+        };
+        if (edits.Count == 0) return command is not (TableCommand.DeleteTable or TableCommand.Split or TableCommand.FormatInSource);
+        int line = table.Rows[row].LineIndex + 1;
+        Apply(doc, edits);
+        int targetLine = command switch
+        {
+            TableCommand.InsertRowBelow or TableCommand.MoveRowDown => line + 1,
+            TableCommand.MoveRowUp => line - 1,
+            _ => line,
+        };
+        targetLine = Math.Clamp(targetLine, 1, doc.LineCount);
+        int newCol = command switch
+        {
+            TableCommand.InsertColumnRight or TableCommand.MoveColumnRight => col + 1,
+            TableCommand.MoveColumnLeft => Math.Max(0, col - 1),
+            TableCommand.InsertRowAbove or TableCommand.InsertRowBelow => 0,
+            TableCommand.DeleteColumn => Math.Max(0, col - 1),
+            _ => col,
+        };
+        if (view.Model.TableAtLine(targetLine - 1)?.RowAtLine(targetLine - 1) is { Cells.Count: > 0 } newRow)
+        {
+            var cell = newRow.Cells[Math.Min(newCol, newRow.Cells.Count - 1)];
+            editor.TextArea.ClearSelection();
+            editor.CaretOffset = doc.GetLineByNumber(targetLine).Offset + cell.Start;
+        }
+        return true;
+    }
+
     /// <summary>Tab / Shift+Tab inside a table moves between cells; Tab in the last cell adds a row.</summary>
     public static bool HandleTab(TextEditor editor, MarkdownView view, bool backwards)
     {
@@ -1026,10 +1085,11 @@ public static class MarkdownCommands
         if (target is null)
         {
             if (backwards) return true;
-            Apply(editor.Document, TableEditor.InsertRow(table, view.Source, table.Rows.Count - 1, below: true));
+            Apply(editor.Document, table.Syntax == TableSyntax.Csv ? CsvEdit.InsertRow(table, table.Rows.Count - 1, below: true)
+                : TableEditor.InsertRow(table, view.Source, table.Rows.Count - 1, below: true));
             var newLine = editor.Document.GetLineByNumber(table.LastLine + 2);
             var row = view.Model.TableAtLine(newLine.LineNumber - 1)?.RowAtLine(newLine.LineNumber - 1);
-            editor.CaretOffset = newLine.Offset + (row is { Cells.Count: > 0 } ? row.Cells[0].Start + 1 : 0);
+            editor.CaretOffset = newLine.Offset + (row is { Cells.Count: > 0 } ? row.Cells[0].Start + (table.Syntax == TableSyntax.Csv ? 0 : 1) : 0);
             return true;
         }
         var dl = editor.Document.GetLineByNumber(target.Value.Line + 1);
@@ -1046,6 +1106,7 @@ public static class MarkdownCommands
     /// </summary>
     public static bool IndentListItem(TextEditor editor, MarkdownView view, bool outdent)
     {
+        if (view.IsCsv) return false;
         var doc = editor.Document;
         var line = doc.GetLineByOffset(editor.CaretOffset);
         if (view.RenderFor(line).Kind is not (MdLineKind.Normal or MdLineKind.Heading)) return false;
@@ -1264,6 +1325,7 @@ public static class MarkdownCommands
         // Joining two lines: checked like any other deletion ("**Uwaga:**" + "tekst" would show the stars).
         if (JoinLines(editor, view, line, backwards ? SkipHiddenBackward(render, col) == 0 : SkipHiddenForward(render, col) >= line.Length, backwards))
             return true;
+        if (render.Hidden.Count == 0 && view.IsCsv) return false;
         if (render.Hidden.Count == 0)
         {
             // No markup yet, but deleting a space between lone stars can make some ("a * b * c" → "a *b* c").

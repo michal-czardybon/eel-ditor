@@ -15,6 +15,7 @@ using EelDitor.App.Services;
 using EelDitor.Core.Files;
 using EelDitor.Core.Text;
 using EelDitor.App.Syntax;
+using EelDitor.Markdown;
 using TextMateSharp.Grammars;
 
 namespace EelDitor.App.Views;
@@ -472,7 +473,7 @@ public partial class MainWindow : Window
         Editor.Document = doc.Document;
         ApplySyntax(doc);
         ApplyCyrillicView(doc);
-        Editor.WordWrap = _settings.WordWrap && !doc.IsLarge;
+        ApplyWordWrap();
         int caret = Math.Clamp(doc.CaretOffset, 0, doc.Document.TextLength);
         int anchor = Math.Clamp(doc.SelectionAnchor, 0, doc.Document.TextLength);
         Editor.CaretOffset = caret;
@@ -569,11 +570,19 @@ public partial class MainWindow : Window
 
     private MarkdownView CreateMarkdownView(EditorDocument doc)
     {
-        var view = new MarkdownView(Editor, doc.Document, Palette, doc.DirectoryPath);
+        CsvOptions? csv = null;
+        if (doc.IsCsv)
+        {
+            if (doc.CsvDelimiter == default)
+                doc.CsvDelimiter = CsvDocument.DetectDelimiter(new DocumentLineSource(doc.Document), Path.GetExtension(doc.SyntaxPath));
+            csv = new CsvOptions(doc.CsvDelimiter, doc.CsvHeader);
+        }
+        var view = new MarkdownView(Editor, doc.Document, Palette, doc.DirectoryPath, csv: csv);
         // Select column / row in a table shown as text: style commands act on those cells.
         view.TextModeCellRanges = () => _tableSelection?.Ranges ?? [];
         view.LinkActivated += url => _ = OpenLinkAsync(url, doc);
         view.CellEditRequested += EditTableCell;
+        if (csv is not null) view.ModelChanged += (_, _) => OnCsvModelChanged(view);
         return view;
     }
 
@@ -611,6 +620,16 @@ public partial class MainWindow : Window
             if (!_settings.MarkdownRaw) _markdown = CreateMarkdownView(doc);
             if (_cyrillicView is not null) ApplyCyrillicView(doc); // it keeps the Markdown view it formats with
             doc.SyntaxName = "Markdown";
+            return;
+        }
+        // CSV: a table (aligned columns, a grid with word wrap, the cell editor); raw mode shows the text as it is.
+        if (doc.IsCsv && (!doc.IsLarge || doc.SyntaxOverride == EditorDocument.CsvSyntax))
+        {
+            _textMate.SetGrammar(null);
+            if (!_settings.MarkdownRaw) _markdown = CreateMarkdownView(doc);
+            if (doc.CsvDelimiter == default)
+                doc.CsvDelimiter = CsvDocument.DetectDelimiter(new DocumentLineSource(doc.Document), Path.GetExtension(doc.SyntaxPath));
+            doc.SyntaxName = doc.CsvDelimiter switch { '\t' => "CSV (Tab)", var d => $"CSV ({d})" };
             return;
         }
         if (doc.IsLarge && doc.SyntaxOverride is null || doc.SyntaxOverride == EditorDocument.PlainTextSyntax
@@ -651,6 +670,7 @@ public partial class MainWindow : Window
         _markdown?.Dispose();
         _markdown = null;
         ApplySyntax(doc);
+        ApplyWordWrap();
         if (ReferenceEquals(doc, _secondaryDocument)) RefreshSecondarySyntax();
         SchedulePreview();
         UpdateStatus();
@@ -859,7 +879,7 @@ public partial class MainWindow : Window
             return;
         }
         StatusType.Content = _active.SyntaxName;
-        StatusMdView.IsVisible = StatusMdSep.IsVisible = _active is { IsMarkdown: true, IsLarge: false };
+        StatusMdView.IsVisible = StatusMdSep.IsVisible = _active is { IsMarkdown: true, IsLarge: false } or { IsCsv: true, IsLarge: false };
         StatusMdView.Content = Loc.T(_settings.MarkdownRaw ? "Status.MdPlain" : "Status.MdFormatted");
         StatusEol.Content = _active.EolMixed ? $"{Loc.T("Status.Mixed")} ({_active.Eol.ShortName()})" : _active.Eol.DisplayName();
         StatusEncoding.Content = _active.Encoding.DisplayName + (_active.IsLossyDecode ? " ⚠" : "");
@@ -918,10 +938,11 @@ public partial class MainWindow : Window
         var d = _active;
         if (d is null) { InfoBar.IsVisible = false; return; }
 
-        void Button(string label, Action action)
+        void Button(string label, Action action, string? tip = null)
         {
             var b = new Button { Content = label, Padding = new Thickness(10, 2), FontSize = 12 };
             b.Click += (_, _) => action();
+            if (tip is not null) ToolTip.SetTip(b, tip);
             InfoBarButtons.Children.Add(b);
         }
 
@@ -961,6 +982,18 @@ public partial class MainWindow : Window
             if (d.FilePath is not null)
                 Button(Loc.T("Info.ShowWordDiff"), () => { d.ReflowNotice = null; _settings.DiffWordMode = true; UpdateInfoBar(); _ = CompareWithDiskAsync(d); });
             Button(Loc.T("Info.Ok"), () => { d.ReflowNotice = null; UpdateInfoBar(); });
+        }
+        else if (!d.CsvNoticeDismissed && _markdown is { Csv: not null } csvView && CsvNotice(csvView) is { } csv)
+        {
+            InfoBarText.Text = csv.Text;
+            if (csv.OpenQuoteLine is int quoteLine)
+                Button(Loc.T("Csv.GoToLine"), () => GoToCsvLine(quoteLine, null));
+            else
+            {
+                Button(Loc.T("Csv.NextRow"), NextIrregularCsvRow);
+                if (csv.Repairable) Button(Loc.T("Csv.Repair"), RepairCsv, Loc.T("Csv.RepairTip"));
+            }
+            Button(Loc.T("Info.Leave"), () => { d.CsvNoticeDismissed = true; UpdateInfoBar(); });
         }
         else
         {

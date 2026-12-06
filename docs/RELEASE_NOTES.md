@@ -2,6 +2,7 @@
 
 ## 0.4.2
 
+- **NEW:** CSV and TSV files open as tables: aligned columns, a grid with word wrap, cell editing, row and column commands and copy/paste of cells. Only the changed fields are written; quotes are hidden like Markdown markers. Rows with too few or too many fields and empty lines are reported in the info bar and marked in the grid; *Next* visits them and *Repair* fixes what it safely can (one Ctrl+Z).
 - **NEW:** Back and Forward between the documents shown: ← → in the document header, Alt+Left / Alt+Right (outside tables) and the mouse's back and forward buttons.
 - **NEW:** Confidential documents (Open files menu): their text is hidden after a minute without input and when a Teams call starts; one click shows it again.
 - **NEW:** The repository log shows the whole commit message and details, opens a file's changes or that version, compares it with the working copy, and compares two commits (Ctrl+click). It can load older commits.

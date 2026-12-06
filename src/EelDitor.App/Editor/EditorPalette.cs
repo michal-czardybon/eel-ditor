@@ -27,6 +27,9 @@ public sealed class EditorPalette
     public required IBrush DiffFiller { get; init; }
     public required IBrush Highlight { get; init; }
 
+    /// <summary>Cells that need attention: the missing or extra fields of an irregular CSV row.</summary>
+    public required IBrush Warning { get; init; }
+
     private static SolidColorBrush B(uint argb) => new(Color.FromUInt32(argb));
 
     public void ApplyEditorBackground(TextEditor editor)
@@ -58,6 +61,7 @@ public sealed class EditorPalette
         DiffRemovedInline = B(0x66E5534B),
         DiffFiller = B(0x18FFFFFF),
         Highlight = B(0x55C8A600),
+        Warning = B(0x40D29922),
     };
 
     public static EditorPalette Light { get; } = new()
@@ -82,5 +86,6 @@ public sealed class EditorPalette
         DiffRemovedInline = B(0x66CF222E),
         DiffFiller = B(0x14000000),
         Highlight = B(0x66FFD33D),
+        Warning = B(0x40BF8700),
     };
 }

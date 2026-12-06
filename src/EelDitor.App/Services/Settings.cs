@@ -80,6 +80,8 @@ public sealed class SessionFile
     public int? EncodingCodePage { get; set; }
     public bool Pinned { get; set; }
     public bool Confidential { get; set; }
+    /// <summary>A CSV file: the user's choice whether its first row is a header (null: guessed).</summary>
+    public bool? CsvHeader { get; set; }
     public string? Syntax { get; set; }
 }
 

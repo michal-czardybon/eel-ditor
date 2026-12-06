@@ -12,7 +12,10 @@ public sealed partial class MarkdownDocument
 
     public IReadOnlyList<MarkdownTable> Tables { get; }
 
-    private MarkdownDocument(LineRender[] lines, List<MarkdownTable> tables)
+    /// <summary>A document of the given lines, with no tables (plain text).</summary>
+    public static MarkdownDocument Plain(LineRender[] lines) => new(lines, []);
+
+    internal MarkdownDocument(LineRender[] lines, List<MarkdownTable> tables)
     {
         _lines = lines;
         Tables = tables;

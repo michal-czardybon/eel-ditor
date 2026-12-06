@@ -163,7 +163,7 @@ public static class TableEditor
     {
         string row = NewRow(table, src);
         // Rows cannot go above the header or between header and separator.
-        if (rowIndex <= 1) return [new TableEdit(TableEditKind.InsertLineAfter, table.Separator.LineIndex, Text: row)];
+        if (rowIndex <= 1) return [new TableEdit(TableEditKind.InsertLineAfter, table.Separator!.LineIndex, Text: row)];
         int line = table.Rows[rowIndex].LineIndex;
         return [new TableEdit(below ? TableEditKind.InsertLineAfter : TableEditKind.InsertLineBefore, line, Text: row)];
     }
@@ -351,7 +351,7 @@ public static class TableEditor
         int curRow = line - table.FirstLine;
         if (curRow < 0 || curRow >= table.Rows.Count) return null;
         int next;
-        if (curRow == 1)
+        if (curRow == 1 && table.Syntax == TableSyntax.Markdown)
             next = forward ? cells.FindIndex(x => x.Row > curRow) : cells.FindLastIndex(x => x.Row < curRow);
         else
         {

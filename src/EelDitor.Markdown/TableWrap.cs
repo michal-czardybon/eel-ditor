@@ -17,6 +17,9 @@ public static class TableWrap
     {
         int start = cell.ContentStart(line), end = cell.ContentEnd(line);
         if (end <= start) return "";
+        // Nothing hidden in the line (most cells of a CSV file): the text as it is.
+        if (render.Hidden.Count == 0 && render.Breaks.Count == 0 && line.IndexOf("\\|", start, end - start, StringComparison.Ordinal) < 0)
+            return line[start..end];
         var sb = new StringBuilder(end - start);
         for (int i = start; i < end; i++)
         {
@@ -75,7 +78,20 @@ public static class TableWrap
     public sealed class ColumnText
     {
         /// <summary>For each row, the cell's lines (a <c>&lt;br&gt;</c> starts a line), each as the widths of its words.</summary>
-        public List<int[][]> Cells { get; } = [];
+        public List<int[][]> Cells { get; private init; } = [];
+
+        /// <summary>The same text with another natural width (the cell being typed into is wider).</summary>
+        public ColumnText WithNatural(int natural) =>
+            new() { Cells = Cells, Natural = natural, LongestWord = LongestWord, Amount = Amount, TypicalWord = TypicalWord, HeaderWord = HeaderWord };
+
+        /// <summary>
+        /// The longest word of a typical cell: 95 of 100 cells have no longer word (an empty cell counts as 0). One
+        /// odd value ("not a number" in a column of small numbers, a URL among titles) does not widen the column.
+        /// </summary>
+        public int TypicalWord { get; set; }
+
+        /// <summary>The longest part of a word of the header, split after hyphens ("keyboard-intensity": 9).</summary>
+        public int HeaderWord { get; set; }
 
         /// <summary>The widest line (the width without wrapping).</summary>
         public int Natural { get; set; }
@@ -91,27 +107,66 @@ public static class TableWrap
     public static ColumnText[] ColumnTexts(MarkdownTable table, ILineSource source, Func<int, LineRender> render)
     {
         var columns = Enumerable.Range(0, table.ColumnCount).Select(_ => new ColumnText()).ToArray();
+        // The longest word of each cell, by column, for TypicalWord.
+        var cellWords = Enumerable.Range(0, columns.Length).Select(_ => new List<int>(table.Rows.Count)).ToArray();
         foreach (var row in table.Rows)
         {
             if (row.Kind == MdLineKind.TableSeparator) continue;
             string line = source.GetLine(row.LineIndex);
             var r = render(row.LineIndex);
+            bool header = row.Kind == MdLineKind.TableHeader;
             for (int c = 0; c < columns.Length; c++)
             {
                 string text = c < row.Cells.Count ? CellText(line, row.Cells[c], r) : "";
-                var parts = text.Split('\n');
-                var lines = parts.Select(part => part.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => TextWidth.Of(w)).ToArray()).ToArray();
                 var column = columns[c];
-                column.Cells.Add(lines);
-                for (int i = 0; i < lines.Length; i++)
+                int cellWord = 0;
+                // The lines of the cell and the widths of their words, read in one pass (a large CSV file has
+                // hundreds of thousands of cells: splitting them into strings took about a second).
+                var lines = new List<int[]>(1);
+                var words = new List<int>();
+                int lineStart = 0;
+                for (int i = 0; i <= text.Length; i++)
                 {
-                    var words = lines[i];
-                    int width = TextWidth.Of(parts[i]);
+                    if (i < text.Length && text[i] != '\n') continue;
+                    var part = text.AsSpan(lineStart, i - lineStart);
+                    words.Clear();
+                    int width = 0, at = 0;
+                    while (at < part.Length)
+                    {
+                        while (at < part.Length && part[at] == ' ') { at++; width++; }
+                        int start = at;
+                        while (at < part.Length && part[at] != ' ') at++;
+                        if (at > start)
+                        {
+                            int w = TextWidth.Of(part[start..at]);
+                            words.Add(w);
+                            width += w;
+                            column.LongestWord = Math.Max(column.LongestWord, w);
+                            cellWord = Math.Max(cellWord, w);
+                            if (header)
+                                for (int from = start, k = start; k < at; k++)
+                                    if (part[k] == '-' || k == at - 1)
+                                    {
+                                        column.HeaderWord = Math.Max(column.HeaderWord, TextWidth.Of(part[from..(k + 1)]));
+                                        from = k + 1;
+                                    }
+                        }
+                    }
+                    lines.Add(words.ToArray());
                     column.Natural = Math.Max(column.Natural, width);
                     column.Amount += width;
-                    if (words.Length > 0) column.LongestWord = Math.Max(column.LongestWord, words.Max());
+                    lineStart = i + 1;
                 }
+                column.Cells.Add(lines.ToArray());
+                cellWords[c].Add(cellWord);
             }
+        }
+        for (int c = 0; c < columns.Length; c++)
+        {
+            var words = cellWords[c];
+            if (words.Count == 0) continue;
+            words.Sort();
+            columns[c].TypicalWord = words[Math.Min(words.Count - 1, words.Count * 95 / 100)];
         }
         return columns;
     }
@@ -132,12 +187,14 @@ public static class TableWrap
     /// the column of the cell being edited: as text was typed into it, the best layout for the table could make it
     /// narrower again, which looked as if the typing shrank the column.
     /// </summary>
-    public static int[] ColumnWidths(IReadOnlyList<ColumnText> columns, int available, (int Column, int Width)? keep = null)
+    public static int[] ColumnWidths(IReadOnlyList<ColumnText> columns, int available, (int Column, int Width)? keep = null,
+        bool mayOverflow = false)
     {
         int n = columns.Count;
         var natural = columns.Select(c => Math.Max(1, c.Natural)).ToArray();
         int content = available - (n * 3 + 1);
         if (n == 0 || natural.Sum() <= content) return natural;
+        if (mayOverflow) return Overflowing(columns, natural, content, keep);
         var equal = ColumnWidths((IReadOnlyList<int>)natural, available);
         content = Math.Max(content, n * MinColumnWidth);
         int fair = Math.Max(MinColumnWidth, content / n);
@@ -150,9 +207,48 @@ public static class TableWrap
             if (min.Sum() - min[k.Column] + kept <= content) min[k.Column] = Math.Max(min[k.Column], kept);
         }
         if (min.Sum() > content) return equal; // very narrow
-        var amount = columns.Select(c => Math.Max(1.0, c.Amount)).ToArray();
+        var widths = Share(columns, natural, min, content);
+        Improve(columns, widths, min, natural);
+        bool equalKeeps = keep is not { } kc || kc.Column < 0 || kc.Column >= n || equal[kc.Column] >= min[kc.Column];
+        return equalKeeps && Height(columns, equal) < Height(columns, widths) ? equal : widths;
+    }
 
-        // Water filling: width = amount × k, kept between the minimum and the natural width; k so that they fill the space.
+    /// <summary>The narrowest a column gets when the grid may be wider than the window.</summary>
+    public const int OverflowMinColumnWidth = 6;
+
+    /// <summary>A word up to this long is not cut when the grid may be wider than the window.</summary>
+    public const int OverflowWholeWord = 12;
+
+    /// <summary>
+    /// Widths for a grid that may be wider than the window (it scrolls sideways: a CSV file): every column keeps the
+    /// words of its typical cell (<see cref="ColumnText.TypicalWord"/>) and of its header (split after hyphens), up to
+    /// <see cref="OverflowWholeWord"/>, and at least <see cref="OverflowMinColumnWidth"/>, so words are rarely cut;
+    /// what is left of the window's width is shared as usual, and a table whose minimum widths do not fit is wider
+    /// than the window. (The longest word of the whole column, up to 20, let one odd value widen a column: a
+    /// dictionary of 24 columns was 430 characters wide at least.)
+    /// </summary>
+    private static int[] Overflowing(IReadOnlyList<ColumnText> columns, int[] natural, int content, (int Column, int Width)? keep)
+    {
+        int n = columns.Count;
+        var min = Enumerable.Range(0, n)
+            .Select(c => Math.Min(natural[c], Math.Max(OverflowMinColumnWidth,
+                Math.Min(Math.Max(columns[c].TypicalWord, columns[c].HeaderWord), OverflowWholeWord)))).ToArray();
+        if (keep is { } k && k.Column >= 0 && k.Column < n) min[k.Column] = Math.Max(min[k.Column], Math.Min(natural[k.Column], k.Width));
+        if (min.Sum() >= content) return min;
+        var widths = Share(columns, natural, min, content);
+        Improve(columns, widths, min, natural);
+        return widths;
+    }
+
+    /// <summary>
+    /// Shares <paramref name="content"/> cells by the amount of text: width = amount × k, kept between the minimum and
+    /// the natural width, with k so that they fill the space (water filling); the cells left by rounding down go to
+    /// the columns that lost the most, while they are below their natural width.
+    /// </summary>
+    private static int[] Share(IReadOnlyList<ColumnText> columns, int[] natural, int[] min, int content)
+    {
+        int n = columns.Count;
+        var amount = columns.Select(c => Math.Max(1.0, c.Amount)).ToArray();
         double Total(double k) => Enumerable.Range(0, n).Sum(c => Math.Clamp(amount[c] * k, min[c], natural[c]));
         double lo = 0, hi = natural.Max() / amount.Min() + 1;
         for (int i = 0; i < 60; i++)
@@ -162,17 +258,13 @@ public static class TableWrap
         }
         var exact = Enumerable.Range(0, n).Select(c => Math.Clamp(amount[c] * lo, min[c], natural[c])).ToArray();
         var widths = exact.Select(w => (int)Math.Floor(w)).ToArray();
-        // The cells left by rounding down: to the columns that lost the most, while they are below their natural width.
         int left = content - widths.Sum();
         foreach (int c in Enumerable.Range(0, n).OrderByDescending(c => exact[c] - widths[c]))
         {
             if (left <= 0) break;
             if (widths[c] < natural[c]) { widths[c]++; left--; }
         }
-
-        Improve(columns, widths, min, natural);
-        bool equalKeeps = keep is not { } kc || kc.Column < 0 || kc.Column >= n || equal[kc.Column] >= min[kc.Column];
-        return equalKeeps && Height(columns, equal) < Height(columns, widths) ? equal : widths;
+        return widths;
     }
 
     /// <summary>How many lines a cell's line takes, wrapped at <paramref name="width"/> as <see cref="WrapRanges"/> does.</summary>
@@ -303,6 +395,10 @@ public static class TableWrap
                 int take = 0, taken = 0;
                 while (ws + take < we && taken + TextWidth.Of(text.AsSpan(ws + take, 1)) <= width) taken += TextWidth.Of(text.AsSpan(ws + take++, 1));
                 take = Math.Max(1, take);
+                // After a hyphen when there is one in reach ("keyboard-" / "intensity"), not in the middle of a part;
+                // not after a leading one ("-5") and not so early that the piece is a sliver.
+                int hyphen = text.AsSpan(ws, take).LastIndexOf('-');
+                if (hyphen > 0 && hyphen + 1 < take && hyphen + 1 >= Math.Max(2, width / 3)) take = hyphen + 1;
                 lines.Add((ws, take));
                 ws += take;
                 ww = TextWidth.Of(text.AsSpan(ws, we - ws));

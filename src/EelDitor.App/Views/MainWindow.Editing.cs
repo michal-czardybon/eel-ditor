@@ -354,9 +354,21 @@ public partial class MainWindow
 
     private void ToggleWordWrap()
     {
-        _settings.WordWrap = !(_active is { IsLarge: false } ? Editor.WordWrap : _settings.WordWrap);
-        Editor.WordWrap = _active is { IsLarge: false } && _settings.WordWrap;
+        bool csvGrid = _markdown is { Csv: not null };
+        _settings.WordWrap = !(_active is { IsLarge: false } && !csvGrid ? Editor.WordWrap : _settings.WordWrap);
+        ApplyWordWrap();
         SyncSecondaryOptions();
+    }
+
+    /// <summary>
+    /// Word wrap for the document shown: a CSV file shown as a table never wraps its lines (a record is a line, and the
+    /// grid scrolls sideways when it is wider than the window); there the setting makes the columns fit the window.
+    /// </summary>
+    private void ApplyWordWrap()
+    {
+        bool csvGrid = _markdown is { Csv: not null };
+        Editor.WordWrap = _active is { IsLarge: false } && _settings.WordWrap && !csvGrid;
+        if (csvGrid) _markdown!.FitTablesToWindow = _settings.WordWrap;
     }
 
     private EelDitor.App.Editor.WhitespaceMarks? _whitespaceMarks;
@@ -523,14 +535,28 @@ public partial class MainWindow
         if (failed > 0) SetStatusMessage(Loc.T("Md.StyleSkipped", failed));
     }
 
+    /// <summary>CSV: the first row is a header or data (the guess overridden, kept for the file in the session).</summary>
+    private void ToggleCsvHeader()
+    {
+        if (_active is not { IsCsv: true } doc || _markdown is not { Csv: not null } view) return;
+        doc.CsvHeader = !(view.Model.Tables is [{ HasHeader: true }]);
+        CloseCellEditor();
+        _markdown.Dispose();
+        _markdown = CreateMarkdownView(doc);
+        ApplyWordWrap();
+        ScheduleSessionSave();
+        RefreshCommandStates();
+    }
+
     private void ToggleMarkdownRaw()
     {
         _settings.MarkdownRaw = !_settings.MarkdownRaw;
-        if (_active is { IsMarkdown: true, IsLarge: false })
+        if (_active is { IsMarkdown: true, IsLarge: false } or { IsCsv: true, IsLarge: false })
         {
             _markdown?.Dispose();
             _markdown = _settings.MarkdownRaw ? null : CreateMarkdownView(_active);
             if (_cyrillicView is not null) ApplyCyrillicView(_active);
+            ApplyWordWrap();
         }
         RefreshSecondarySyntax();
         RefreshCommandStates();
@@ -637,7 +663,9 @@ public partial class MainWindow
         var (lines, first, last) = block;
         if (lines.Count == 0 || view.Model.TableAtLine(lines[0] - 1) is not { } table) return;
         var caret = MarkdownCommands.TableAtCaret(Editor, view);
-        var edits = TableEditor.ClearCells(table, view.Source, lines.Select(line => line - 1), first, last);
+        var edits = table.Syntax == TableSyntax.Csv
+            ? CsvEdit.ClearCells(table, view.Source, lines.Select(line => line - 1), first, last)
+            : TableEditor.ClearCells(table, view.Source, lines.Select(line => line - 1), first, last);
         if (edits.Count == 0) return;
 
         ApplyWithCellSelectionUndo(() =>
@@ -659,15 +687,22 @@ public partial class MainWindow
             || view.Model.TableAtLine(block.Lines[0] - 1) is not { } table) return false;
         if (Editor.IsReadOnly) return true;
 
+        bool csv = table.Syntax == TableSyntax.Csv;
+        // A CSV file is the table: it is not deleted as a whole (all its columns).
+        if (csv && command == TableCommand.DeleteColumn && block.FirstCell == 0 && block.LastCell >= table.ColumnCount - 1) return true;
         if (command == TableCommand.DeleteColumn && block.FirstCell == 0 && block.LastCell >= table.ColumnCount - 1)
         {
             MarkdownCommands.RunTableCommand(Editor, view, TableCommand.DeleteTable);
             return true;
         }
 
-        var edits = command == TableCommand.DeleteColumn
-            ? TableEditor.DeleteColumns(table, block.FirstCell, block.LastCell)
-            : block.Lines.SelectMany(line => TableEditor.DeleteRow(table, line - 1 - table.FirstLine)).ToList();
+        var edits = csv
+            ? command == TableCommand.DeleteColumn
+                ? CsvEdit.DeleteColumns(table, view.Source, block.FirstCell, block.LastCell)
+                : CsvEdit.DeleteRows(table, block.Lines.Select(line => line - 1))
+            : command == TableCommand.DeleteColumn
+                ? TableEditor.DeleteColumns(table, block.FirstCell, block.LastCell)
+                : block.Lines.SelectMany(line => TableEditor.DeleteRow(table, line - 1 - table.FirstLine)).ToList();
         if (edits.Count == 0) return true;
         view.GridSelection.Clear();
         if (_tableSelection is { } selection)

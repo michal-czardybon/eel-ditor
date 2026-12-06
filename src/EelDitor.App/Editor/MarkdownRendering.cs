@@ -45,6 +45,9 @@ public sealed class DocumentLineSource(TextDocument document) : ILineSource
 /// (virtual padding, hidden markup, styles) into a <see cref="TextEditor"/>.
 /// The document text is never changed by rendering.
 /// </summary>
+/// <summary>How a CSV file is read: its delimiter, and whether its first row is a header (null: guessed).</summary>
+public sealed record CsvOptions(char Delimiter, bool? Header);
+
 public sealed class MarkdownView : IDisposable
 {
     private readonly TextEditor _editor;
@@ -57,6 +60,9 @@ public sealed class MarkdownView : IDisposable
     private readonly RuleGenerator _rules;
     private readonly RuleRenderer _ruleRenderer;
     private readonly CurrentCellRenderer _cellRenderer;
+    private readonly StickyHeader _stickyHeader;
+
+    internal double StickyHeaderHeight => _stickyHeader.Height;
     private readonly LineHeightPrimer _primer;
     private readonly LongLineGenerators _longLines;
     private readonly GridTextSelection _gridSelection;
@@ -65,11 +71,13 @@ public sealed class MarkdownView : IDisposable
     private bool _disposed;
 
     public MarkdownView(TextEditor editor, TextDocument document, EditorPalette palette, string? baseDirectory = null,
-        bool cellContent = false)
+        bool cellContent = false, CsvOptions? csv = null, bool plain = false)
     {
         _editor = editor;
         _document = document;
         _cellContent = cellContent;
+        _csv = csv;
+        _plain = plain;
         BaseDirectory = baseDirectory;
         Source = new DocumentLineSource(document);
         Model = ParseModel();
@@ -94,6 +102,9 @@ public sealed class MarkdownView : IDisposable
         _ruleRenderer = new RuleRenderer(this);
         tv.BackgroundRenderers.Add(_ruleRenderer);
         _cellRenderer = new CurrentCellRenderer(this, tv).Attach();
+        // A CSV file's header stays at the top of the view.
+        _stickyHeader = new StickyHeader(this, _grid);
+        tv.BackgroundRenderers.Add(_stickyHeader);
 
         // Lines over 3000 characters (long table rows) get the generated elements too; this must run first.
         _longLines = new LongLineGenerators(tv);
@@ -119,6 +130,9 @@ public sealed class MarkdownView : IDisposable
         tv.PropertyChanged += OnTextViewPropertyChanged;
         editor.PropertyChanged += OnEditorPropertyChanged;
         _primer.All();
+        // The caret may already be on a grid row (at the start of a CSV file): it has no position change to tell, and
+        // Enter did not edit the current cell until the caret moved.
+        UpdateGridCaret();
     }
 
     internal TextDocument Document => _document;
@@ -143,8 +157,12 @@ public sealed class MarkdownView : IDisposable
         if (e.Property != Visual.BoundsProperty) return;
         double width = _editor.TextArea.TextView.Bounds.Width;
         // The width matters only when lines wrap (tables are drawn as grids then).
-        if (Math.Abs(width - _primedWidth) < 1 || !_editor.WordWrap) return;
+        if (Math.Abs(width - _primedWidth) < 1 || !TablesAsGrid) return;
         _primedWidth = width;
+        // A grid fitted to the window without wrapped lines (a CSV file): AvaloniaEdit keeps the rows it has built
+        // when the width changes (it rebuilds them only for word wrap), so the rows in view kept the old column widths
+        // and the rows scrolled in later got the new ones.
+        if (!_editor.WordWrap && FitTablesToWindow) _editor.TextArea.TextView.Redraw();
         _primer.All();
     }
 
@@ -261,11 +279,17 @@ public sealed class MarkdownView : IDisposable
     private void OnTextEntering(object? sender, TextInputEventArgs e)
     {
         if (string.IsNullOrEmpty(e.Text) || _editor.IsReadOnly) return;
-        if (_editor.SelectionLength == 0 && CaretGridRow is not null)
+        // A grid row is not typed into, also not over a selection inside it (a double click that AvaloniaEdit took for
+        // a word selected the row's source, and typing replaced the whole row). A selection over several lines
+        // (Select all) is typed over as usual.
+        if (CaretGridRow is { } gridRow && (_editor.SelectionLength == 0
+            || _editor.SelectionStart >= gridRow.Offset && _editor.SelectionStart + _editor.SelectionLength <= gridRow.EndOffset))
         {
             e.Handled = true;
             return;
         }
+        // CSV is not Markdown: no typing rules (its rows are a grid, edited through the cell editor).
+        if (IsCsv) return;
         EndLineBreakUndoGroup();
         // Everything done here and the insertion itself are one undo step (ended in OnTextEntered).
         _document.UndoStack.StartUndoGroup();
@@ -434,6 +458,7 @@ public sealed class MarkdownView : IDisposable
 
     private void OnTextEntered(object? sender, TextInputEventArgs e)
     {
+        if (IsCsv) return;
         var check = _typedCheck;
         _typedCheck = null;
         // A letter or space that made stars shown as text work as markers ("a ** b" + "x" in between): escaped.
@@ -459,7 +484,27 @@ public sealed class MarkdownView : IDisposable
     public event Action<int, int, int?>? CellEditRequested;
 
     /// <summary>Tables are drawn as grids with wrapping cells (the editor wraps lines).</summary>
-    public bool TablesAsGrid => _editor.WordWrap;
+    public bool TablesAsGrid => _editor.WordWrap || _csv is not null;
+
+    /// <summary>
+    /// The columns of a grid share the window's width (cells wrap); off, they have their full width and the view
+    /// scrolls sideways. A CSV file is always a grid without wrapped lines (a record is a line), so a table wider
+    /// than the window scrolls instead of being cut off; Word wrap chooses this for it.
+    /// </summary>
+    public bool FitTablesToWindow
+    {
+        get => _fitTables;
+        set
+        {
+            if (_fitTables == value) return;
+            _fitTables = value;
+            foreach (var table in Model.Tables) _grid.ForgetLayout(table);
+            _primer.All();
+            _editor.TextArea.TextView.Redraw();
+        }
+    }
+
+    private bool _fitTables = true;
 
     /// <summary>Image previews at all (off in the cell editor: a table shows its images the same way everywhere).</summary>
     internal bool ShowImages { get; init; } = true;
@@ -536,18 +581,39 @@ public sealed class MarkdownView : IDisposable
     {
         var visual = _editor.TextArea.TextView.GetVisualLine(line);
         int? draftWidth = DraftCellWidth is { } draft && draft.Line == line && draft.Cell == cell ? draft.Width : null;
-        return visual is { Elements.Count: 1 } && visual.Elements[0] is TableRowElement row
+        return visual is { Elements.Count: > 0 } && visual.Elements[0] is TableRowElement row
             ? row.SingleLineIndent(cell, draftWidth) : 0;
     }
 
     /// <summary>The cell under the pointer of a table row drawn as a grid, or null.</summary>
+    /// <summary>
+    /// The CSV cell under the pointer in the text view (no word wrap): a CSV file is a sheet, so a double click edits
+    /// the cell there too (in a Markdown table shown as text it selects a word, as in any text). The offset is where
+    /// in the cell's shown text the click was.
+    /// </summary>
+    private (int Line, int Cell, int? Offset)? CsvTextCellAt(PointerEventArgs e)
+    {
+        if (!IsCsv || _csv is null || TablesAsGrid) return null;
+        var tv = _editor.TextArea.TextView;
+        if (tv.GetPosition(e.GetPosition(tv) + tv.ScrollOffset) is not { } pos) return null;
+        var line = _document.GetLineByNumber(pos.Line);
+        if (Model.TableAtLine(pos.Line - 1)?.RowAtLine(pos.Line - 1) is not { Cells.Count: > 0 } row) return null;
+        int col = Math.Min(_document.GetOffset(pos.Location) - line.Offset, line.Length);
+        int cell = TableEditor.CellIndexAt(row, col);
+        var c = row.Cells[cell];
+        var render = RenderFor(line);
+        int shown = 0;
+        for (int i = c.Start; i < Math.Clamp(col, c.Start, c.End); i++) if (!render.IsHidden(i)) shown++;
+        return (pos.Line, cell, shown);
+    }
+
     private (int Line, int Cell, int? Offset)? GridCellAt(PointerEventArgs e)
     {
         if (!TablesAsGrid) return null;
         var tv = _editor.TextArea.TextView;
         var p = e.GetPosition(tv) + tv.ScrollOffset;
         var visual = tv.GetVisualLineFromVisualTop(p.Y);
-        if (visual is null || visual.Elements.Count != 1 || visual.Elements[0] is not TableRowElement el) return null;
+        if (visual is null || visual.Elements.Count == 0 || visual.Elements[0] is not TableRowElement el) return null;
         double x0 = visual.GetVisualPosition(0, VisualYPosition.LineTop).X;
         int ch = (int)Math.Floor((p.X - x0) / tv.WideSpaceWidth);
         var widths = el.Layout.Widths;
@@ -594,7 +660,7 @@ public sealed class MarkdownView : IDisposable
         if (!tv.VisualLinesValid) return null;
         var p = e.GetPosition(tv) + tv.ScrollOffset;
         var visual = tv.GetVisualLineFromVisualTop(p.Y);
-        return visual is { Elements.Count: 1 } && visual.Elements[0] is TableRowElement el ? (visual, el) : null;
+        return visual is { Elements.Count: > 0 } && visual.Elements[0] is TableRowElement el ? (visual, el) : null;
     }
 
     /// <summary>
@@ -637,8 +703,14 @@ public sealed class MarkdownView : IDisposable
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        // The header kept at the top covers the lines under it: a click there does not reach them.
+        if (_stickyHeader.Height > 0 && e.GetPosition(_editor.TextArea.TextView).Y < _stickyHeader.Height)
+        {
+            e.Handled = true;
+            return;
+        }
         if (!e.GetCurrentPoint(_editor.TextArea).Properties.IsLeftButtonPressed) return;
-        if (!_editor.IsReadOnly && e.KeyModifiers == KeyModifiers.None && e.ClickCount == 2 && GridCellAt(e) is { } cell
+        if (!_editor.IsReadOnly && e.KeyModifiers == KeyModifiers.None && e.ClickCount == 2 && (GridCellAt(e) ?? CsvTextCellAt(e)) is { } cell
             && Model.TableAtLine(cell.Line - 1)?.RowAtLine(cell.Line - 1)?.Kind != MdLineKind.TableSeparator)
         {
             e.Handled = true;
@@ -718,7 +790,60 @@ public sealed class MarkdownView : IDisposable
         private set { _model = value; _modelStale = false; }
     }
 
-    private MarkdownDocument ParseModel() => _cellContent ? MarkdownDocument.ParseCell(Source) : MarkdownDocument.Parse(Source);
+    private MarkdownDocument ParseModel()
+    {
+        if (_plain)
+        {
+            var plainLines = new LineRender[Source.LineCount];
+            for (int i = 0; i < plainLines.Length; i++) plainLines[i] = new LineRender { Kind = MdLineKind.Normal };
+            return MarkdownDocument.Plain(plainLines);
+        }
+        if (_csv is { } csv)
+        {
+            var model = CsvDocument.Parse(Source, csv.Delimiter, csv.Header, out bool multiLine);
+            CsvMultiLine = multiLine;
+            return model;
+        }
+        return _cellContent ? MarkdownDocument.ParseCell(Source) : MarkdownDocument.Parse(Source);
+    }
+
+    /// <summary>
+    /// The text is not Markdown: a CSV file shown as a table (see <see cref="CsvDocument"/>), or the plain text of a
+    /// CSV cell being edited. No Markdown typing or deleting rules apply.
+    /// </summary>
+    public bool IsCsv => _csv is not null || _plain;
+
+    private readonly bool _plain;
+
+    /// <summary>The delimiter and the header choice of a CSV file (null header: guessed).</summary>
+    public CsvOptions? Csv => _csv;
+
+    /// <summary>The CSV file has a field over several lines: it is shown as plain text.</summary>
+    public bool CsvMultiLine { get; private set; }
+
+    /// <summary>
+    /// The rows of the CSV table without the usual number of fields (checked once per model), or null when this is
+    /// no CSV table.
+    /// </summary>
+    public CsvIssues? CsvIssues
+    {
+        get
+        {
+            if (_csv is null) return null;
+            var model = Model;
+            if (!ReferenceEquals(model, _issuesModel))
+            {
+                _issuesModel = model;
+                _issues = model.Tables is [{ Syntax: TableSyntax.Csv } table] ? CsvDocument.Check(table, Source) : null;
+            }
+            return _issues;
+        }
+    }
+
+    private MarkdownDocument? _issuesModel;
+    private CsvIssues? _issues;
+
+    private readonly CsvOptions? _csv;
 
     public event EventHandler? ModelChanged;
 
@@ -827,6 +952,7 @@ public sealed class MarkdownView : IDisposable
         tv.ElementGenerators.Remove(_hidden);
         tv.ElementGenerators.Remove(_rules);
         tv.BackgroundRenderers.Remove(_ruleRenderer);
+        tv.BackgroundRenderers.Remove(_stickyHeader);
         _cellRenderer.Detach();
         _editor.TextArea.RemoveHandler(InputElement.PointerPressedEvent, OnPointerPressed);
         _editor.TextArea.TextEntering -= OnTextEntering;
@@ -1348,6 +1474,7 @@ internal sealed record TableGridLayout(int[] Widths, int Available);
 internal sealed class TableGridGenerator(MarkdownView view) : VisualLineElementGenerator
 {
     private readonly Dictionary<int, TableGridLayout> _layouts = [];
+    private readonly Dictionary<int, TableWrap.ColumnText[]> _texts = [];
     private MarkdownDocument? _model;
     private int _available;
     private int _lineOffset = -1, _lineLength;
@@ -1360,20 +1487,30 @@ internal sealed class TableGridGenerator(MarkdownView view) : VisualLineElementG
     public TableGridLayout Layout(MarkdownTable table)
     {
         var tv = view.Editor.TextArea.TextView;
-        int available = Math.Max(20, (int)((WrapWidth.Of(tv) - 12) / Math.Max(1, tv.WideSpaceWidth)));
-        if (!ReferenceEquals(_model, view.Model) || available != _available)
+        int available = view.FitTablesToWindow ? Math.Max(20, (int)((WrapWidth.Of(tv) - 12) / Math.Max(1, tv.WideSpaceWidth))) : 100_000;
+        if (!ReferenceEquals(_model, view.Model))
         {
             _layouts.Clear();
+            _texts.Clear();
             _model = view.Model;
+        }
+        if (available != _available)
+        {
+            _layouts.Clear();
             _available = available;
         }
         if (!_layouts.TryGetValue(table.FirstLine, out var layout))
         {
-            var columns = TableWrap.ColumnTexts(table, view.Source, view.Model.GetLine);
+            // The text of the columns depends on the model only: kept while the width changes (the window opening
+            // or being resized, a scrollbar appearing), as reading every cell of a large file took about a second.
+            if (!_texts.TryGetValue(table.FirstLine, out var texts))
+                _texts[table.FirstLine] = texts = TableWrap.ColumnTexts(table, view.Source, view.Model.GetLine);
+            var columns = (TableWrap.ColumnText[])texts.Clone();
             if (view.DraftCellWidth is { } draft && table.RowAtLine(draft.Line - 1) is not null && draft.Cell < columns.Length)
-                columns[draft.Cell].Natural = Math.Max(columns[draft.Cell].Natural, draft.Width);
+                columns[draft.Cell] = columns[draft.Cell].WithNatural(Math.Max(columns[draft.Cell].Natural, draft.Width));
             (int, int)? keep = view.KeptCellWidth is { } kept && table.RowAtLine(kept.Line - 1) is not null ? (kept.Cell, kept.Width) : null;
-            _layouts[table.FirstLine] = layout = new TableGridLayout(TableWrap.ColumnWidths(columns, available, keep), available);
+            _layouts[table.FirstLine] = layout = new TableGridLayout(TableWrap.ColumnWidths(columns, available, keep,
+                mayOverflow: view.Csv is not null), available);
         }
         return layout;
     }
@@ -1398,23 +1535,30 @@ internal sealed class TableGridGenerator(MarkdownView view) : VisualLineElementG
     public override VisualLineElement? ConstructElement(int offset)
     {
         if (offset != _lineOffset || _table is null || _row is null || _line is null) return null;
-        var layout = Layout(_table);
-        string text = CurrentContext.Document.GetText(_line.Offset, _line.Length);
-        var render = view.RenderFor(_line);
+        return Row(_table, _row, _line, view.CurrentCellOf(_line));
+    }
+
+    /// <summary>The grid element of a table row (also drawn on its own: the header kept at the top of a CSV file).</summary>
+    internal TableRowElement Row(MarkdownTable table, TableRow row, DocumentLine line, int? currentCell)
+    {
+        var layout = Layout(table);
+        string text = view.Document.GetText(line.Offset, line.Length);
+        var render = view.RenderFor(line);
         var cells = new List<GridCell>();
         var aligns = new List<ColumnAlignment>();
         for (int c = 0; c < layout.Widths.Length; c++)
         {
-            var (cellText, styles) = c < _row.Cells.Count && _row.Kind != MdLineKind.TableSeparator
-                ? TableWrap.StyledCellText(text, _row.Cells[c], render) : ("", []);
+            var (cellText, styles) = c < row.Cells.Count && row.Kind != MdLineKind.TableSeparator
+                ? TableWrap.StyledCellText(text, row.Cells[c], render) : ("", []);
             if (view.WordTransform is { } transform) (cellText, styles) = CyrillicViewGenerator.ConvertStyled(cellText, styles, transform);
             cells.Add(new GridCell(cellText, styles, TableWrap.WrapRanges(cellText, layout.Widths[c])));
-            aligns.Add(c < _table.Alignments.Count ? _table.Alignments[c] : ColumnAlignment.None);
+            aligns.Add(c < table.Alignments.Count ? table.Alignments[c] : ColumnAlignment.None);
         }
-        bool first = _row.LineIndex == _table.FirstLine, last = _row.LineIndex == _table.LastLine;
-        int minimumLines = view.CellEditorRowHeight is { } edit && edit.Line == _line.LineNumber ? edit.Lines : 0;
-        return new TableRowElement(_lineLength, layout, cells, aligns, _row.Kind, first, last, view.Palette,
-            view.CurrentCellOf(_line), minimumLines);
+        bool first = row.LineIndex == table.FirstLine, last = row.LineIndex == table.LastLine;
+        int minimumLines = view.CellEditorRowHeight is { } edit && edit.Line == line.LineNumber ? edit.Lines : 0;
+        return new TableRowElement(line.Length, layout, cells, aligns, row.Kind, first, last, view.Palette,
+            currentCell, minimumLines, headerRule: table.Syntax == TableSyntax.Csv,
+            flagged: table.Syntax == TableSyntax.Csv ? view.CsvIssues?.Flagged(row) : null);
     }
 }
 
@@ -1430,10 +1574,13 @@ internal sealed record GridCell(string Text, MdStyle[] Styles, List<(int Start, 
 
 internal sealed class TableRowElement(int documentLength, TableGridLayout layout, List<GridCell> cells,
     List<ColumnAlignment> aligns, MdLineKind kind, bool first, bool last, EditorPalette palette, int? currentCell = null,
-    int minimumLines = 0) : VisualLineElement(1, documentLength)
+    int minimumLines = 0, bool headerRule = false, (int From, int To)? flagged = null) : VisualLineElement(1, documentLength)
 {
     /// <summary>The cell the caret is in (highlighted), or null.</summary>
     public int? CurrentCell { get; } = currentCell;
+
+    /// <summary>The cells marked as missing or extra fields of an irregular CSV row, [From, To), or null.</summary>
+    public (int From, int To)? Flagged { get; } = flagged;
 
     private List<BoxLines.Line>? _lines;
 
@@ -1445,7 +1592,7 @@ internal sealed class TableRowElement(int documentLength, TableGridLayout layout
 
     /// <summary>The drawn lines (borders and text lines).</summary>
     public List<BoxLines.Line> Lines => _lines ??= BoxLines.For(Layout.Widths, cells.Select(c => c.Lines).ToList(),
-        aligns, kind, first, last, minimumLines);
+        aligns, kind, first, last, minimumLines, headerRule);
 
     /// <summary>Drawn lines above the first text line (the table's top border).</summary>
     private int TopLines => kind != MdLineKind.TableSeparator && first ? 1 : 0;
@@ -1545,7 +1692,8 @@ internal sealed class TableRowElement(int documentLength, TableGridLayout layout
     }
 
     public override TextRun CreateTextRun(int startVisualColumn, ITextRunConstructionContext context) =>
-        new TableRowRun(TextRunProperties, context.TextView.WideSpaceWidth, context.TextView.DefaultLineHeight, Lines, kind, palette, Layout.Widths, CurrentCell);
+        new TableRowRun(TextRunProperties, context.TextView.WideSpaceWidth, context.TextView.DefaultLineHeight, Lines, kind, palette, Layout.Widths, CurrentCell,
+            Flagged);
 }
 
 /// <summary>
@@ -1565,8 +1713,9 @@ internal static class BoxLines
     /// <summary>One drawn line: the text, and whether it is a border (drawn dim) or a text line (cells).</summary>
     public readonly record struct Line(string Text, bool Border, List<(int Column, StyledLine Text)>? Cells);
 
+    /// <param name="headerRule">The header row draws the +===+ line under itself (a CSV file has no separator row to draw it).</param>
     public static List<Line> For(int[] widths, List<List<StyledLine>> cells, List<ColumnAlignment> aligns, MdLineKind kind,
-        bool first, bool last, int minimumLines)
+        bool first, bool last, int minimumLines, bool headerRule = false)
     {
         string Rule(char left, char fill, char cross, char right) =>
             left + string.Join(cross, widths.Select(w => new string(fill, w + 2))) + right;
@@ -1594,14 +1743,16 @@ internal static class BoxLines
             for (int c = 0; c <= widths.Length; c++) border[TableWrap.BorderAt(widths, c)] = '|';
             lines.Add(new Line(new string(border), false, parts));
         }
-        if (kind != MdLineKind.TableHeader || last)
+        if (kind == MdLineKind.TableHeader && headerRule && !last)
+            lines.Add(new Line(Rule('+', '=', '+', '+'), true, null));
+        else if (kind != MdLineKind.TableHeader || last)
             lines.Add(new Line(Rule('+', '-', '+', '+'), true, null));
         return lines;
     }
 }
 
 internal sealed class TableRowRun(TextRunProperties properties, double charWidth, double lineHeight, List<BoxLines.Line> lines,
-    MdLineKind kind, EditorPalette palette, int[]? widths = null, int? currentCell = null) : DrawableTextRun
+    MdLineKind kind, EditorPalette palette, int[]? widths = null, int? currentCell = null, (int From, int To)? flagged = null) : DrawableTextRun
 {
     public override TextRunProperties Properties { get; } = properties;
 
@@ -1687,6 +1838,17 @@ internal sealed class TableRowRun(TextRunProperties properties, double charWidth
         var faces = new Dictionary<(FontStyle, FontWeight), Typeface>();
         Typeface Face(FontStyle style, FontWeight weight) =>
             faces.TryGetValue((style, weight), out var f) ? f : faces[(style, weight)] = new Typeface(tf.FontFamily, style, weight, tf.Stretch);
+        // The missing or extra fields of an irregular CSV row: tinted on every text line between their borders.
+        if (flagged is var (from, to) && widths is not null)
+            for (int i = 0; i < lines.Count; i++)
+            {
+                if (lines[i].Cells is null) continue;
+                for (int c = from; c < Math.Min(to, widths.Length); c++)
+                {
+                    int left = TableWrap.BorderAt(widths, c) + 1, right = TableWrap.BorderAt(widths, c + 1);
+                    fills.Add((palette.Warning, new Rect(left * charWidth, i * lineHeight, (right - left) * charWidth, lineHeight)));
+                }
+            }
         for (int i = 0; i < lines.Count; i++)
         {
             var line = lines[i];
@@ -1810,7 +1972,7 @@ internal sealed class CurrentCellRenderer(MarkdownView view, TextView textView) 
     internal Rect? FrameBounds(int line, int cell)
     {
         double lh = textView.DefaultLineHeight;
-        static TableRowElement? Row(VisualLine? v) => v is { Elements.Count: 1 } && v.Elements[0] is TableRowElement e ? e : null;
+        static TableRowElement? Row(VisualLine? v) => v is { Elements.Count: > 0 } && v.Elements[0] is TableRowElement e ? e : null;
         // The middle of drawn line `index` of a grid row (the run draws its lines one line height apart from the top).
         double Middle(VisualLine v, int index) => v.VisualTop - textView.ScrollOffset.Y + (index + 0.5) * lh;
         var visual = textView.GetVisualLine(line);
@@ -1823,13 +1985,15 @@ internal sealed class CurrentCellRenderer(MarkdownView view, TextView textView) 
         else if (textView.GetVisualLine(line - 1) is { } previous && Row(previous) is { } p)
         {
             top = Middle(previous, p.Lines.Count - 1);
-            if (p.Kind == MdLineKind.TableSeparator && p.Lines[0].Text.Contains('='))
+            // Under a separator row, or under a CSV header (it draws the +===+ line itself).
+            if (p.Kind == MdLineKind.TableSeparator && p.Lines[0].Text.Contains('=')
+                || p.Kind == MdLineKind.TableHeader && p.Lines[^1].Text.Contains('='))
                 top += SeparatorStrokes(p, lh).Lower - lh / 2;
         }
         double bottom = lastText + 1 < el.Lines.Count ? Middle(visual!, lastText + 1)
             : textView.GetVisualLine(line + 1) is { } next && Row(next) is not null ? Middle(next, 0)
             : Middle(visual!, lastText) + lh;
-        if (el.Kind == MdLineKind.TableHeader && view.Model.TableAtLine(line - 1) is { Rows.Count: > 2 })
+        if (el.Kind == MdLineKind.TableHeader && (el.Lines[^1].Text.Contains('=') || view.Model.TableAtLine(line - 1) is { Syntax: TableSyntax.Markdown, Rows.Count: > 2 }))
             bottom += SeparatorStrokes(el, lh).Upper - lh / 2;
         double x0 = visual!.GetVisualPosition(0, VisualYPosition.LineTop).X - textView.ScrollOffset.X;
         return new Rect(x0 + frame.X, top, frame.Width, bottom - top);

@@ -136,6 +136,7 @@ public sealed partial class EditorDocument : ObservableObject
 
     public const string PlainTextSyntax = "plaintext";
     public const string MarkdownSyntax = "markdown";
+    public const string CsvSyntax = "csv";
 
     // A Git revision opened as a copy still uses the original filename to pick its syntax.
     internal string? RevisionPath { get; init; }
@@ -144,6 +145,21 @@ public sealed partial class EditorDocument : ObservableObject
     public bool IsMarkdown => SyntaxOverride is { } o
         ? o == MarkdownSyntax
         : SyntaxPath is not { } path || IsMarkdownPath(path);
+
+    /// <summary>A CSV or TSV file (by its extension, or "Display as CSV"): shown as a table.</summary>
+    public bool IsCsv => SyntaxOverride is { } o ? o == CsvSyntax : SyntaxPath is { } path && IsCsvPath(path);
+
+    internal static bool IsCsvPath(string? path) =>
+        Path.GetExtension(path)?.ToLowerInvariant() is ".csv" or ".tsv" or ".tab";
+
+    /// <summary>The delimiter of a CSV file, found when it is first shown (none: not yet).</summary>
+    public char CsvDelimiter { get; set; }
+
+    /// <summary>The user's choice whether the first row of a CSV file is a header; null: guessed. Kept in the session.</summary>
+    public bool? CsvHeader { get; set; }
+
+    /// <summary>The user closed the bar about the irregular rows of this CSV file (until it is opened again).</summary>
+    public bool CsvNoticeDismissed { get; set; }
 
     internal static bool IsMarkdownPath(string? path) =>
         Path.GetExtension(path)?.ToLowerInvariant() is ".md" or ".markdown" or ".mdown" or ".mkd";

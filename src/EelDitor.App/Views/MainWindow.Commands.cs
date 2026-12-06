@@ -59,12 +59,13 @@ public partial class MainWindow
     private readonly List<(ToggleButton Button, AppCommand Command)> _toggleButtons = [];
     private MenuItem? _recentMenu;
 
-    private bool InMarkdown => _markdown is not null;
+    /// <summary>Markdown formatting applies (a CSV file shown as a table has a view too, but no Markdown).</summary>
+    private bool InMarkdown => _markdown is { IsCsv: false };
 
     private bool InTable => _markdown is not null && MarkdownCommands.TableAtCaret(Editor, _markdown) is not null;
     private bool CanEditMain => _active is not null && _diffView is null && !Editor.IsReadOnly;
     private bool CanToggleMarkdownRaw => _diffView is null
-        && (_active?.IsMarkdown == true || _secondaryEditor is not null && _secondaryDocument?.IsMarkdown == true);
+        && (_active is { IsMarkdown: true } or { IsCsv: true } || _secondaryEditor is not null && _secondaryDocument is { IsMarkdown: true } or { IsCsv: true });
     private bool CanToggleWrap => _diffView is null && (_active is { IsLarge: false } || _secondaryEditor is { } && _secondaryDocument is { IsLarge: false });
     private bool CanEditTable => CanEditMain && InTable;
     private bool CanCut => _diffView is { } diff ? !diff.ActiveEditor.IsReadOnly && diff.ActiveEditor.SelectionLength > 0
@@ -174,7 +175,7 @@ public partial class MainWindow
             await CopyCellsAsync(([location.Table.Rows[location.Row].LineIndex + 1], location.Column, location.Column));
             return;
         }
-        if (_markdown is not null && MarkdownCommands.BalancedSelectionText(Editor, _markdown) is { } text && Clipboard is { } clipboard)
+        if (_markdown is { IsCsv: false } && MarkdownCommands.BalancedSelectionText(Editor, _markdown) is { } text && Clipboard is { } clipboard)
             await clipboard.SetTextAsync(text);
         else Editor.Copy();
     }
@@ -269,15 +270,19 @@ public partial class MainWindow
         Add("md.table.selRow", "Menu.Md.Table.SelectRow", () => SelectTablePart(column: false), ["Ctrl+Alt+Down"], () => InTable);
         Add("md.table.copyCol", "Menu.Md.Table.CopyColumn", () => _ = CopyTableColumnAsync(), null, () => InTable);
         Add("md.table.split", "Menu.Md.Table.Split", () => Table(TableCommand.Split), null,
-            () => InTable && _markdown is not null && MarkdownCommands.TableAtCaret(Editor, _markdown) is var (_, r, _) && r >= 2, tooltipKey: "Menu.Md.Table.SplitTip");
-        Add("md.table.format", "Menu.Md.Table.Format", () => Table(TableCommand.FormatInSource), null, () => CanEditTable);
+            () => InTable && InMarkdown && MarkdownCommands.TableAtCaret(Editor, _markdown!) is var (_, r, _) && r >= 2, tooltipKey: "Menu.Md.Table.SplitTip");
+        Add("csv.header", "Csv.Header", ToggleCsvHeader, null, () => _markdown is { Csv: not null } && _active is not null,
+            () => _markdown?.Model.Tables is [{ Syntax: TableSyntax.Csv, HasHeader: true }]);
+        Add("csv.nextRow", "Csv.NextRowMenu", NextIrregularCsvRow, null, () => HasCsvIssues);
+        Add("csv.repair", "Csv.RepairMenu", RepairCsv, null, () => HasCsvIssues && !Editor.IsReadOnly, tooltipKey: "Csv.RepairTip");
+        Add("md.table.format", "Menu.Md.Table.Format", () => Table(TableCommand.FormatInSource), null, () => CanEditTable && InMarkdown);
         // Lists (after the table commands: Ctrl+Enter in a table inserts a row).
         Add("md.list.itemAbove", "Menu.Md.List.ItemAbove", () => { if (_markdown is not null) MarkdownCommands.InsertListItem(Editor, _markdown, after: false); }, ["Ctrl+Shift+Enter"],
-            () => _markdown is not null && !Editor.IsReadOnly && !InTable && MarkdownCommands.InList(Editor, _markdown));
+            () => InMarkdown && !Editor.IsReadOnly && !InTable && MarkdownCommands.InList(Editor, _markdown));
         Add("md.list.itemBelow", "Menu.Md.List.ItemBelow", () => { if (_markdown is not null) MarkdownCommands.InsertListItem(Editor, _markdown, after: true); }, ["Ctrl+Enter"],
-            () => _markdown is not null && !Editor.IsReadOnly && !InTable && MarkdownCommands.InList(Editor, _markdown), tooltipKey: "Menu.Md.List.Tip");
+            () => InMarkdown && !Editor.IsReadOnly && !InTable && MarkdownCommands.InList(Editor, _markdown), tooltipKey: "Menu.Md.List.Tip");
         Add("md.list.renumber", "Menu.Md.List.Renumber", () => { if (_markdown is not null) MarkdownCommands.RenumberList(Editor, _markdown); }, null,
-            () => _markdown is not null && !Editor.IsReadOnly && !InTable && MarkdownCommands.InOrderedList(Editor, _markdown), tooltipKey: "Menu.Md.List.RenumberTip");
+            () => InMarkdown && !Editor.IsReadOnly && !InTable && MarkdownCommands.InOrderedList(Editor, _markdown), tooltipKey: "Menu.Md.List.RenumberTip");
         Add("md.clearFormat", "Menu.Md.ClearFormat", ClearFormatting, ["Ctrl+Space"], () => InMarkdown && !Editor.IsReadOnly, tooltipKey: "Menu.Md.ClearFormatTip");
 
         // File
@@ -370,7 +375,7 @@ public partial class MainWindow
 
         // View
         Add("view.wrap", "Menu.View.WordWrap", ToggleWordWrap, ["Alt+Z"], () => CanToggleWrap,
-            isChecked: () => CanToggleWrap && (_active is { IsLarge: false } ? Editor.WordWrap : _settings.WordWrap));
+            isChecked: () => CanToggleWrap && (_active is { IsLarge: false } && _markdown is not { Csv: not null } ? Editor.WordWrap : _settings.WordWrap));
         Add("view.whitespace", "Menu.View.ShowWhitespace", () => SetWhitespace(!ShowsSpaces, ShowsEndOfLine), null, () => true, () => ShowsSpaces);
         Add("view.eol", "Menu.View.ShowEol", () => SetWhitespace(ShowsSpaces, !ShowsEndOfLine), null, () => true, () => ShowsEndOfLine);
         Add("view.allChars", "Menu.View.ShowAll", ToggleAllCharacters, ["Ctrl+Shift+8"], () => _active is not null || _diffView is not null,
@@ -590,7 +595,7 @@ public partial class MainWindow
             Item("md.table.delRow"), Item("md.table.delCol"), Item("md.table.delTable"), Sep(),
             Item("md.table.rowUp"), Item("md.table.rowDown"), Item("md.table.colMoveLeft"), Item("md.table.colMoveRight"), Sep(),
             Item("md.table.selCol"), Item("md.table.selRow"), Item("md.table.copyCol"), Sep(),
-            Item("md.table.split"), Item("md.table.format")));
+            Item("md.table.split"), Item("md.table.format"), Sep(), Item("csv.header"), Item("csv.nextRow"), Item("csv.repair")));
 
         MainMenu.Items.Add(Sub("Menu.Compare",
             Item("diff.head"), Item("diff.disk"), Item("diff.file"), Sep(),
@@ -627,6 +632,7 @@ public partial class MainWindow
         menu.Items.Add(new Separator());
         menu.Items.Add(Choice(Loc.T("Syntax.PlainText"), EditorDocument.PlainTextSyntax));
         menu.Items.Add(Choice("Markdown", EditorDocument.MarkdownSyntax));
+        menu.Items.Add(Choice("CSV", EditorDocument.CsvSyntax));
         menu.Items.Add(new Separator());
         var languages = _textMateRegistry.GetAvailableLanguages()
             .Where(l => l.Aliases is { Count: > 0 } && l.Id != "markdown")

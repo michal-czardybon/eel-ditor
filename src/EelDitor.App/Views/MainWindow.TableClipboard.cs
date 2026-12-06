@@ -34,6 +34,7 @@ public partial class MainWindow
     {
         if (_markdown is null || Clipboard is not { } clipboard || block.Lines.Count == 0) return false;
         if (_markdown.Model.TableAtLine(block.Lines[0] - 1) is not { } table) return false;
+        if (table.Syntax == TableSyntax.Csv) return await CopyCsvCellsAsync(clipboard, table, block);
         var doc = Editor.Document;
         bool wholeRows = block.FirstCell == 0 && block.LastCell >= table.ColumnCount - 1;
         var markdown = new List<string>();
@@ -126,6 +127,7 @@ public partial class MainWindow
     internal async Task PasteContentAsync(string? html, string? text)
     {
         if (_markdown is null || Editor.IsReadOnly) return;
+        if (_markdown.IsCsv) { await PasteIntoCsvAsync(html, text); return; }
         if (MarkdownCommands.TableAtCaret(Editor, _markdown) is not null && Editor.TextArea.Selection is not AvaloniaEdit.Editing.RectangleSelection
             && TextForCell(html, text) is { } cellText)
         {
@@ -139,7 +141,7 @@ public partial class MainWindow
         {
             var selection = SelectedCellBlock();
             int target = selection is { } block ? block.Lines.Min() - 1 : table.Rows[row].LineIndex;
-            if (target == table.Separator.LineIndex) target++;
+            if (target == table.Separator?.LineIndex) target++;
             ApplyWithCellSelectionUndo(() => PasteCells(table, target, selection?.FirstCell ?? column, cells));
             return;
         }
@@ -226,14 +228,14 @@ public partial class MainWindow
         text = AvaloniaEdit.Document.TextUtilities.NormalizeNewLines(text, newLine);
         // Into a table row (Paste as text too): one cell's content, a "|" escaped and line breaks as <br>; as it
         // was, a "|" split the cell and a line break the row. The separator row takes no text.
-        if (_markdown is { } md && editor == Editor && md.Model.TableAtLine(area.Caret.Line - 1)?.RowAtLine(area.Caret.Line - 1) is { } row)
+        if (_markdown is { IsCsv: false } md && editor == Editor && md.Model.TableAtLine(area.Caret.Line - 1)?.RowAtLine(area.Caret.Line - 1) is { } row)
         {
             if (row.Kind == MdLineKind.TableSeparator) return;
             text = TableClipboard.Escape(text);
             if (text.Length == 0) return;
         }
         // In formatted Markdown the text goes where it shows as pasted, without a marker turning into text.
-        if (_markdown is { } view && editor == Editor && area.Selection is not AvaloniaEdit.Editing.RectangleSelection)
+        if (_markdown is { IsCsv: false } view && editor == Editor && area.Selection is not AvaloniaEdit.Editing.RectangleSelection)
             MarkdownCommands.PasteText(editor, view, text, newLine);
         else area.Selection.ReplaceSelectionWithText(text);
         area.Caret.BringCaretToView();

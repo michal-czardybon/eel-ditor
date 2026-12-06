@@ -66,7 +66,7 @@ internal sealed class GridTextSelection : IBackgroundRenderer, IDisposable
     }
 
     private TableRowElement? RowElement(VisualLine? visual) =>
-        visual is { Elements.Count: 1 } && visual.Elements[0] is TableRowElement el ? el : null;
+        visual is { Elements.Count: > 0 } && visual.Elements[0] is TableRowElement el ? el : null;
 
     /// <summary>The grid point under the pointer, or null when it is not over a grid row.</summary>
     private Point? HitTest(PointerEventArgs e)
