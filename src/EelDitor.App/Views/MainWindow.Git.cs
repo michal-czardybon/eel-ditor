@@ -262,11 +262,17 @@ public partial class MainWindow
         window.Show(this);
     }
 
-    internal GitLogWindow ShowGitLog(string root)
+    /// <param name="path">The file or directory (relative to the root) whose history to show; null: keep the filters.</param>
+    internal GitLogWindow ShowGitLog(string root, string? path = null)
     {
-        if (_gitLog is { } open && RepositoryComparer.Equals(open.Root, root)) { open.Activate(); return open; }
+        if (_gitLog is { } open && RepositoryComparer.Equals(open.Root, root))
+        {
+            if (path is not null) _ = open.ShowPathAsync(path);
+            open.Activate();
+            return open;
+        }
         _gitLog?.Close();
-        var window = _gitLog = new GitLogWindow(root, this);
+        var window = _gitLog = new GitLogWindow(root, this, path);
         window.Closed += (_, _) => _gitLog = null;
         window.Show(this);
         return window;

@@ -19,13 +19,35 @@ namespace EelDitor.App.Views;
 /// </summary>
 internal sealed class GitLogWindow : Window
 {
-    private const string CommitColumns = "92,145,170,*";
-    private const string FileColumns = "120,*";
+    private const double TextSize = 12.5;
     private const int Page = 100;
+    private const int MaxLanes = 24;
     private readonly MainWindow? _main;
+    private readonly FontFamily _font;
+    private readonly string _textColumns;
+    private string _commitColumns;
+    private readonly Grid _commitHeader;
+    private readonly string _fileColumns;
+    private GitLogQuery _query;
+    private int _generation;
+    private GitGraph _graph = new();
+    private readonly Dictionary<string, GitGraphRow> _graphRows = [];
+    private int _lanes;
+    private readonly ComboBox _branch = new() { MinWidth = 150, Margin = new Thickness(0, 0, 6, 4) };
+    private readonly ComboBox _field = new() { Margin = new Thickness(0, 0, 4, 4) };
+    private readonly TextBox _search = new() { Width = 200, Margin = new Thickness(0, 0, 6, 4), Watermark = Loc.T("Git.LogSearch") };
+    private readonly TextBox _path = new() { Width = 220, Margin = new Thickness(0, 0, 6, 4), Watermark = Loc.T("Git.LogPath") };
+    private readonly CalendarDatePicker _since = new() { Width = 130, Margin = new Thickness(0, 0, 4, 4), Watermark = Loc.T("Git.LogSince") };
+    private readonly CalendarDatePicker _until = new() { Width = 130, Margin = new Thickness(0, 0, 6, 4), Watermark = Loc.T("Git.LogUntil") };
+    private readonly Button _clear = new() { Content = Loc.T("Git.LogClear"), Margin = new Thickness(0, 0, 0, 4) };
+    private bool _settingFilters;
+    private Avalonia.Threading.DispatcherTimer? _typing;
     private readonly ListBox _commits = TableList();
     private readonly ListBox _files = TableList();
-    private readonly SelectableTextBlock _details = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 8), FontSize = 12.5 };
+    private readonly Grid _fields = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(10, 8, 10, 6) };
+    private readonly Border _rule = new Border { Height = 1, Margin = new Thickness(10, 0), IsVisible = false }.Res(Border.BackgroundProperty, "BorderSubtleBrush");
+    private readonly SelectableTextBlock _message = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 8), FontSize = TextSize };
+    private string _shownDetails = "";
     private readonly TextBlock _commitStatus = Status();
     private readonly TextBlock _fileStatus = Status();
     private readonly Button _loadMore = new() { Content = Loc.T("Git.LogLoadMore"), Margin = new Thickness(0, 4, 0, 0), IsVisible = false };
@@ -34,10 +56,20 @@ internal sealed class GitLogWindow : Window
     private CancellationTokenSource? _fileRequest;
     private bool _closed;
 
-    public GitLogWindow(string root, MainWindow? main = null)
+    /// <param name="path">A file or directory (relative to the root) whose history is shown, or null: the whole repository.</param>
+    public GitLogWindow(string root, MainWindow? main = null, string? path = null)
     {
         Root = root;
         _main = main;
+        _query = new GitLogQuery(Path: path);
+        // The editor's font everywhere: hashes, dates and counts line up, and the log looks like the rest of the editor.
+        _font = main?.Editor.FontFamily ?? new FontFamily(AppSettings.DefaultFontFamily);
+        double ch = CharWidth(_font);
+        string Cols(params int[] chars) => string.Join(",", chars.Select(c => ((int)Math.Ceiling(c * ch + 10)).ToString())) + ",*";
+        _textColumns = Cols(8, 16, 18, 13);
+        _commitColumns = "0," + _textColumns;
+        _fileColumns = Cols(14, 11);
+        FontFamily = _font;
         Title = Loc.T("Git.LogTitle", root);
         Width = 1050;
         Height = 680;
@@ -48,19 +80,25 @@ internal sealed class GitLogWindow : Window
         this.Res(BackgroundProperty, "ChromeBrush");
 
         _commits.SelectionMode = SelectionMode.Multiple;
-        _commits.ItemTemplate = new FuncDataTemplate<GitCommit?>((commit, _) => commit is null ? null
-            : Row(CommitColumns, false, commit.ShortHash, commit.Date.LocalDateTime.ToString("yyyy-MM-dd HH:mm"), commit.Author, commit.Subject));
+        _commits.ItemTemplate = new FuncDataTemplate<GitCommit?>((commit, _) => commit is null ? null : CommitRow(commit));
         _files.ItemTemplate = new FuncDataTemplate<GitCommitFile?>((file, _) => file is null ? null
-            : Row(FileColumns, false, FileStatus(file.Status),
-                file.OriginalPath is { } original ? $"{original} → {file.Path}" : file.Path));
+            : Row(_fileColumns,
+                Cell(FileStatus(file.Status), StatusBrush(file.Status)),
+                LinesCell(file),
+                Cell(file.OriginalPath is { } original ? $"{original} → {file.Path}" : file.Path)));
         ToolTip.SetTip(_commits, Loc.T("Git.LogCompareTip"));
 
-        var top = Section(_commits, _commitStatus, Row(CommitColumns, true,
-            Loc.T("Git.LogHash"), Loc.T("Panel.ByDate"), Loc.T("Git.LogAuthor"), Loc.T("Git.LogSubject")));
+        _commitHeader = Header(_commitColumns,
+            "", Loc.T("Git.LogHash"), Loc.T("Panel.ByDate"), Loc.T("Git.LogAuthor"), Loc.T("Git.LogChanges"), Loc.T("Git.LogSubject"));
+        var top = Section(_commits, _commitStatus, _commitHeader);
         DockPanel.SetDock(_loadMore, Dock.Bottom);
         top.Children.Insert(0, _loadMore);
-        var files = Section(_files, _fileStatus, Row(FileColumns, true, Loc.T("Git.LogChange"), Loc.T("Git.LogFile")));
-        var details = new Border { Child = new ScrollViewer { Content = _details } }.Res(BackgroundProperty, "EditorBrush");
+        var filters = FilterBar();
+        DockPanel.SetDock(filters, Dock.Top);
+        top.Children.Insert(1, filters);
+        var files = Section(_files, _fileStatus, Header(_fileColumns, Loc.T("Git.LogChange"), Loc.T("Git.LogLines"), Loc.T("Git.LogFile")));
+        var details = new Border { Child = new ScrollViewer { Content = new StackPanel { Children = { _fields, _rule, _message } } } }
+            .Res(BackgroundProperty, "EditorBrush");
         var bottom = new Grid { ColumnDefinitions = new ColumnDefinitions("3*,5,2*") };
         var columnSplitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns }.Res(BackgroundProperty, "BorderSubtleBrush");
         Grid.SetColumn(columnSplitter, 1);
@@ -80,10 +118,15 @@ internal sealed class GitLogWindow : Window
         _files.KeyDown += (_, e) => { if (e.Key == Key.Enter && SelectedFile is { } f) { _ = ShowChangesAsync(f); e.Handled = true; } };
         _commits.SelectionChanged += async (_, _) => await LoadSelectionAsync(root);
         _loadMore.Click += async (_, _) => await LoadCommitsAsync(root, more: true);
-        Opened += async (_, _) => await LoadCommitsAsync(root, more: false);
+        Opened += async (_, _) =>
+        {
+            _ = LoadBranchesAsync();
+            await LoadCommitsAsync(root, more: false);
+        };
         Closed += (_, _) =>
         {
             _closed = true;
+            _typing?.Stop();
             _fileRequest?.Cancel();
             _lifetime.Cancel();
             _lifetime.Dispose();
@@ -99,7 +142,8 @@ internal sealed class GitLogWindow : Window
     internal IReadOnlyList<GitCommit> Commits => _loaded;
     internal ListBox CommitList => _commits;
     internal ListBox FileList => _files;
-    internal string? ShownDetails => _details.Text;
+    /// <summary>The details pane as text: its fields ("label: value" lines), then the message.</summary>
+    internal string ShownDetails => _shownDetails;
 
     private GitCommitFile? SelectedFile => _files.SelectedItem as GitCommitFile;
 
@@ -137,39 +181,62 @@ internal sealed class GitLogWindow : Window
     private Task CompareWithWorkingAsync(GitCommitFile file) =>
         _main is not null && SelectedCommits() is [var commit] ? _main.CompareWithWorkingCopyAsync(Root, commit, file) : Task.CompletedTask;
 
-    /// <summary>Selects a commit (Blame asks for one); further commits are loaded until it is found.</summary>
-    internal async Task SelectCommitAsync(string hash)
+    /// <summary>Selects a commit (Blame asks for one); further commits are loaded until it is found. False: not listed.</summary>
+    internal async Task<bool> SelectCommitAsync(string hash)
     {
         _pendingSelection = hash;
-        for (int pages = 0; pages < 50 && !_closed; pages++)
+        try
         {
-            if (_loaded.FirstOrDefault(c => c.Hash == hash) is { } found)
+            for (int pages = 0; pages < 50 && !_closed; pages++)
             {
-                _commits.SelectedItems?.Clear();
-                _commits.SelectedItem = found;
-                _commits.ScrollIntoView(found);
-                _pendingSelection = null;
-                return;
+                if (_loaded.FirstOrDefault(c => c.Hash == hash) is { } found)
+                {
+                    _commits.SelectedItems?.Clear();
+                    _commits.SelectedItem = found;
+                    _commits.ScrollIntoView(found);
+                    return true;
+                }
+                if (!_loadMore.IsVisible && _loaded.Count > 0) return false;
+                if (!await LoadCommitsAsync(Root, more: _loaded.Count > 0)) return false;
             }
-            if (!_loadMore.IsVisible && _loaded.Count > 0) return;
-            if (!await LoadCommitsAsync(Root, more: _loaded.Count > 0)) return;
+            return false;
         }
+        finally { _pendingSelection = null; }
     }
 
-    /// <summary>A page of commits; false when nothing more could be loaded.</summary>
+    private Task<bool>? _loading;
+
+    /// <summary>A page of commits; false when nothing more could be loaded. One page is read at a time.</summary>
     private async Task<bool> LoadCommitsAsync(string root, bool more)
     {
+        if (_loading is { IsCompleted: false } running)
+        {
+            bool loaded = await running;
+            if (!more) return loaded;
+        }
         if (!more && _loaded.Count > 0) return true; // already loaded (SelectCommitAsync before Opened)
+        var load = _loading = LoadPageAsync(root, more);
+        return await load;
+    }
+
+    private async Task<bool> LoadPageAsync(string root, bool more)
+    {
+        int generation = _generation;
+        var query = _query;
         SetStatus(_commitStatus, Loc.T("Git.LogLoading"));
         _loadMore.IsEnabled = false;
         try
         {
-            var commits = await GitService.LogAsync(root, max: Page, ct: _lifetime.Token, skip: _loaded.Count);
-            if (_closed) return false;
-            _loaded.AddRange(commits.Where(c => !_loaded.Any(l => l.Hash == c.Hash)));
+            var commits = await GitService.LogAsync(root, query, Page, _loaded.Count, _lifetime.Token);
+            if (_closed || generation != _generation) return false;
+            var added = commits.Where(c => !_loaded.Any(l => l.Hash == c.Hash)).ToList();
+            foreach (var c in added) _graphRows[c.Hash] = _graph.Next(c.Hash, c.Parents);
+            _loaded.AddRange(added);
+            _lanes = Math.Min(MaxLanes, _graphRows.Count == 0 ? 0 : _graphRows.Values.Max(r => r.Lanes));
+            UpdateCommitColumns();
             _commits.ItemsSource = _loaded.ToList();
             _loadMore.IsVisible = commits.Count == Page;
-            SetStatus(_commitStatus, _loaded.Count == 0 ? Loc.T("Git.LogEmpty") : null);
+            SetStatus(_commitStatus, _loaded.Count > 0 ? null : query.Filtered ? Loc.T("Git.LogNoMatch") : Loc.T("Git.LogEmpty"));
             if (!more && _loaded.Count > 0 && _pendingSelection is null) _commits.SelectedIndex = 0;
             return commits.Count > 0;
         }
@@ -182,6 +249,154 @@ internal sealed class GitLogWindow : Window
         finally { _loadMore.IsEnabled = true; }
     }
 
+    /// <summary>
+    /// The graph column is as wide as its lanes, and empty while filters list only some commits: lines between them
+    /// would join commits that are not parent and child.
+    /// </summary>
+    private bool ShowGraph => !_query.Filtered && _lanes > 0;
+
+    private void UpdateCommitColumns()
+    {
+        int width = ShowGraph ? (int)(_lanes * GitGraphCell.LaneWidth + 4 + 8) : 0;   // + the cell's right margin
+        _commitColumns = width + "," + _textColumns;
+        _commitHeader.ColumnDefinitions = new ColumnDefinitions(_commitColumns);
+    }
+
+    /// <summary>Lists the commits of the current filters from the start.</summary>
+    private async Task ReloadAsync()
+    {
+        _generation++;
+        _loaded.Clear();
+        _graph = new GitGraph();
+        _graphRows.Clear();
+        _lanes = 0;
+        _commits.ItemsSource = null;
+        _loadMore.IsVisible = false;
+        if (_loading is { IsCompleted: false } running) await running;
+        await LoadCommitsAsync(Root, more: false);
+    }
+
+    /// <summary>Shows the history of a file or directory (relative to the root); null: the whole repository.</summary>
+    internal Task ShowPathAsync(string? path)
+    {
+        _settingFilters = true;
+        _path.Text = path ?? "";
+        _settingFilters = false;
+        return ApplyFiltersAsync();
+    }
+
+    internal GitLogQuery Query => _query;
+
+    private WrapPanel FilterBar()
+    {
+        _branch.Items.Add(new ComboBoxItem { Content = Loc.T("Git.LogBranchCurrent") });
+        _branch.Items.Add(new ComboBoxItem { Content = Loc.T("Git.LogBranchAll") });
+        _branch.SelectedIndex = 0;
+        _field.Items.Add(Loc.T("Git.LogFieldMessage"));
+        _field.Items.Add(Loc.T("Git.LogAuthor"));
+        _field.Items.Add(Loc.T("Git.LogHash"));
+        _field.SelectedIndex = 0;
+        _path.Text = _query.Path ?? "";
+        ToolTip.SetTip(_search, Loc.T("Git.LogSearch"));
+        ToolTip.SetTip(_path, Loc.T("Git.LogPath"));
+
+        _branch.SelectionChanged += (_, _) => { if (!_settingFilters) _ = ApplyFiltersAsync(); };
+        _field.SelectionChanged += (_, _) => { if (!_settingFilters && !string.IsNullOrEmpty(_search.Text)) _ = ApplyFiltersAsync(); };
+        _since.SelectedDateChanged += (_, _) => { if (!_settingFilters) _ = ApplyFiltersAsync(); };
+        _until.SelectedDateChanged += (_, _) => { if (!_settingFilters) _ = ApplyFiltersAsync(); };
+        // Typing filters after a pause; Enter at once.
+        var typing = _typing = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        typing.Tick += (_, _) => { typing.Stop(); _ = ApplyFiltersAsync(); };
+        void Typed() { if (_settingFilters) return; typing.Stop(); typing.Start(); }
+        _search.TextChanged += (_, _) => { if (_field.SelectedIndex != 2) Typed(); };
+        _path.TextChanged += (_, _) => Typed();
+        void Enter(object? s, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            typing.Stop();
+            _ = ApplyFiltersAsync();
+            e.Handled = true;
+        }
+        _search.KeyDown += Enter;
+        _path.KeyDown += Enter;
+        _clear.Click += (_, _) =>
+        {
+            _settingFilters = true;
+            _search.Text = _path.Text = "";
+            _since.SelectedDate = _until.SelectedDate = null;
+            _branch.SelectedIndex = 0;
+            _settingFilters = false;
+            _ = ApplyFiltersAsync();
+        };
+        var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 2), Children = { _branch, _field, _search, _path, _since, _until, _clear } };
+        // Fluent gives text boxes, combo boxes, date pickers and buttons different minimum heights and paddings;
+        // one height and centred text make the bar one even row.
+        foreach (var control in bar.Children.OfType<TemplatedControl>())
+        {
+            control.Height = FilterHeight;
+            control.MinHeight = 0;
+            control.VerticalAlignment = VerticalAlignment.Center;
+            switch (control)
+            {
+                case ContentControl c: c.VerticalContentAlignment = VerticalAlignment.Center; break;
+                case TextBox t: t.VerticalContentAlignment = VerticalAlignment.Center; break;
+                case CalendarDatePicker d: d.VerticalContentAlignment = VerticalAlignment.Center; break;
+            }
+            control.Padding = new Thickness(8, 0);
+        }
+        // The date picker's own text box keeps the theme's minimum height and top-aligned text otherwise.
+        bar.Styles.Add(new Style(x => x.OfType<CalendarDatePicker>().Template().OfType<TextBox>())
+        {
+            Setters =
+            {
+                new Setter(MinHeightProperty, 0d),
+                new Setter(TextBox.VerticalContentAlignmentProperty, VerticalAlignment.Center),
+            },
+        });
+        return bar;
+    }
+
+    internal const double FilterHeight = 28;
+
+    internal IEnumerable<Control> FilterControls => [_branch, _field, _search, _path, _since, _until, _clear];
+
+    /// <summary>The branches and tags to choose from, after "Current branch" and "All branches".</summary>
+    private async Task LoadBranchesAsync()
+    {
+        var refs = await GitService.RefsAsync(Root, _lifetime.Token);
+        if (_closed) return;
+        foreach (var r in refs)
+            _branch.Items.Add(new ComboBoxItem { Content = r.Kind == GitRefKind.Tag ? "tag: " + r.Name : r.Name, Tag = r });
+    }
+
+    /// <summary>Reads the filters; a new query lists the commits again. A hash (field "Commit") selects that commit instead.</summary>
+    private async Task ApplyFiltersAsync()
+    {
+        if (_closed) return;
+        string text = (_search.Text ?? "").Trim();
+        bool byHash = _field.SelectedIndex == 2;
+        var selected = _branch.SelectedItem as ComboBoxItem;
+        var query = new GitLogQuery(
+            Revision: (selected?.Tag as GitRef)?.FullName,
+            AllBranches: _branch.SelectedIndex == 1,
+            Text: byHash || text.Length == 0 ? null : text,
+            Field: _field.SelectedIndex == 1 ? GitLogField.Author : GitLogField.Message,
+            Path: string.IsNullOrWhiteSpace(_path.Text) ? null : _path.Text.Trim(),
+            Since: _since.SelectedDate is { } since ? DateOnly.FromDateTime(since) : null,
+            Until: _until.SelectedDate is { } until ? DateOnly.FromDateTime(until) : null);
+        if (query != _query)
+        {
+            _query = query;
+            await ReloadAsync();
+        }
+        if (byHash && text.Length > 0)
+        {
+            var hash = await GitService.ResolveCommitAsync(Root, text, _lifetime.Token);
+            if (_closed) return;
+            if (hash is null || !await SelectCommitAsync(hash)) SetStatus(_commitStatus, Loc.T("Git.LogCommitNotFound", text));
+        }
+    }
+
     /// <summary>The files and details of the selected commit, or the files that differ between two selected commits.</summary>
     private async Task LoadSelectionAsync(string root)
     {
@@ -192,7 +407,7 @@ internal sealed class GitLogWindow : Window
         if (selected.Count == 0)
         {
             SetStatus(_fileStatus, null);
-            _details.Text = "";
+            ShowDetails([], "");
             return;
         }
 
@@ -208,19 +423,30 @@ internal sealed class GitLogWindow : Window
                 files = await GitService.CommitFilesAsync(root, commit.Hash, request.Token);
                 var details = await GitService.CommitDetailsAsync(root, commit.Hash, request.Token);
                 if (request.IsCancellationRequested) return;
-                _details.Text = details is null ? commit.Subject : DetailsText(details);
+                if (details is null) ShowDetails([Field(Loc.T("Git.LogHash"), Value(commit.Hash, "IconAmberBrush"))], commit.Subject);
+                else ShowDetails(DetailFields(commit, details), details.Message);
             }
             else
             {
                 var (older, newer) = (selected[0], selected[^1]);
                 files = await GitService.DiffFilesAsync(root, older.Hash, newer.Hash, request.Token);
                 if (request.IsCancellationRequested) return;
-                _details.Text = Loc.T("Git.LogComparing", older.ShortHash, older.Subject, newer.ShortHash, newer.Subject)
-                    + (selected.Count > 2 ? "\n\n" + Loc.T("Git.LogComparingEnds") : "");
+                ShowDetails([], Loc.T("Git.LogComparing", older.ShortHash, older.Subject, newer.ShortHash, newer.Subject)
+                    + (selected.Count > 2 ? "\n\n" + Loc.T("Git.LogComparingEnds") : ""));
             }
             _files.ItemsSource = files;
             SetStatus(_fileStatus, files is null ? Loc.T("Git.LogFilesFailed")
                 : files.Count == 0 ? Loc.T("Git.LogNoFiles") : null);
+            // The history of a file or directory: its file is selected among the commit's files.
+            if (files is not null && _query.Path is { } path)
+            {
+                string p = path.Replace('\\', '/').Trim('/');
+                if (files.FirstOrDefault(f => f.Path == p || f.Path.StartsWith(p + "/", StringComparison.Ordinal)) is { } match)
+                {
+                    _files.SelectedItem = match;
+                    _files.ScrollIntoView(match);
+                }
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is Win32Exception or IOException)
@@ -233,19 +459,152 @@ internal sealed class GitLogWindow : Window
         }
     }
 
-    /// <summary>The details as git show prints them: hash, parents, author, committer when another, then the message.</summary>
-    internal static string DetailsText(GitCommitDetails d)
+    /// <summary>One line of the details: a label and its value (<paramref name="Text"/>: the value as plain text).</summary>
+    private sealed record DetailField(string Label, Control Value, string Text);
+
+    private static DetailField Field(string label, SelectableTextBlock value) => new(label, value, value.Text ?? "");
+
+    /// <summary>The fields of a commit, each on its own line: hash, parents, refs, author, date, committer when another, size.</summary>
+    private List<DetailField> DetailFields(GitCommit commit, GitCommitDetails d)
     {
-        var sb = new System.Text.StringBuilder();
-        sb.Append(Loc.T("Git.LogHash")).Append(": ").AppendLine(d.Hash);
-        if (d.Parents.Count > 0) sb.Append(Loc.T("Git.LogParents")).Append(": ").AppendLine(string.Join(", ", d.Parents.Select(p => p.Length > 8 ? p[..8] : p)));
-        sb.Append(Loc.T("Git.LogAuthor")).Append(": ").Append(d.Author).Append(" <").Append(d.AuthorEmail).Append(">  ")
-            .AppendLine(d.AuthorDate.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss"));
+        const string time = "yyyy-MM-dd HH:mm:ss";
+        var fields = new List<DetailField> { Field(Loc.T("Git.LogHash"), Value(d.Hash, "IconAmberBrush")) };
+        if (d.Parents.Count > 0)
+            fields.Add(Field(Loc.T("Git.LogParents"), Value(string.Join(", ", d.Parents.Select(p => p.Length > 8 ? p[..8] : p)), "IconAmberBrush")));
+        if (commit.Refs.Count > 0)
+            fields.Add(new(Loc.T("Git.LogRefs"), Chips(commit.Refs, wrap: true), string.Join(", ", commit.Refs.Select(r => r.Name))));
+        fields.Add(Field(Loc.T("Git.LogAuthor"), Value($"{d.Author} <{d.AuthorEmail}>")));
+        fields.Add(Field(Loc.T("Git.LogDate"), Value(d.AuthorDate.LocalDateTime.ToString(time))));
         if (d.Committer != d.Author || Math.Abs((d.CommitDate - d.AuthorDate).TotalMinutes) > 1)
-            sb.Append(Loc.T("Git.LogCommitter")).Append(": ").Append(d.Committer).Append("  ")
-                .AppendLine(d.CommitDate.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss"));
-        sb.AppendLine().Append(d.Message);
-        return sb.ToString();
+            fields.Add(Field(Loc.T("Git.LogCommitter"), Value($"{d.Committer}  {d.CommitDate.LocalDateTime.ToString(time)}")));
+        if (commit.Stat is { } stat)
+        {
+            var size = StatCell(stat);
+            size.Children.Add(Cell("  (" + Loc.T("Git.LogFilesChanged", stat.Files) + ")", "DimTextBrush"));
+            fields.Add(new(Loc.T("Git.LogChanges"), size, $"+{stat.Insertions} -{stat.Deletions} ({Loc.T("Git.LogFilesChanged", stat.Files)})"));
+        }
+        return fields;
+    }
+
+    /// <summary>The fields in a grid (labels dimmed), a rule, then the message as plain text.</summary>
+    private void ShowDetails(IReadOnlyList<DetailField> fields, string message)
+    {
+        _fields.Children.Clear();
+        _fields.RowDefinitions.Clear();
+        for (int i = 0; i < fields.Count; i++)
+        {
+            _fields.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var label = Cell(fields[i].Label, "DimTextBrush");
+            label.Margin = new Thickness(0, 1, 14, 1);
+            fields[i].Value.Margin = new Thickness(0, 1);
+            Grid.SetRow(label, i);
+            Grid.SetRow(fields[i].Value, i);
+            Grid.SetColumn(fields[i].Value, 1);
+            _fields.Children.Add(label);
+            _fields.Children.Add(fields[i].Value);
+        }
+        _fields.IsVisible = fields.Count > 0;
+        _rule.IsVisible = fields.Count > 0 && message.Length > 0;
+        _message.Text = message;
+        _shownDetails = string.Concat(fields.Select(f => $"{f.Label}: {f.Text}\n")) + (fields.Count > 0 ? "\n" : "") + message;
+    }
+
+    private Grid CommitRow(GitCommit commit)
+    {
+        var subject = Cell(commit.Subject);
+        Control subjectCell = subject;
+        if (commit.Refs.Count > 0)
+        {
+            var chips = Chips(commit.Refs, wrap: false);
+            DockPanel.SetDock(chips, Dock.Left);
+            subjectCell = new DockPanel { Children = { chips, subject } };
+        }
+        var stat = commit.Stat is { } s ? StatCell(s) : new StackPanel();
+        var graph = new GitGraphCell { Row = _graphRows.GetValueOrDefault(commit.Hash), IsVisible = ShowGraph };
+        return Row(_commitColumns,
+            graph,
+            Cell(commit.ShortHash, "IconAmberBrush"),
+            Cell(commit.Date.LocalDateTime.ToString("yyyy-MM-dd HH:mm"), "DimTextBrush"),
+            Cell(commit.Author),
+            stat,
+            subjectCell);
+    }
+
+    /// <summary>"+12 -3": lines added in green, removed in red; the number of files in the tooltip.</summary>
+    private static StackPanel StatCell(GitStat stat)
+    {
+        var panel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children = { Cell("+" + stat.Insertions, "GitAddedBrush"), Cell(" -" + stat.Deletions, "GitDeletedBrush") },
+        };
+        foreach (var child in panel.Children.OfType<TextBlock>()) ToolTip.SetTip(child, null);
+        ToolTip.SetTip(panel, Loc.T("Git.LogStatTip", stat.Files, stat.Insertions, stat.Deletions));
+        return panel;
+    }
+
+    /// <summary>A file's lines added and removed, like the commit's size; "binary" when git counts none.</summary>
+    private static Control LinesCell(GitCommitFile file)
+    {
+        if (file.Insertions is { } added && file.Deletions is { } removed)
+        {
+            var panel = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { Cell("+" + added, "GitAddedBrush"), Cell(" -" + removed, "GitDeletedBrush") },
+            };
+            foreach (var child in panel.Children.OfType<TextBlock>()) ToolTip.SetTip(child, null);
+            return panel;
+        }
+        return file.Binary ? Cell(Loc.T("Git.LogBinary"), "DimTextBrush") : new StackPanel();
+    }
+
+    /// <summary>Branches and tags as small framed labels: HEAD blue, local branches green, remote violet, tags amber.</summary>
+    private static Panel Chips(IReadOnlyList<GitRef> refs, bool wrap)
+    {
+        Panel panel = wrap ? new WrapPanel() : new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var r in refs)
+        {
+            string brush = r.Kind switch
+            {
+                GitRefKind.Head => "AccentTextBrush",
+                GitRefKind.Branch => "GitAddedBrush",
+                GitRefKind.Remote => "IconVioletBrush",
+                GitRefKind.Tag => "IconAmberBrush",
+                _ => "DimTextBrush",
+            };
+            var text = new TextBlock { Text = r.Name, FontSize = TextSize - 1.5, VerticalAlignment = VerticalAlignment.Center }
+                .Res(TextBlock.ForegroundProperty, brush);
+            panel.Children.Add(new Border
+            {
+                Child = text,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(4, 0),
+                Margin = new Thickness(0, 0, 5, wrap ? 2 : 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            }.Res(Border.BorderBrushProperty, brush));
+        }
+        return panel;
+    }
+
+    private static string StatusBrush(string status) => status[0] switch
+    {
+        'A' => "GitAddedBrush",
+        'D' => "GitDeletedBrush",
+        _ => "GitModifiedBrush",
+    };
+
+    /// <summary>The width of one character of the (monospace) font, for columns as wide as their text.</summary>
+    private static double CharWidth(FontFamily font)
+    {
+        try
+        {
+            var text = new FormattedText("0123456789", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                new Typeface(font), TextSize, null);
+            return text.Width > 0 ? text.Width / 10 : TextSize * 0.6;
+        }
+        catch (Exception) { return TextSize * 0.6; }
     }
 
     private static string FileStatus(string status) => status[0] switch
@@ -256,7 +615,7 @@ internal sealed class GitLogWindow : Window
 
     private static ListBox TableList()
     {
-        var list = new ListBox { FontSize = 12 };
+        var list = new ListBox { FontSize = TextSize };
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         list.Styles.Add(new Style(x => x.OfType<ListBoxItem>())
         {
@@ -274,24 +633,40 @@ internal sealed class GitLogWindow : Window
         return new DockPanel { Children = { bar, status, list } };
     }
 
-    private static Grid Row(string columns, bool header, params string[] values)
+    private static Grid Row(string columns, params Control[] cells)
     {
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions(columns) };
-        for (int i = 0; i < values.Length; i++)
+        for (int i = 0; i < cells.Length; i++)
         {
-            var cell = new TextBlock
-            {
-                Text = values[i],
-                FontSize = 12,
-                FontWeight = header ? FontWeight.SemiBold : FontWeight.Normal,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(0, 0, 8, 0),
-            };
-            if (!header) ToolTip.SetTip(cell, values[i]);
-            Grid.SetColumn(cell, i);
-            row.Children.Add(cell);
+            cells[i].Margin = new Thickness(0, 0, 8, 0);
+            Grid.SetColumn(cells[i], i);
+            row.Children.Add(cells[i]);
         }
         return row;
+    }
+
+    private static Grid Header(string columns, params string[] names) =>
+        Row(columns, [.. names.Select(name =>
+        {
+            var cell = Cell(name);
+            cell.FontWeight = FontWeight.SemiBold;
+            ToolTip.SetTip(cell, null);
+            return cell;
+        })]);
+
+    /// <summary>A table cell: one line, cut with an ellipsis (the whole text in its tooltip), optionally coloured.</summary>
+    private static TextBlock Cell(string text, string? brush = null)
+    {
+        var cell = new TextBlock { Text = text, FontSize = TextSize, TextTrimming = TextTrimming.CharacterEllipsis };
+        ToolTip.SetTip(cell, text);
+        return brush is null ? cell : cell.Res(TextBlock.ForegroundProperty, brush);
+    }
+
+    /// <summary>A value in the details: selectable (a hash can be copied), wrapped.</summary>
+    private static SelectableTextBlock Value(string text, string? brush = null)
+    {
+        var value = new SelectableTextBlock { Text = text, FontSize = TextSize, TextWrapping = TextWrapping.Wrap };
+        return brush is null ? value : value.Res(TextBlock.ForegroundProperty, brush);
     }
 
     private static TextBlock Status() => new TextBlock { IsVisible = false, Margin = new Thickness(8), TextWrapping = TextWrapping.Wrap }

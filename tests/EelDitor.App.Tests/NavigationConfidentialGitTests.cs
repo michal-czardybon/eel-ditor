@@ -1,4 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.VisualTree;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -237,6 +240,12 @@ public class NavigationConfidentialGitTests
         var log = w.ShowGitLog(repo);
         Assert.True(Until(() => log.Commits.Count == 2 && log.ShownDetails?.Contains("The body of the second commit.") == true));
         Assert.True(Until(() => log.FileList.ItemCount == 2));
+        // The details as separate fields, the message after them; the commit's size in the list and the details.
+        Assert.Equal(new GitStat(2, 2, 0), log.Commits[0].Stat);
+        Assert.StartsWith(Loc.T("Git.LogHash") + ": " + log.Commits[0].Hash + "\n", log.ShownDetails);
+        Assert.Contains(Loc.T("Git.LogRefs") + ": HEAD, main\n", log.ShownDetails);
+        Assert.Contains(Loc.T("Git.LogChanges") + ": +2 -0", log.ShownDetails);
+        Assert.EndsWith("\n\nsecond\n\nThe body of the second commit.", log.ShownDetails);
 
         // Two commits: the files that differ between them.
         log.CommitList.SelectedItems!.Add(log.Commits[1]);
@@ -252,6 +261,48 @@ public class NavigationConfidentialGitTests
         Assert.NotNull(w.CurrentDiffView);
         log.Close();
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheLog_ShowsAFilesHistory_WithItsLineCounts_AndAllCommitsAgainWhenTheFilterIsCleared()
+    {
+        if (!GitService.IsAvailable) return;
+        string repo = await RepoAsync();                        // "first": a.md; "second": a.md and b.md
+        var (w, docs) = Open(repo, ("b.md", "b\n"));
+        w.Activate(docs[0]);
+        w.RunCommand("git.fileRepoLog");
+        var log = Assert.Single(w.OwnedWindows.OfType<GitLogWindow>());
+        Assert.Equal("b.md", log.Query.Path);
+        Assert.True(Until(() => log.Commits.Count == 1 && log.FileList.SelectedItem is GitCommitFile { Path: "b.md" }));
+        var b = (GitCommitFile)log.FileList.SelectedItem!;
+        Assert.Equal((1, 0), (b.Insertions, b.Deletions));
+
+        await log.ShowPathAsync(null);
+        Assert.True(Until(() => log.Commits.Count == 2));
+        Assert.Null(log.Query.Path);
+        log.Close();
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheLogsFilters_AreOneEvenRow_WithTheirTextCentred()
+    {
+        if (!GitService.IsAvailable) return;
+        string repo = await RepoAsync();
+        var log = new GitLogWindow(repo) { Width = 1600, Height = 600 };
+        log.Show();
+        log.UpdateLayout();
+        foreach (var control in log.FilterControls)
+        {
+            Assert.Equal(GitLogWindow.FilterHeight, control.Bounds.Height, 0.5);
+            Assert.Equal(log.FilterControls.First().Bounds.Top, control.Bounds.Top, 0.5);
+            // The shown text (a watermark in an empty box) sits in the middle, as in the combo boxes and the button.
+            var text = control.GetVisualDescendants().OfType<Control>()
+                .First(c => c is TextPresenter || c is TextBlock { Text.Length: > 0 } && c.IsEffectivelyVisible);
+            var middle = text.TranslatePoint(new Point(0, text.Bounds.Height / 2), control)!.Value.Y;
+            Assert.True(Math.Abs(middle - control.Bounds.Height / 2) <= 1.5, $"{control.GetType().Name}: text middle at {middle}");
+        }
+        log.Close();
     }
 
     [AvaloniaFact]

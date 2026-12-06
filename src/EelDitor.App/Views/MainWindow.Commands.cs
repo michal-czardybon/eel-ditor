@@ -450,6 +450,10 @@ public partial class MainWindow
         Add("conflict.both", "Conflict.AcceptBoth", () => ResolveConflict(ConflictChoice.Both), null, () => _conflicts.Count > 0 && InGitRepo);
         Add("git.log", "Menu.Compare.History", () => { if (_active is not null) _ = ShowHistoryAsync(_active); }, ["Ctrl+Shift+Y", "Ctrl+Alt+H"], () => InGitRepo);
         Add("git.repoLog", "Git.RepoLog", () => { if (_active?.FilePath is { } p && GitService.FindRoot(p) is { } root) ShowGitLog(root); }, null, () => InGitRepo);
+        Add("git.fileRepoLog", "Git.FileRepoLog", () =>
+        {
+            if (_active?.FilePath is { } p && GitService.FindRoot(p) is { } root) ShowGitLog(root, GitService.RelativePath(root, p));
+        }, null, () => InGitRepo);
         Add("git.blame", "Git.Blame", ToggleBlame, null, () => BlameOn || InGitRepo, () => BlameOn);
 
         // Settings / help
@@ -605,7 +609,7 @@ public partial class MainWindow
             Item("diff.close"), Sep(),
             _conflictsMenu = Sub("Menu.Compare.Conflicts", Item("conflict.next"), Item("conflict.prev"), Sep(),
                 Item("conflict.current"), Item("conflict.incoming"), Item("conflict.both")), Sep(),
-            Item("git.log"), Item("git.repoLog"), Item("git.blame")));
+            Item("git.log"), Item("git.repoLog"), Item("git.fileRepoLog"), Item("git.blame")));
 
         MainMenu.Items.Add(Sub("Menu.Settings", Item("settings.open"), indentMenu, Item("settings.autoReload")));
         MainMenu.Items.Add(Sub("Menu.Help", Item("help.shortcuts"), Item("help.about")));

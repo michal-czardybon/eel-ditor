@@ -83,13 +83,24 @@ public sealed class GitServiceTests : IDisposable
 
         var history = await GitService.LogAsync(root);
         Assert.Equal(["merge", "rename", "first"], history.Select(c => c.Subject));
+        Assert.Equal(new GitStat(1, 0, 0), history[0].Stat);   // a merge: what it brought in (the rename)
         foreach (var commit in history.Take(2))
         {
             var file = Assert.Single((await GitService.CommitFilesAsync(root, commit.Hash))!);
-            Assert.Equal(new GitCommitFile("R100", "new name.txt", "a.txt"), file);
+            Assert.Equal(new GitCommitFile("R100", "new name.txt", "a.txt") { Insertions = 0, Deletions = 0 }, file);
         }
-        Assert.Equal(new GitCommitFile("A", "a.txt"),
+        Assert.Equal(new GitCommitFile("A", "a.txt") { Insertions = 1, Deletions = 0 },
             Assert.Single((await GitService.CommitFilesAsync(root, history[^1].Hash))!));
+    }
+
+    [Fact]
+    public void Refs_AreParsedFromTheFullDecoration()
+    {
+        Assert.Equal(
+            [new GitRef("HEAD", GitRefKind.Head), new GitRef("main", GitRefKind.Branch), new GitRef("origin/main", GitRefKind.Remote),
+                new GitRef("v1.0", GitRefKind.Tag), new GitRef("feature/x", GitRefKind.Branch)],
+            GitRef.Parse("HEAD -> refs/heads/main, refs/remotes/origin/main, refs/remotes/origin/HEAD, tag: refs/tags/v1.0, refs/heads/feature/x"));
+        Assert.Empty(GitRef.Parse(""));
     }
 
     [Fact]
@@ -138,8 +149,77 @@ public sealed class GitServiceTests : IDisposable
         Assert.Equal(["third", "second", "first"], all.Select(c => c.Subject));
         var page = await GitService.LogAsync(root, max: 2, skip: 2);
         Assert.Equal(["first"], page.Select(c => c.Subject));
+        // Each commit's size and the refs pointing at it.
+        Assert.Equal([new GitStat(1, 1, 1), new GitStat(1, 1, 0), new GitStat(1, 1, 0)], all.Select(c => c.Stat));
+        Assert.Equal([new GitRef("HEAD", GitRefKind.Head), new GitRef("main", GitRefKind.Branch)], all[0].Refs);
+        Assert.Empty(all[1].Refs);
         var files = await GitService.DiffFilesAsync(root, all[2].Hash, all[0].Hash);
         Assert.Equal(["M a.txt", "A b.txt"], files!.Select(f => f.Status + " " + f.Path).OrderByDescending(x => x));
+        // Each file's lines added and removed.
+        Assert.Equal(["a.txt +1 -1", "b.txt +1 -0"], files!.Select(f => $"{f.Path} +{f.Insertions} -{f.Deletions}").Order());
+        Assert.Equal([1, 1], all.Take(2).Select(c => c.Parents.Count));
+        Assert.Equal(all[1].Hash, all[0].Parents[0]);
+    }
+
+    [Fact]
+    public async Task Log_IsFilteredByMessageAuthorPathAndDate_AndListsAnyBranch()
+    {
+        if (!GitService.IsAvailable) return;
+        var root = await InitRepoAsync();                       // "first": a.txt
+        Directory.CreateDirectory(Path.Combine(root, "docs"));
+        File.WriteAllText(Path.Combine(root, "docs", "b.txt"), "b\n");
+        await Git("add", ".");
+        await Git("commit", "-q", "-m", "Add the DOCS");
+        await Git("checkout", "-q", "-b", "side");
+        File.WriteAllText(Path.Combine(root, "a.txt"), "side\n");
+        await Git("commit", "-q", "-am", "on the side");
+        await Git("checkout", "-q", "main");
+        await Git("mv", "a.txt", "renamed.txt");
+        await Git("commit", "-q", "-m", "rename");
+
+        async Task<string[]> Subjects(GitLogQuery q) => [.. (await GitService.LogAsync(root, q, 50)).Select(c => c.Subject)];
+        Assert.Equal(["rename", "Add the DOCS", "first"], await Subjects(new()));
+        Assert.Equal(["Add the DOCS"], await Subjects(new(Text: "docs")));                         // any case
+        Assert.Empty(await Subjects(new(Text: "nobody", Field: GitLogField.Author)));
+        Assert.Equal(3, (await Subjects(new(Text: "tes", Field: GitLogField.Author))).Length);
+        Assert.Equal(["Add the DOCS"], await Subjects(new(Path: "docs")));                         // a directory
+        Assert.Equal(["rename", "first"], await Subjects(new(Path: "renamed.txt")));               // a file, through its rename
+        Assert.Equal(["on the side", "Add the DOCS", "first"], await Subjects(new(Revision: "refs/heads/side")));
+        Assert.Equal(4, (await Subjects(new(AllBranches: true))).Length);
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        Assert.Equal(3, (await Subjects(new(Since: today.AddDays(-1), Until: today.AddDays(1)))).Length);
+        Assert.Empty(await Subjects(new(Until: today.AddDays(-2))));
+
+        Assert.Equal(["main", "side"], (await GitService.RefsAsync(root)).Select(r => r.Name));
+        var head = (await GitService.LogAsync(root, new GitLogQuery(), 1))[0].Hash;
+        Assert.Equal(head, await GitService.ResolveCommitAsync(root, head[..7]));
+        Assert.Null(await GitService.ResolveCommitAsync(root, "0000000"));
+    }
+
+    [Fact]
+    public void TheGraph_KeepsALaneForEachLineOfCommits()
+    {
+        var graph = new GitGraph();
+        // M merges B into A's line; B's lane joins A's lane again below.
+        var m = graph.Next("M", ["A", "B"]);
+        Assert.Equal((0, 2, true), (m.Node, m.Lanes, m.Merge));
+        Assert.Equal([(0, 0), (0, 1)], m.Bottom);
+        var b = graph.Next("B", ["A"]);
+        Assert.Equal(1, b.Node);
+        Assert.Equal([(0, 0), (1, 1)], b.Top);
+        Assert.Equal([(0, 0), (1, 0)], b.Bottom);
+        var a = graph.Next("A", []);
+        Assert.Equal((0, 1), (a.Node, a.Lanes));
+        Assert.Equal([(0, 0)], a.Top);
+        Assert.Empty(a.Bottom);
+
+        // Two branch tips over one commit: the second tip opens a lane and joins the first one's.
+        graph = new GitGraph();
+        Assert.Equal(0, graph.Next("X", ["P"]).Node);
+        var y = graph.Next("Y", ["P"]);
+        Assert.Equal(1, y.Node);
+        Assert.Equal([(0, 0), (1, 0)], y.Bottom);
+        Assert.Equal(0, graph.Next("P", []).Node);
     }
 
     [Fact]

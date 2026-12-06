@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased
+
+- **NEW:** The repository log shows each commit's size (`+added -removed`, green and red) and the branches and tags pointing at it.
+- **NEW:** The repository log draws the branch graph, and its files show their lines added and removed.
+- **NEW:** Filters in the repository log: a branch, a tag or all branches; text in the message or the author; a file (followed through renames) or folder; a range of days. The field *Commit* finds a commit by its hash. Compare → *File in repository log* opens the log on the current file.
+- **CHANGED:** The repository log uses the editor's font, so hashes and dates line up, and shows a commit's details as separate fields above its message.
+
 ## 0.5.0
 
 - **NEW:** CSV and TSV files open as tables: aligned columns, a grid with word wrap, cell editing, row and column commands and copy/paste of cells. Only the changed fields are written; quotes are hidden like Markdown markers. Rows with too few or too many fields and empty lines are reported in the info bar and marked in the grid; *Next* visits them and *Repair* fixes what it safely can (one Ctrl+Z).

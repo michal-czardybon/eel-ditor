@@ -29,9 +29,90 @@ public sealed record GitEntry(string FullPath, string RelativePath, char Index, 
 public sealed record GitCommit(string Hash, string Author, DateTimeOffset Date, string Subject, string PathAtCommit)
 {
     public string ShortHash => Hash.Length > 8 ? Hash[..8] : Hash;
+
+    /// <summary>What the commit changed against its first parent (the repository log only); null when unknown.</summary>
+    public GitStat? Stat { get; init; }
+
+    /// <summary>Branches and tags pointing at the commit (the repository log only).</summary>
+    public IReadOnlyList<GitRef> Refs { get; init; } = [];
+
+    /// <summary>The parents' hashes, the first parent first (the repository log only).</summary>
+    public IReadOnlyList<string> Parents { get; init; } = [];
 }
 
-public sealed record GitCommitFile(string Status, string Path, string? OriginalPath = null);
+/// <summary>The size of a commit as <c>git log --shortstat</c> tells it.</summary>
+public sealed record GitStat(int Files, int Insertions, int Deletions);
+
+public enum GitLogField { Message, Author }
+
+/// <summary>
+/// Which commits the repository log lists: a branch (<paramref name="Revision"/>: a full ref name; null: the current
+/// one) or all of them, those whose message or author contains <paramref name="Text"/>, those changing
+/// <paramref name="Path"/> (a file followed through renames, or a directory), between two days.
+/// </summary>
+public sealed record GitLogQuery(string? Revision = null, bool AllBranches = false, string? Text = null,
+    GitLogField Field = GitLogField.Message, string? Path = null, DateOnly? Since = null, DateOnly? Until = null)
+{
+    /// <summary>Only some commits are listed: lines between them would join commits that are not parent and child.</summary>
+    public bool Filtered => !string.IsNullOrEmpty(Text) || !string.IsNullOrEmpty(Path) || Since is not null || Until is not null;
+}
+
+public enum GitRefKind { Head, Branch, Remote, Tag, Other }
+
+/// <summary>A ref pointing at a commit: its short name and kind (HEAD, a local or remote branch, a tag).</summary>
+public sealed record GitRef(string Name, GitRefKind Kind)
+{
+    /// <summary>The refs of <c>%D</c> with <c>--decorate=full</c>: "HEAD -> refs/heads/main, tag: refs/tags/v1".</summary>
+    public static IReadOnlyList<GitRef> Parse(string decoration)
+    {
+        var refs = new List<GitRef>();
+        foreach (var part in decoration.Split(", ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string name = part;
+            if (name.StartsWith("HEAD -> ", StringComparison.Ordinal))
+            {
+                refs.Add(new GitRef("HEAD", GitRefKind.Head));
+                name = name["HEAD -> ".Length..];
+            }
+            if (name.StartsWith("tag: ", StringComparison.Ordinal)) name = name["tag: ".Length..];
+            refs.Add(FromFullName(name));
+        }
+        // A remote's HEAD (origin/HEAD) only repeats its default branch.
+        refs.RemoveAll(IsRemoteHead);
+        return refs;
+    }
+
+    /// <summary>The full ref name ("refs/heads/main") as git needs it to list that branch.</summary>
+    public string FullName => Kind switch
+    {
+        GitRefKind.Branch => "refs/heads/" + Name,
+        GitRefKind.Remote => "refs/remotes/" + Name,
+        GitRefKind.Tag => "refs/tags/" + Name,
+        GitRefKind.Head => "HEAD",
+        _ => "refs/" + Name,
+    };
+
+    internal static bool IsRemoteHead(GitRef r) => r.Kind == GitRefKind.Remote && r.Name.EndsWith("/HEAD", StringComparison.Ordinal);
+
+    internal static GitRef FromFullName(string name) => name switch
+    {
+        "HEAD" => new GitRef("HEAD", GitRefKind.Head),
+        _ when name.StartsWith("refs/heads/", StringComparison.Ordinal) => new GitRef(name["refs/heads/".Length..], GitRefKind.Branch),
+        _ when name.StartsWith("refs/remotes/", StringComparison.Ordinal) => new GitRef(name["refs/remotes/".Length..], GitRefKind.Remote),
+        _ when name.StartsWith("refs/tags/", StringComparison.Ordinal) => new GitRef(name["refs/tags/".Length..], GitRefKind.Tag),
+        _ => new GitRef(name.StartsWith("refs/", StringComparison.Ordinal) ? name["refs/".Length..] : name, GitRefKind.Other),
+    };
+}
+
+public sealed record GitCommitFile(string Status, string Path, string? OriginalPath = null)
+{
+    /// <summary>Lines added and removed (<c>--numstat</c>); null for a binary file or when unknown.</summary>
+    public int? Insertions { get; init; }
+    public int? Deletions { get; init; }
+
+    /// <summary>Git counts no lines in it: a binary file.</summary>
+    public bool Binary { get; init; }
+}
 
 /// <summary>Everything about one commit for its details: the whole message, the author and committer, the parents.</summary>
 public sealed record GitCommitDetails(string Hash, string Author, string AuthorEmail, DateTimeOffset AuthorDate,
@@ -222,23 +303,12 @@ public static class GitService
     public static async Task<IReadOnlyList<GitCommit>> LogAsync(string root, string? relativePath = null, int max = 500, CancellationToken ct = default, int skip = 0)
     {
         if (!await AvailableAsync().ConfigureAwait(false)) return [];
-        string[] args = relativePath is null
-            ? ["log", "--topo-order", "-z", $"-n{max}", $"--skip={skip}", "--format=%H%x00%an%x00%aI%x00%s"]
-            : ["log", "--follow", "--name-only", $"-n{max}", "--date=iso-strict",
-                "--format=%x1e%H%x1f%an%x1f%ad%x1f%s", "--", relativePath];
+        if (relativePath is null) return await LogAsync(root, new GitLogQuery(), max, skip, ct).ConfigureAwait(false);
+        string[] args = ["log", "--follow", "--name-only", $"-n{max}", "--date=iso-strict",
+            "--format=%x1e%H%x1f%an%x1f%ad%x1f%s", "--", relativePath];
         var r = await Run(root, args, ct).ConfigureAwait(false);
         if (r.ExitCode != 0) return [];
         var commits = new List<GitCommit>();
-        if (relativePath is null)
-        {
-            var fields = Encoding.UTF8.GetString(r.Output).Split('\0');
-            for (int i = 0; i + 3 < fields.Length; i += 4)
-            {
-                DateTimeOffset.TryParse(fields[i + 2], out var date);
-                commits.Add(new GitCommit(fields[i], fields[i + 1], date, fields[i + 3], ""));
-            }
-            return commits;
-        }
         foreach (var record in Encoding.UTF8.GetString(r.Output).Split('\x1e', StringSplitOptions.RemoveEmptyEntries))
         {
             var lines = record.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -252,24 +322,107 @@ public static class GitService
         return commits;
     }
 
+    /// <summary>
+    /// A page of the repository's commits with their refs and their size against the first parent (a merge counts
+    /// what it brought in, as its file list shows). A git older than 2.31 (no <c>--diff-merges</c>) gives no size for merges.
+    /// </summary>
+    public static async Task<IReadOnlyList<GitCommit>> LogAsync(string root, GitLogQuery query, int max, int skip = 0, CancellationToken ct = default)
+    {
+        if (!await AvailableAsync().ConfigureAwait(false)) return [];
+        var args = new List<string> { "log", "--topo-order", $"-n{max}", $"--skip={skip}", "--decorate=full", "--shortstat",
+            "--diff-merges=first-parent", "--format=%x1e%H%x1f%an%x1f%aI%x1f%s%x1f%D%x1f%P" };
+        if (!string.IsNullOrEmpty(query.Text))
+        {
+            args.Add("--regexp-ignore-case");
+            args.Add("--fixed-strings");
+            args.Add((query.Field == GitLogField.Author ? "--author=" : "--grep=") + query.Text);
+        }
+        if (query.Since is { } since) args.Add("--since=" + since.ToString("yyyy-MM-dd") + " 00:00:00");
+        if (query.Until is { } until) args.Add("--until=" + until.ToString("yyyy-MM-dd") + " 23:59:59");
+        string? path = string.IsNullOrEmpty(query.Path) ? null : query.Path.Replace('\\', '/').Trim('/');
+        // A file is followed through its renames (git can follow one file only, not a directory).
+        if (path is not null && !Directory.Exists(System.IO.Path.Combine(root, path))) args.Add("--follow");
+        if (query.AllBranches) args.AddRange(["--branches", "--remotes", "--tags", "HEAD"]);
+        else if (!string.IsNullOrEmpty(query.Revision)) args.Add(query.Revision);
+        args.Add("--");
+        if (path is not null) args.Add(path);
+        var r = await Run(root, args, ct).ConfigureAwait(false);
+        if (r.ExitCode != 0) r = await Run(root, [.. args.Where(a => a != "--diff-merges=first-parent")], ct).ConfigureAwait(false);
+        if (r.ExitCode != 0) return [];
+        var commits = new List<GitCommit>();
+        foreach (var record in Encoding.UTF8.GetString(r.Output).Split('\x1e', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int end = record.IndexOf('\n');
+            var f = (end < 0 ? record : record[..end]).Split('\x1f');
+            if (f.Length < 5) continue;
+            DateTimeOffset.TryParse(f[2], out var date);
+            commits.Add(new GitCommit(f[0], f[1], date, f[3], "")
+            {
+                Refs = GitRef.Parse(f[4]),
+                Parents = f.Length > 5 ? f[5].Split(' ', StringSplitOptions.RemoveEmptyEntries) : [],
+                Stat = end < 0 ? null : ParseShortStat(record[end..]),
+            });
+        }
+        return commits;
+    }
+
+    /// <summary>The full hash of a commit named by a (short) hash, a branch or a tag; null when there is none.</summary>
+    public static async Task<string?> ResolveCommitAsync(string root, string name, CancellationToken ct = default)
+    {
+        if (name.Length == 0 || name.StartsWith('-') || !await AvailableAsync().ConfigureAwait(false)) return null;
+        var r = await Run(root, ["rev-parse", "--verify", "--quiet", name + "^{commit}"], ct).ConfigureAwait(false);
+        return r.ExitCode == 0 ? Encoding.UTF8.GetString(r.Output).Trim() : null;
+    }
+
+    /// <summary>The local branches, the remote ones (without their HEAD) and the tags.</summary>
+    public static async Task<IReadOnlyList<GitRef>> RefsAsync(string root, CancellationToken ct = default)
+    {
+        if (!await AvailableAsync().ConfigureAwait(false)) return [];
+        var r = await Run(root, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags"], ct).ConfigureAwait(false);
+        if (r.ExitCode != 0) return [];
+        return Encoding.UTF8.GetString(r.Output).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(GitRef.FromFullName).Where(x => !GitRef.IsRemoteHead(x)).ToList();
+    }
+
+    /// <summary>
+    /// Adds the lines added and removed to each file, from <c>--numstat -z</c>: "added TAB removed TAB path NUL", or for
+    /// a rename "added TAB removed TAB NUL old NUL new NUL"; "-" for a binary file.
+    /// </summary>
+    internal static List<GitCommitFile> WithLineCounts(List<GitCommitFile> files, string numstat)
+    {
+        var counts = new Dictionary<string, (int? Added, int? Removed)>(StringComparer.Ordinal);
+        var fields = numstat.Split('\0');
+        for (int i = 0; i < fields.Length; i++)
+        {
+            var parts = fields[i].TrimStart('\n').Split('\t');
+            if (parts.Length < 3) continue;
+            string path = parts[2];
+            if (path.Length == 0 && i + 2 < fields.Length) { path = fields[i + 2]; i += 2; }  // a rename: old, new
+            counts[path] = (int.TryParse(parts[0], out int a) ? a : null, int.TryParse(parts[1], out int d) ? d : null);
+        }
+        return [.. files.Select(f => counts.TryGetValue(f.Path, out var c)
+            ? f with { Insertions = c.Added, Deletions = c.Removed, Binary = c.Added is null && c.Removed is null } : f)];
+    }
+
+    /// <summary>" 3 files changed, 10 insertions(+), 2 deletions(-)" (git prints it in English with LC_ALL=C).</summary>
+    internal static GitStat? ParseShortStat(string text)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(text,
+            @"(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?");
+        if (!m.Success) return null;
+        static int N(System.Text.RegularExpressions.Group g) => g.Success ? int.Parse(g.Value) : 0;
+        return new GitStat(N(m.Groups[1]), N(m.Groups[2]), N(m.Groups[3]));
+    }
+
     /// <summary>Files changed against the first parent, or added in the initial commit.</summary>
     public static async Task<IReadOnlyList<GitCommitFile>?> CommitFilesAsync(string root, string hash, CancellationToken ct = default)
     {
-        var r = await Run(root, ["diff-tree", "--root", "--no-commit-id", "--name-status", "-z", "-r", "-M", "--first-parent", "-m", hash, "--"], ct)
-            .ConfigureAwait(false);
+        string[] diff = ["diff-tree", "--root", "--no-commit-id", "-z", "-r", "-M", "--first-parent", "-m", hash, "--"];
+        var r = await Run(root, [.. diff[..3], "--name-status", .. diff[3..]], ct).ConfigureAwait(false);
         if (r.ExitCode != 0) return null;
-        var files = new List<GitCommitFile>();
-        var fields = Encoding.UTF8.GetString(r.Output).Split('\0');
-        for (int i = 0; i + 1 < fields.Length;)
-        {
-            string status = fields[i++];
-            string path = fields[i++];
-            if (status.Length == 0 || path.Length == 0) break;
-            if (status[0] is 'R' or 'C' && i < fields.Length && fields[i].Length > 0)
-                files.Add(new GitCommitFile(status, fields[i++], path));
-            else files.Add(new GitCommitFile(status, path));
-        }
-        return files;
+        var files = ParseNameStatus(Encoding.UTF8.GetString(r.Output));
+        var counts = await Run(root, [.. diff[..3], "--numstat", .. diff[3..]], ct).ConfigureAwait(false);
+        return counts.ExitCode == 0 ? WithLineCounts(files, Encoding.UTF8.GetString(counts.Output)) : files;
     }
 
     /// <summary>The whole commit: message with its body, author and committer with dates, parents; null when unknown.</summary>
@@ -290,7 +443,10 @@ public static class GitService
     public static async Task<IReadOnlyList<GitCommitFile>?> DiffFilesAsync(string root, string from, string to, CancellationToken ct = default)
     {
         var r = await Run(root, ["diff", "--name-status", "-z", "-M", from, to, "--"], ct).ConfigureAwait(false);
-        return r.ExitCode != 0 ? null : ParseNameStatus(Encoding.UTF8.GetString(r.Output));
+        if (r.ExitCode != 0) return null;
+        var files = ParseNameStatus(Encoding.UTF8.GetString(r.Output));
+        var counts = await Run(root, ["diff", "--numstat", "-z", "-M", from, to, "--"], ct).ConfigureAwait(false);
+        return counts.ExitCode == 0 ? WithLineCounts(files, Encoding.UTF8.GetString(counts.Output)) : files;
     }
 
     private static List<GitCommitFile> ParseNameStatus(string output)

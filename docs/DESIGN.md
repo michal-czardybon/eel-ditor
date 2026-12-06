@@ -564,6 +564,25 @@ diff-friendly mode.
   Open this version, Compare with working copy. Two commits selected (Ctrl+click) list the files that differ
   between the oldest and the newest of them, and Show changes compares those two versions. "Load more" goes 100
   commits further back.
+  The whole window is in the editor's font: hashes, dates and counts are of fixed length and line up in columns,
+  and the log looks like the rest of the editor (plain text, no proportional UI font). The details are separate
+  fields (label dimmed, value selectable so a hash can be copied), a rule, then the message as plain text, not one
+  block of text. Colours only where they carry meaning: hashes amber (as `git log` prints them), dates dimmed, the
+  size `+added -removed` green/red (`--shortstat` against the first parent, so a merge counts what it brought in,
+  like its file list; the number of files in the tooltip), the file's change coloured as in the Git panel, and the
+  branches and tags pointing at a commit as framed labels (HEAD blue, local green, remote violet, tags amber).
+  A **branch graph** left of the hashes: each lane waits for one commit, a commit takes the leftmost lane waiting
+  for it, its first parent continues there and further parents get the first free lanes, so a lane keeps its colour
+  down the list (`GitGraph`, state carried across "Load more"). It is hidden while filters list only some commits:
+  lines between them would join commits that are not parent and child.
+  **Filters** above the list, done by git (so they search the whole history, not the loaded page): the current
+  branch, all branches or one branch/tag; text in the message or the author (case-insensitive, fixed string; git
+  ANDs `--grep` with `--author`, so the field is chosen rather than both searched); a path, where a file is
+  followed through renames (`--follow`) and a directory is not (git follows one file only); a range of days. Typing
+  filters after a pause, Enter at once. The field "Commit" does not filter: it finds the commit (`rev-parse`) and
+  selects it, loading further back, because the commits around it matter. Compare → "File in repository log" opens
+  the log on the current file; its file is selected among each commit's files. Each file shows its lines
+  `+added -removed` (`--numstat`), "binary" when git counts none.
 - **Blame** (Compare → Blame): a column left of the line numbers with the commit that last changed each line (short
   hash, date, author; the label on the first line of a block in view, blocks of one commit shaded alternately, the
   subject in the tooltip). It is the blame of the text as it is in the editor (`git blame --contents`), so lines
