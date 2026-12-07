@@ -249,9 +249,19 @@ public partial class MainWindow
             || _files.Documents.Any(d => d.FilePath is { } path && RepositoryComparer.Equals(GitService.FindRoot(path), root));
     }
 
-    /// <summary>A hint under a failed pull: it only fast-forwards, so diverged branches need the user's decision.</summary>
-    private static string? GitNote(GitService.Command command) =>
-        command.Result is { ExitCode: not 0 } && command.CommandLine.StartsWith("git pull", StringComparison.Ordinal) ? Loc.T("Git.PullHint") : null;
+    /// <summary>
+    /// A hint under a failed command: a pull only fast-forwards, so diverged branches need the user's decision; a
+    /// revert or cherry-pick that stopped on a conflict waits for it to be resolved, continued or aborted.
+    /// </summary>
+    private static string? GitNote(GitService.Command command)
+    {
+        if (command.Result is not { ExitCode: not 0 }) return null;
+        string line = command.CommandLine;
+        if (line.StartsWith("git pull", StringComparison.Ordinal)) return Loc.T("Git.PullHint");
+        if (line.StartsWith("git revert ", StringComparison.Ordinal)) return Loc.T("Git.SequenceHint", "revert");
+        if (line.StartsWith("git cherry-pick ", StringComparison.Ordinal)) return Loc.T("Git.SequenceHint", "cherry-pick");
+        return null;
+    }
 
     private void ShowGitConsole()
     {

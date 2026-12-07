@@ -1,19 +1,14 @@
 # Release notes
 
-## Unreleased
-
-- **NEW:** The repository log shows each commit's size (`+added -removed`, green and red) and the branches and tags pointing at it.
-- **NEW:** The repository log draws the branch graph, and its files show their lines added and removed.
-- **NEW:** Filters in the repository log: a branch, a tag or all branches; text in the message or the author; a file (followed through renames) or folder; a range of days. The field *Commit* finds a commit by its hash. Compare → *File in repository log* opens the log on the current file.
-- **CHANGED:** The repository log uses the editor's font, so hashes and dates line up, and shows a commit's details as separate fields above its message.
-
 ## 0.5.0
 
 - **NEW:** CSV and TSV files open as tables: aligned columns, a grid with word wrap, cell editing, row and column commands and copy/paste of cells. Only the changed fields are written; quotes are hidden like Markdown markers. Rows with too few or too many fields and empty lines are reported in the info bar and marked in the grid; *Next* visits them and *Repair* fixes what it safely can (one Ctrl+Z).
 - **NEW:** A row of the Git tab shows its changes as a git comparison. For an unstaged change, the right side is the file itself (opened if needed), so you can edit it or take a change back from the index with Alt+Right; a staged change shows HEAD against the index. "Diff vs version on disk" and the other file commands act on the compared file.
 - **NEW:** Back and Forward between the documents shown: ← → in the document header, Alt+Left / Alt+Right (outside tables) and the mouse's back and forward buttons.
 - **NEW:** Confidential documents (Open files menu): their text is hidden after a minute without input and when a Teams call starts; one click shows it again.
-- **NEW:** The repository log shows the whole commit message and details, opens a file's changes or that version, compares it with the working copy, and compares two commits (Ctrl+click). It can load older commits.
+- **NEW:** Repository log (Git tab → Log, Compare menu), in the editor's font: the branch graph, each commit's size (`+added -removed`, green and red) and the branches and tags pointing at it; a commit's details as separate fields above its whole message; its files with their lines added and removed. It opens a file's changes or that version, compares it with the working copy, compares two commits (Ctrl+click) and loads older commits.
+- **NEW:** Filters in the repository log: a branch, a tag or all branches; text in the message or the author; a file (followed through renames) or folder; a range of days. The field *Commit* finds a commit by its hash. Compare → *File in repository log* opens the log on the current file.
+- **NEW:** Commands on commits in the repository log (context menu): copy the hash (Ctrl+C) or the message, checkout of a branch or of the commit, create a branch or a tag, reset (soft, mixed or hard), revert and cherry-pick. Open files that git changes are reloaded.
 - **NEW:** Blame (Compare menu): who last changed each line, next to the line numbers; a click opens that commit in the log.
 - **NEW:** The status bar shows the level of the heading at the caret ("Heading 2").
 - **NEW:** Tab right after a list marker (`- `, `1. `) nests the item under the one above; Shift+Tab takes it a level up.

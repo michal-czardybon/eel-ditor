@@ -237,4 +237,81 @@ public sealed class GitServiceTests : IDisposable
         Assert.Equal("Test", blame[0].Author);
         Assert.Null(await GitService.BlameAsync(root, "untracked.txt", System.Text.Encoding.UTF8.GetBytes("x\n")));
     }
+
+    [Fact]
+    public async Task CommandsOnCommits_SwitchBranchTagResetRevertAndCherryPick()
+    {
+        if (!GitService.IsAvailable) return;
+        string root = await InitRepoAsync();
+        string A(string text) { File.WriteAllText(Path.Combine(root, "a.txt"), text); return text; }
+        string Read() => File.ReadAllText(Path.Combine(root, "a.txt"));
+        async Task<GitCommit> Head() => (await GitService.LogAsync(root, new GitLogQuery(), 1))[0];
+        var first = await Head();
+        A("one\ntwo\n");
+        await Git("commit", "-q", "-am", "second");
+        var second = await Head();
+        Assert.Equal("main", await GitService.CurrentBranchAsync(root));
+
+        // A branch without switching, a tag with a message, a tag without one.
+        Assert.Equal(0, (await GitService.CreateBranchAsync(root, "old", first.Hash, switchTo: false)).ExitCode);
+        Assert.Equal(0, (await GitService.CreateTagAsync(root, "v1", first.Hash, "Version one")).ExitCode);
+        Assert.Equal(0, (await GitService.CreateTagAsync(root, "light", second.Hash, " ")).ExitCode);
+        var refs = await GitService.RefsAsync(root);
+        Assert.Contains(new GitRef("old", GitRefKind.Branch), refs);
+        Assert.Contains(new GitRef("v1", GitRefKind.Tag), refs);
+        async Task<string> Kind(string name) =>
+            System.Text.Encoding.UTF8.GetString((await GitService.Run(root, ["cat-file", "-t", name], CancellationToken.None)).Output).Trim();
+        Assert.Equal("tag", await Kind("v1"));          // annotated: it has a message
+        Assert.Equal("commit", await Kind("light"));    // lightweight: a blank message is none
+
+        // Checkout: a branch, the commit itself (detached), a new branch switched to at once.
+        Assert.Equal(0, (await GitService.SwitchAsync(root, "old")).ExitCode);
+        Assert.Equal(("old", "one\n"), (await GitService.CurrentBranchAsync(root), Read()));
+        Assert.Equal(0, (await GitService.SwitchDetachedAsync(root, second.Hash)).ExitCode);
+        Assert.Null(await GitService.CurrentBranchAsync(root));
+        Assert.Equal(0, (await GitService.CreateBranchAsync(root, "feature", second.Hash, switchTo: true)).ExitCode);
+        Assert.Equal("feature", await GitService.CurrentBranchAsync(root));
+        A("one\ntwo\nthree\n");
+        await Git("commit", "-q", "-am", "third");
+        var third = await Head();
+
+        // Cherry-pick onto main, then revert it there.
+        await GitService.SwitchAsync(root, "main");
+        Assert.Equal(0, (await GitService.CherryPickAsync(root, [third])).ExitCode);
+        Assert.Equal(("third", "one\ntwo\nthree\n"), ((await Head()).Subject, Read()));
+        Assert.Equal(0, (await GitService.RevertAsync(root, [await Head()])).ExitCode);
+        Assert.Equal(("Revert \"third\"", "one\ntwo\n"), ((await Head()).Subject, Read()));
+
+        // Reset: soft keeps the change staged, mixed in the file, hard drops it.
+        Assert.Equal(0, (await GitService.ResetAsync(root, first.Hash, GitResetMode.Soft)).ExitCode);
+        Assert.Equal(first.Hash, (await Head()).Hash);
+        Assert.Contains((await GitService.StatusAsync(root))!.Entries, e => e.RelativePath == "a.txt" && e.HasStaged);
+        Assert.Equal(0, (await GitService.ResetAsync(root, first.Hash, GitResetMode.Mixed)).ExitCode);
+        Assert.Contains((await GitService.StatusAsync(root))!.Entries, e => e.RelativePath == "a.txt" && e.HasUnstaged && !e.HasStaged);
+        Assert.Equal(0, (await GitService.ResetAsync(root, first.Hash, GitResetMode.Hard)).ExitCode);
+        Assert.Equal("one\n", Read());
+        Assert.Empty((await GitService.StatusAsync(root))!.Entries);
+    }
+
+    [Fact]
+    public async Task RevertOfAMerge_UndoesWhatItBroughtIntoTheBranch()
+    {
+        if (!GitService.IsAvailable) return;
+        string root = await InitRepoAsync();
+        await Git("checkout", "-q", "-b", "side");
+        File.WriteAllText(Path.Combine(root, "b.txt"), "b\n");
+        await Git("add", "b.txt");
+        await Git("commit", "-q", "-m", "b");
+        await Git("checkout", "-q", "main");
+        File.WriteAllText(Path.Combine(root, "c.txt"), "c\n");
+        await Git("add", "c.txt");
+        await Git("commit", "-q", "-m", "c");
+        await Git("merge", "-q", "--no-ff", "side", "-m", "merge");
+        var merge = (await GitService.LogAsync(root, new GitLogQuery(), 1))[0];
+        Assert.Equal(2, merge.Parents.Count);
+
+        Assert.Equal(0, (await GitService.RevertAsync(root, [merge])).ExitCode);
+        Assert.False(File.Exists(Path.Combine(root, "b.txt")));   // what the merge brought in is gone
+        Assert.True(File.Exists(Path.Combine(root, "c.txt")));
+    }
 }

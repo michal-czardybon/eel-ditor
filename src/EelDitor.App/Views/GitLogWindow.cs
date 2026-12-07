@@ -114,6 +114,11 @@ internal sealed class GitLogWindow : Window
         Content = new Grid { RowDefinitions = new RowDefinitions("3*,5,3*"), Margin = new Thickness(8), Children = { top, splitter, bottom } };
 
         _files.ContextMenu = FileMenu();
+        _commits.ContextMenu = CommitMenu();
+        _commits.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Control) { _ = CopyHashesAsync(); e.Handled = true; }
+        };
         _files.DoubleTapped += (_, _) => { if (SelectedFile is { } f) _ = ShowChangesAsync(f); };
         _files.KeyDown += (_, e) => { if (e.Key == Key.Enter && SelectedFile is { } f) { _ = ShowChangesAsync(f); e.Handled = true; } };
         _commits.SelectionChanged += async (_, _) => await LoadSelectionAsync(root);
@@ -166,6 +171,187 @@ internal sealed class GitLogWindow : Window
         menu.Opening += (_, _) => open.IsEnabled = working.IsEnabled = SelectedCommits().Count == 1 && SelectedFile is { Status: not ['D', ..] };
         return menu;
     }
+
+    // ---------------------------------------------------------------- commands on commits
+
+    /// <summary>
+    /// The commands on the selected commits, built when the menu opens: copy, checkout (a branch at the commit, a
+    /// remote one as a new tracking branch, or the commit itself), new branch or tag, reset, revert, cherry-pick.
+    /// Git's commands keep git's names in every language, as in the Git tab.
+    /// </summary>
+    private ContextMenu CommitMenu()
+    {
+        var menu = new ContextMenu();
+        menu.Opening += (_, e) =>
+        {
+            menu.Items.Clear();
+            var commits = SelectedCommits();
+            if (commits.Count == 0) { e.Cancel = true; return; }
+            foreach (var item in CommitMenuItems(commits)) menu.Items.Add(item);
+        };
+        return menu;
+    }
+
+    /// <summary>The items of the commit menu for these commits (the older first); separators as "-".</summary>
+    internal List<object> CommitMenuItems(IReadOnlyList<GitCommit> commits)
+    {
+        MenuItem Item(string header, Func<Task> action, string? tip = null)
+        {
+            var item = new MenuItem { Header = header };
+            if (tip is not null) ToolTip.SetTip(item, tip);
+            item.Click += (_, _) => _ = action();
+            return item;
+        }
+        var copyHash = Item(Loc.T("Git.LogCopyHash"), CopyHashesAsync);
+        copyHash.InputGesture = new KeyGesture(Key.C, KeyModifiers.Control);
+        var items = new List<object> { copyHash, Item(Loc.T("Git.LogCopyMessage"), () => CopyMessagesAsync(commits)) };
+        if (commits is [var commit])
+        {
+            items.Add(new Separator());
+            var local = commit.Refs.Where(r => r.Kind == GitRefKind.Branch).ToList();
+            foreach (var branch in local)
+                items.Add(Item(Loc.T("Git.LogCheckoutBranch", branch.Name), () => CheckoutAsync(branch)));
+            foreach (var remote in commit.Refs.Where(r => r.Kind == GitRefKind.Remote && !local.Any(l => l.Name == RemoteBranchName(r.Name))))
+                items.Add(Item(Loc.T("Git.LogCheckoutRemote", remote.Name, RemoteBranchName(remote.Name)), () => CheckoutAsync(remote),
+                    Loc.T("Git.LogCheckoutRemoteTip", RemoteBranchName(remote.Name), remote.Name)));
+            items.Add(Item(Loc.T("Git.LogCheckoutDetached"), () => CheckoutAsync(commit), Loc.T("Git.LogCheckoutDetachedTip")));
+            items.Add(Item(Loc.T("Git.LogCreateBranch"), () => CreateBranchAsync(commit)));
+            items.Add(Item(Loc.T("Git.LogCreateTag"), () => CreateTagAsync(commit)));
+            items.Add(new Separator());
+            items.Add(Item(Loc.T("Git.LogReset"), () => ResetAsync(commit), Loc.T("Git.LogResetTip")));
+        }
+        else items.Add(new Separator());
+        items.Add(Item(Loc.T("Git.LogRevert"), () => RevertAsync(commits), Loc.T("Git.LogRevertTip")));
+        items.Add(Item(Loc.T("Git.LogCherryPick"), () => CherryPickAsync(commits), Loc.T("Git.LogCherryPickTip")));
+        return items;
+    }
+
+    /// <summary>"origin/feature" → "feature": the local branch that checking out a remote one creates.</summary>
+    private static string RemoteBranchName(string remote) => remote.IndexOf('/') is var slash and >= 0 ? remote[(slash + 1)..] : remote;
+
+    /// <summary>The selected commits' full hashes, one per line, newest first (as listed).</summary>
+    internal async Task CopyHashesAsync()
+    {
+        var commits = SelectedCommits();
+        if (commits.Count == 0 || Clipboard is null) return;
+        await Clipboard.SetTextAsync(string.Join(Environment.NewLine, Enumerable.Reverse(commits).Select(c => c.Hash)));
+    }
+
+    /// <summary>The whole messages of the commits, newest first, separated by an empty line.</summary>
+    private async Task CopyMessagesAsync(IReadOnlyList<GitCommit> commits)
+    {
+        var messages = new List<string>();
+        foreach (var c in commits.Reverse())
+            messages.Add((await GitService.CommitDetailsAsync(Root, c.Hash, _lifetime.Token))?.Message.TrimEnd() ?? c.Subject);
+        if (_closed || Clipboard is null) return;
+        await Clipboard.SetTextAsync(string.Join(Environment.NewLine + Environment.NewLine, messages));
+    }
+
+    /// <summary>Checkout of a local branch, of a remote one (as a new tracking branch) or of the commit (detached HEAD, confirmed).</summary>
+    private async Task CheckoutAsync(GitRef branch)
+    {
+        if (branch.Kind == GitRefKind.Branch) await RunAsync("switch", () => GitService.SwitchAsync(Root, branch.Name));
+        else await RunAsync("switch", () => GitService.SwitchTrackingAsync(Root, branch.Name));
+    }
+
+    private async Task CheckoutAsync(GitCommit commit)
+    {
+        if (await Dialogs.Ask(this, "git switch --detach", Loc.T("Git.LogDetachedConfirm", commit.ShortHash, commit.Subject),
+                "Checkout", Loc.T("Button.Cancel")) != 0) return;
+        await RunAsync("switch", () => GitService.SwitchDetachedAsync(Root, commit.Hash));
+    }
+
+    private async Task CreateBranchAsync(GitCommit commit)
+    {
+        var name = new TextBox { Watermark = Loc.T("Git.LogBranchName"), MinWidth = 360 };
+        var switchTo = new CheckBox { Content = Loc.T("Git.LogSwitchToBranch"), IsChecked = true };
+        if (!await Dialogs.Form(this, Loc.T("Git.LogCreateBranchTitle", commit.ShortHash), Loc.T("Git.LogCreate"), name,
+                Caption(commit), name, switchTo)
+            || (name.Text ?? "").Trim() is not { Length: > 0 } branch) return;
+        if (switchTo.IsChecked == true) await RunAsync("switch", () => GitService.CreateBranchAsync(Root, branch, commit.Hash, switchTo: true));
+        else { await GitService.CreateBranchAsync(Root, branch, commit.Hash, switchTo: false); await AfterCommandAsync(); }
+    }
+
+    private async Task CreateTagAsync(GitCommit commit)
+    {
+        var name = new TextBox { Watermark = Loc.T("Git.LogTagName"), MinWidth = 360 };
+        var message = new TextBox { Watermark = Loc.T("Git.LogTagMessage"), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 80 };
+        if (!await Dialogs.Form(this, Loc.T("Git.LogCreateTagTitle", commit.ShortHash), Loc.T("Git.LogCreate"), name,
+                Caption(commit), name, message)
+            || (name.Text ?? "").Trim() is not { Length: > 0 } tag) return;
+        await GitService.CreateTagAsync(Root, tag, commit.Hash, message.Text);
+        await AfterCommandAsync();
+    }
+
+    /// <summary>Reset of the current branch to the commit; the kind is chosen, mixed by default (git's own).</summary>
+    private async Task ResetAsync(GitCommit commit)
+    {
+        string branch = await GitService.CurrentBranchAsync(Root, _lifetime.Token) ?? "HEAD";
+        if (_closed) return;
+        RadioButton Mode(string key, bool chosen) => new() { GroupName = "reset", IsChecked = chosen, Content = new TextBlock { Text = Loc.T(key), TextWrapping = TextWrapping.Wrap } };
+        var soft = Mode("Git.LogResetSoft", false);
+        var mixed = Mode("Git.LogResetMixed", true);
+        var hard = Mode("Git.LogResetHard", false);
+        ((TextBlock)hard.Content!).Res(TextBlock.ForegroundProperty, "GitDeletedBrush");
+        if (!await Dialogs.Form(this, "git reset", "Reset", mixed,
+                new TextBlock { Text = Loc.T("Git.LogResetWhat", branch), TextWrapping = TextWrapping.Wrap }, Caption(commit), soft, mixed, hard))
+            return;
+        var mode = soft.IsChecked == true ? GitResetMode.Soft : hard.IsChecked == true ? GitResetMode.Hard : GitResetMode.Mixed;
+        await RunAsync("reset", () => GitService.ResetAsync(Root, commit.Hash, mode));
+    }
+
+    private async Task RevertAsync(IReadOnlyList<GitCommit> commits)
+    {
+        var newestFirst = commits.Reverse().ToList();
+        if (await Dialogs.Ask(this, "git revert", Loc.T("Git.LogRevertConfirm", List(newestFirst)), "Revert", Loc.T("Button.Cancel")) != 0) return;
+        await RunAsync("revert", () => GitService.RevertAsync(Root, newestFirst));
+    }
+
+    private async Task CherryPickAsync(IReadOnlyList<GitCommit> commits)
+    {
+        string branch = await GitService.CurrentBranchAsync(Root, _lifetime.Token) ?? "HEAD";
+        if (_closed) return;
+        if (await Dialogs.Ask(this, "git cherry-pick", Loc.T("Git.LogCherryPickConfirm", branch, List(commits)), "Cherry-pick", Loc.T("Button.Cancel")) != 0) return;
+        await RunAsync("cherry-pick", () => GitService.CherryPickAsync(Root, commits));
+    }
+
+    private static string List(IEnumerable<GitCommit> commits)
+    {
+        var list = commits.ToList();
+        return string.Join(Environment.NewLine, list.Take(10).Select(c => $"{c.ShortHash} {c.Subject}")) + (list.Count > 10 ? Environment.NewLine + "…" : "");
+    }
+
+    private SelectableTextBlock Caption(GitCommit commit) => new SelectableTextBlock
+    {
+        Text = $"{commit.ShortHash} {commit.Subject}", TextWrapping = TextWrapping.Wrap, FontFamily = _font,
+    }.Res(TextBlock.ForegroundProperty, "TextDimBrush");
+
+    /// <summary>A command that can change the files: through the main window (unsaved documents, reloading, the Git tab).</summary>
+    private async Task RunAsync(string name, Func<Task<GitService.Result>> command)
+    {
+        if (_main is { } main) await main.RunRepositoryCommandAsync(this, Root, name, command);
+        else await command();
+        await AfterCommandAsync();
+    }
+
+    /// <summary>The branches and the list again (a command moved them); the selected commit stays selected when still listed.</summary>
+    private async Task AfterCommandAsync()
+    {
+        if (_closed) return;
+        string? selected = SelectedCommits() is [var one] ? one.Hash : null;
+        await LoadBranchesAsync();
+        await ReloadAsync();
+        if (selected is not null && _loaded.FirstOrDefault(c => c.Hash == selected) is { } again)
+        {
+            _commits.SelectedItems?.Clear();
+            _commits.SelectedItem = again;
+            _commits.ScrollIntoView(again);
+        }
+        CommandsDone?.Invoke();
+    }
+
+    /// <summary>Raised when a command from the commit menu has finished and the log is listed again (tests).</summary>
+    internal event Action? CommandsDone;
 
     private Task ShowChangesAsync(GitCommitFile file)
     {
@@ -360,13 +546,27 @@ internal sealed class GitLogWindow : Window
 
     internal IEnumerable<Control> FilterControls => [_branch, _field, _search, _path, _since, _until, _clear];
 
-    /// <summary>The branches and tags to choose from, after "Current branch" and "All branches".</summary>
+    /// <summary>
+    /// The branches and tags to choose from, after "Current branch" and "All branches"; listed again after a command,
+    /// when the chosen one stays chosen while it exists (else: the current branch).
+    /// </summary>
     private async Task LoadBranchesAsync()
     {
         var refs = await GitService.RefsAsync(Root, _lifetime.Token);
         if (_closed) return;
-        foreach (var r in refs)
-            _branch.Items.Add(new ComboBoxItem { Content = r.Kind == GitRefKind.Tag ? "tag: " + r.Name : r.Name, Tag = r });
+        string? chosen = ((_branch.SelectedItem as ComboBoxItem)?.Tag as GitRef)?.FullName;
+        _settingFilters = true;
+        try
+        {
+            int index = _branch.SelectedIndex;
+            while (_branch.Items.Count > 2) _branch.Items.RemoveAt(2);
+            foreach (var r in refs)
+                _branch.Items.Add(new ComboBoxItem { Content = r.Kind == GitRefKind.Tag ? "tag: " + r.Name : r.Name, Tag = r });
+            int again = chosen is null ? index : refs.ToList().FindIndex(r => r.FullName == chosen) is var i and >= 0 ? i + 2 : 0;
+            _branch.SelectedIndex = again;
+        }
+        finally { _settingFilters = false; }
+        if (chosen is not null && _branch.SelectedIndex == 0) await ApplyFiltersAsync();
     }
 
     /// <summary>Reads the filters; a new query lists the commits again. A hash (field "Commit") selects that commit instead.</summary>

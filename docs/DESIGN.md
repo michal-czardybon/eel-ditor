@@ -583,6 +583,17 @@ diff-friendly mode.
   selects it, loading further back, because the commits around it matter. Compare → "File in repository log" opens
   the log on the current file; its file is selected among each commit's files. Each file shows its lines
   `+added -removed` (`--numstat`), "binary" when git counts none.
+  **Commands on commits** (context menu of the list): copy the hash (also Ctrl+C; several commits: one per line)
+  or the whole message; checkout of a local branch at the commit, of a remote one (as a new local branch tracking
+  it: `switch --track`) or of the commit itself (detached HEAD, confirmed with an explanation, because new commits
+  there belong to no branch); new branch (switched to by default) or tag (annotated when given a message) at the
+  commit; reset of the current branch (soft / mixed / hard chosen in a dialog, mixed preselected as in git, hard in
+  red); revert and cherry-pick of the selected commits (confirmed with their list; a merge against its first parent,
+  `-m 1`, i.e. what it brought into the branch). Like pull, the commands that touch files ask first when documents
+  of the repository have unsaved edits, then reload the files git changed and refresh the Git tab; every command
+  shows in the git console, which opens when one fails. A revert or cherry-pick stopped by a conflict is left to the
+  conflict bar and the terminal (`--continue` / `--abort`, said in the console): no sequencer UI. Merge, rebase,
+  branch deletion and push of tags are not offered here.
 - **Blame** (Compare → Blame): a column left of the line numbers with the commit that last changed each line (short
   hash, date, author; the label on the first line of a block in view, blocks of one commit shaded alternately, the
   subject in the tooltip). It is the blame of the text as it is in the editor (`git blame --contents`), so lines

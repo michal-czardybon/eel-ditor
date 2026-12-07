@@ -45,6 +45,9 @@ public sealed record GitStat(int Files, int Insertions, int Deletions);
 
 public enum GitLogField { Message, Author }
 
+/// <summary>How far <c>git reset</c> goes: the branch only (soft), also the index (mixed), also the files (hard).</summary>
+public enum GitResetMode { Soft, Mixed, Hard }
+
 /// <summary>
 /// Which commits the repository log lists: a branch (<paramref name="Revision"/>: a full ref name; null: the current
 /// one) or all of them, those whose message or author contains <paramref name="Text"/>, those changing
@@ -257,6 +260,49 @@ public static class GitService
     /// have new commits, nothing changes and git says so; no merge commit, no conflicts in the files.
     /// </summary>
     public static Task<Result> PullAsync(string root, CancellationToken ct = default) => RunLogged(root, ["pull", "--ff-only"], ct);
+
+    /// <summary>The current branch's short name; null when HEAD is detached (or git fails).</summary>
+    public static async Task<string?> CurrentBranchAsync(string root, CancellationToken ct = default)
+    {
+        if (!await AvailableAsync().ConfigureAwait(false)) return null;
+        var r = await Run(root, ["symbolic-ref", "--quiet", "--short", "HEAD"], ct).ConfigureAwait(false);
+        string name = Encoding.UTF8.GetString(r.Output).Trim();
+        return r.ExitCode == 0 && name.Length > 0 ? name : null;
+    }
+
+    /// <summary>Checkout of a local branch.</summary>
+    public static Task<Result> SwitchAsync(string root, string branch) => RunLogged(root, ["switch", branch]);
+
+    /// <summary>Checkout of a remote branch: a local branch of the same name that tracks it.</summary>
+    public static Task<Result> SwitchTrackingAsync(string root, string remoteBranch) => RunLogged(root, ["switch", "--track", remoteBranch]);
+
+    /// <summary>Checkout of a commit without a branch (detached HEAD).</summary>
+    public static Task<Result> SwitchDetachedAsync(string root, string hash) => RunLogged(root, ["switch", "--detach", hash]);
+
+    /// <summary>A new branch at a commit; <paramref name="switchTo"/>: checked out at once.</summary>
+    public static Task<Result> CreateBranchAsync(string root, string name, string hash, bool switchTo) =>
+        RunLogged(root, switchTo ? ["switch", "-c", name, hash] : ["branch", name, hash]);
+
+    /// <summary>A tag at a commit: annotated when it has a message, lightweight otherwise.</summary>
+    public static Task<Result> CreateTagAsync(string root, string name, string hash, string? message) =>
+        RunLogged(root, string.IsNullOrWhiteSpace(message) ? ["tag", name, hash] : ["tag", "-a", "-m", message, name, hash]);
+
+    /// <summary>Moves the current branch to a commit (<c>git reset --soft|--mixed|--hard</c>).</summary>
+    public static Task<Result> ResetAsync(string root, string hash, GitResetMode mode) =>
+        RunLogged(root, ["reset", mode switch { GitResetMode.Soft => "--soft", GitResetMode.Hard => "--hard", _ => "--mixed" }, hash]);
+
+    /// <summary>
+    /// New commits that undo the given ones (give them newest first). A merge is undone against its first parent
+    /// (<c>-m 1</c>): what it brought into the branch.
+    /// </summary>
+    public static Task<Result> RevertAsync(string root, IReadOnlyList<GitCommit> commits) =>
+        RunLogged(root, ["revert", "--no-edit", .. Mainline(commits), .. commits.Select(c => c.Hash)]);
+
+    /// <summary>The given commits applied again on the current branch (give them oldest first); a merge against its first parent.</summary>
+    public static Task<Result> CherryPickAsync(string root, IReadOnlyList<GitCommit> commits) =>
+        RunLogged(root, ["cherry-pick", .. Mainline(commits), .. commits.Select(c => c.Hash)]);
+
+    private static string[] Mainline(IReadOnlyList<GitCommit> commits) => commits.Any(c => c.Parents.Count > 1) ? ["-m", "1"] : [];
 
     /// <summary>A git command the user started (stage, commit, push…), for the console: what ran and what it said.</summary>
     public sealed class Command(string root, string commandLine)

@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using AvaloniaEdit.Document;
 using EelDitor.App.Documents;
 using EelDitor.App.Services;
@@ -46,6 +47,23 @@ public partial class MainWindow
         Activate(rev);
         SetStatusMessage(Loc.T("Git.RevisionOpened", commit.ShortHash, Path.GetFileName(relativePath)));
         BringToFront();
+    }
+
+    /// <summary>
+    /// A command of the repository log that can change the files (checkout, reset, revert, cherry-pick): unsaved
+    /// documents of the repository are confirmed first; afterwards the files git changed are reloaded (or reported as
+    /// changed on disk when they have unsaved edits) and the Git tab is refreshed. A failure opens the git console.
+    /// </summary>
+    internal async Task<bool> RunRepositoryCommandAsync(Window owner, string root, string name, Func<Task<GitService.Result>> command)
+    {
+        if (_files.Documents.Any(d => d.IsDirty && d.FilePath is { } path && RepositoryComparer.Equals(root, GitService.FindRoot(path)))
+            && await Dialogs.Ask(owner, "git " + name, Loc.T("Git.UnsavedBeforeCommand", name), name, Loc.T("Button.Cancel")) != 0)
+            return false;
+        var r = await command();
+        PollFilesOnDisk();
+        await RefreshGitAsync(root);
+        await RefreshHeadDiffAsync(root);
+        return r.ExitCode == 0;
     }
 
     /// <summary>The file of a commit against the working copy (opened if needed, editable).</summary>

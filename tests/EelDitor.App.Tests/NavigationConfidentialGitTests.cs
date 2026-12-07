@@ -1,10 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using EelDitor.App.Documents;
 using EelDitor.App.Services;
@@ -303,6 +305,78 @@ public class NavigationConfidentialGitTests
             Assert.True(Math.Abs(middle - control.Bounds.Height / 2) <= 1.5, $"{control.GetType().Name}: text middle at {middle}");
         }
         log.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheCommitMenu_CopiesAHash_CreatesABranch_Reverts_AndResets_ReloadingTheOpenFile()
+    {
+        if (!GitService.IsAvailable) return;
+        string repo = await RepoAsync();                        // "first": a.md; "second": a.md and b.md
+        var (w, docs) = Open(repo, ("a.md", "one\ntwo\n"));
+        w.RunCommand("git.repoLog");
+        var log = Assert.Single(w.OwnedWindows.OfType<GitLogWindow>());
+        Assert.True(Until(() => log.Commits.Count == 2));
+        var (second, first) = (log.Commits[0], log.Commits[1]);
+        int done = 0;
+        log.CommandsDone += () => done++;
+
+        void Click(GitCommit commit, string header)
+        {
+            log.CommitList.SelectedItems!.Clear();
+            log.CommitList.SelectedItem = log.Commits.Single(c => c.Hash == commit.Hash);
+            var item = log.CommitMenuItems([commit]).OfType<MenuItem>().Single(i => (string?)i.Header == header);
+            item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        }
+        static void Press(Window dialog, string button) =>
+            dialog.GetLogicalDescendants().OfType<Button>().Single(b => (b.Content as string) == button)
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Action<Window>? answer = null;
+        void Opened(Window dialog) => Dispatcher.UIThread.Post(() => answer?.Invoke(dialog));
+        Dialogs.DialogOpened += Opened;
+        try
+        {
+            // Ctrl+C in the list copies the full hash.
+            log.CommitList.SelectedItem = second;
+            log.CommitList.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.C, KeyModifiers = KeyModifiers.Control });
+            Settle();
+            string? copied = await log.Clipboard!.TryGetTextAsync();
+            Assert.Equal(second.Hash, copied);
+
+            // A branch at the first commit, without switching to it: the files stay.
+            answer = d =>
+            {
+                d.GetLogicalDescendants().OfType<TextBox>().First().Text = "old";
+                d.GetLogicalDescendants().OfType<CheckBox>().Single().IsChecked = false;
+                Press(d, Loc.T("Git.LogCreate"));
+            };
+            Click(first, Loc.T("Git.LogCreateBranch"));
+            Assert.True(Until(() => done == 1));
+            Assert.Contains(new GitRef("old", GitRefKind.Branch), await GitService.RefsAsync(repo));
+            Assert.Equal("main", await GitService.CurrentBranchAsync(repo));
+
+            // Revert of the second commit: a new commit, and the open file shows the reverted text.
+            answer = d => Press(d, "Revert");
+            Click(second, Loc.T("Git.LogRevert"));
+            Assert.True(Until(() => done == 2 && log.Commits.Count == 3));
+            Assert.Equal("Revert \"second\"", log.Commits[0].Subject);
+            Assert.False(File.Exists(Path.Combine(repo, "b.md")));
+            Assert.True(Until(() => docs[0].Document.Text == "one\n"));
+
+            // Hard reset back to the second commit: the revert is gone from the branch and from the file.
+            answer = d =>
+            {
+                d.GetLogicalDescendants().OfType<RadioButton>().Last().IsChecked = true;   // Hard
+                Press(d, "Reset");
+            };
+            Click(second, Loc.T("Git.LogReset"));
+            Assert.True(Until(() => done == 3 && log.Commits.Count == 2));
+            Assert.Equal(second.Hash, log.Commits[0].Hash);
+            Assert.Equal(second.Hash, Assert.Single(log.CommitList.SelectedItems!.OfType<GitCommit>()).Hash);  // still selected
+            Assert.True(Until(() => docs[0].Document.Text == "one\ntwo\n"));
+        }
+        finally { Dialogs.DialogOpened -= Opened; }
+        log.Close();
+        w.Close();
     }
 
     [AvaloniaFact]
