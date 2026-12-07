@@ -188,14 +188,32 @@ public class NotesBatchTests
     }
 
     [AvaloniaFact]
-    public void ALongDocument_ScrollsUntilItsLastLineIsInTheMiddle()
+    public void ALongDocument_ScrollsUntilItsLastLineIsAtTheBottom()
     {
         var (w, docs) = Open(false, ("t.md", string.Join("\n", Enumerable.Range(1, 300).Select(i => "line " + i))));
         var tv = w.Editor.TextArea.TextView;
         w.Editor.SetVerticalOffset(1_000_000);
         Settle();
         double view = tv.Bounds.Height;
-        Assert.InRange(tv.VerticalOffset, tv.DocumentHeight - view / 2 - 2, tv.DocumentHeight - view / 2 + 2);
+        Assert.InRange(tv.VerticalOffset, tv.DocumentHeight - view - 2, tv.DocumentHeight - view + 2);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void ADocumentThatFitsInTheView_HasNothingToScroll()
+    {
+        // It had half a view of space below its last line: the scrollbar appeared and moved, the text did not.
+        var (w, _) = Open(false, ("t.md", "line"));
+        var tv = w.Editor.TextArea.TextView;
+        var scroll = (Avalonia.Controls.Primitives.ILogicalScrollable)tv;
+        int lines = (int)(tv.Bounds.Height * 0.9 / tv.DefaultLineHeight);
+        w.Editor.Document.Text = string.Join("\n", Enumerable.Range(1, lines).Select(i => "line " + i));
+        Settle();
+        Assert.True(tv.DocumentHeight < tv.Bounds.Height, $"{tv.DocumentHeight} vs {tv.Bounds.Height}");
+        Assert.True(scroll.Extent.Height <= scroll.Viewport.Height + 0.5, $"extent {scroll.Extent.Height}, view {scroll.Viewport.Height}");
+        w.Editor.SetVerticalOffset(500);
+        Settle();
+        Assert.Equal(0, tv.VerticalOffset);
         w.Close();
     }
 

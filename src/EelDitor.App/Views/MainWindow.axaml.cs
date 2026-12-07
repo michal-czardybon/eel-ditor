@@ -325,7 +325,7 @@ public partial class MainWindow : Window
     private void ConfigureEditor()
     {
         Editor.Document = _emptyDocument;
-        EditorScroll.KeepOnText(Editor, halfPageBelow: true);
+        EditorScroll.KeepOnText(Editor);
         SymbolWeight.Install(Editor.TextArea.TextView);
         Editor.FontFamily = new FontFamily(_settings.FontFamily);
         SymbolWidths.Use(Editor.FontFamily);
@@ -340,8 +340,9 @@ public partial class MainWindow : Window
         o.HighlightCurrentLine = _settings.HighlightCurrentLine;
         o.EnableHyperlinks = false;
         o.EnableEmailHyperlinks = false;
-        // Up to half a view below the last line (held there by KeepOnText).
-        o.AllowScrollBelowDocument = true;
+        // The last line stops at the bottom edge, as in Notepad++ by default (space below it made the scrollbar
+        // look as if it scrolled while the text did not move).
+        o.AllowScrollBelowDocument = false;
         // Marks for spaces, tabs and line ends are drawn outside the text layout (AvaloniaEdit's own changed line
         // heights and the width of headings).
         _whitespaceMarks = new EelDitor.App.Editor.WhitespaceMarks(Editor) { Spaces = _settings.ShowSpacesAndTabs, LineEnds = _settings.ShowEndOfLine };

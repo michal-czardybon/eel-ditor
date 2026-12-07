@@ -515,6 +515,17 @@ public sealed class MarkdownView : IDisposable
     /// </summary>
     internal bool PreviewsImagesOn(DocumentLine line) => ShowImages && Model.TableAtLine(line.LineNumber - 1) is null;
 
+    /// <summary>
+    /// The images on the line drawn as their preview (a local file that loads). All of their text is hidden, so the
+    /// editing keys treat each as one unit.
+    /// </summary>
+    internal IReadOnlyList<ImageRef> PreviewImages(DocumentLine line) => PreviewImages(line, Model.GetLine(line.LineNumber - 1));
+
+    private List<ImageRef> PreviewImages(DocumentLine line, LineRender render) =>
+        render.Images.Count != 0 && PreviewsImagesOn(line)
+            ? render.Images.Where(im => im.End <= line.Length && ImageCache.Load(BaseDirectory, im.Path) is not null).ToList()
+            : [];
+
     /// <summary>Grid layout of a table, recomputed when the model or the available width changes.</summary>
     internal TableGridLayout? GridLayout(MarkdownTable table) => _grid.Layout(table);
 
@@ -924,7 +935,34 @@ public sealed class MarkdownView : IDisposable
             }
     }
 
-    public LineRender RenderFor(DocumentLine line) => Model.GetLine(line.LineNumber - 1);
+    /// <summary>
+    /// How the line is shown. An image drawn as its preview shows nothing of its text: all of it is hidden but its
+    /// last character, ")", which the preview is drawn in place of. So the caret, the arrows and the editing commands,
+    /// which go by the hidden ranges, treat it as one character, as it looks.
+    /// </summary>
+    public LineRender RenderFor(DocumentLine line)
+    {
+        var render = Model.GetLine(line.LineNumber - 1);
+        if (render.Images.Count == 0 || PreviewImages(line, render) is not { Count: > 0 } images) return render;
+        string key = string.Join(",", images.Select(im => im.Start));
+        if (_shownImages.TryGetValue(render, out var hit) && hit.Item1 == key) return hit.Item2;
+        var shown = new LineRender
+        {
+            Kind = render.Kind, HeadingLevel = render.HeadingLevel, TaskColumn = render.TaskColumn, TaskStart = render.TaskStart,
+            TaskChecked = render.TaskChecked, FootnoteDefinition = render.FootnoteDefinition, TableIndex = render.TableIndex,
+        };
+        shown.Hidden.AddRange(render.Hidden.Where(h => !images.Any(im => h.Start >= im.Start && h.Start < im.End))
+            .Concat(images.Select(im => new HiddenRange(im.Start, im.End - 1 - im.Start)))
+            .OrderBy(h => h.Start));
+        shown.Styles.AddRange(render.Styles.Where(s => !images.Any(im => s.Start >= im.Start && s.Start < im.End)));
+        shown.Paddings.AddRange(render.Paddings);
+        shown.Images.AddRange(render.Images);
+        shown.Breaks.AddRange(render.Breaks);
+        _shownImages.AddOrUpdate(render, Tuple.Create(key, shown));
+        return shown;
+    }
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<LineRender, Tuple<string, LineRender>> _shownImages = new();
 
     /// <summary>
     /// AvaloniaEdit's VisualLine.LENGTH_LIMIT: longer lines get no element generators from AvaloniaEdit (no zero-width
@@ -1026,7 +1064,6 @@ internal sealed class PaddingGenerator(MarkdownView view) : VisualLineElementGen
 internal sealed class HiddenMarkupGenerator(MarkdownView view) : VisualLineElementGenerator
 {
     private readonly List<HiddenRange> _ranges = [];
-    private IReadOnlyList<ImageRef> _images = [];
     private int _lineOffset;
 
     public override void StartGeneration(ITextRunConstructionContext context)
@@ -1036,14 +1073,12 @@ internal sealed class HiddenMarkupGenerator(MarkdownView view) : VisualLineEleme
         var line = context.VisualLine.FirstDocumentLine;
         _lineOffset = line.Offset;
         var render = view.RenderFor(line);
-        _images = view.PreviewsImagesOn(line) ? render.Images : [];
-        // Merge adjacent ranges (e.g. "***" parsed as "*" + "**") into a single element; an image tail stays
-        // separate because the widget generator draws the preview in its place.
+        // Merge adjacent ranges (e.g. "***" parsed as "*" + "**") into a single element. (An image shown as its
+        // preview is hidden but its last character, which the widget generator draws as the preview.)
         foreach (var h in render.Hidden)
         {
             if (h.End > line.Length) continue;
-            if (_ranges.Count > 0 && _ranges[^1].End >= h.Start
-                && !render.Images.Any(im => im.AnchorStart == h.Start || im.AnchorStart == _ranges[^1].Start))
+            if (_ranges.Count > 0 && _ranges[^1].End >= h.Start)
             {
                 var last = _ranges[^1];
                 _ranges[^1] = new HiddenRange(last.Start, Math.Max(last.End, h.End) - last.Start);
@@ -1062,14 +1097,7 @@ internal sealed class HiddenMarkupGenerator(MarkdownView view) : VisualLineEleme
     public override VisualLineElement? ConstructElement(int offset)
     {
         foreach (var r in _ranges)
-            if (_lineOffset + r.Start == offset)
-            {
-                // The tail of an image whose preview is shown: its last character carries the preview.
-                if (_images.FirstOrDefault(i => i.AnchorStart == r.Start) is { Path: not null } image && r.Length == image.AnchorLength
-                    && ImageCache.Load(view.BaseDirectory, image.Path) is not null)
-                    return r.Length > 1 ? new HiddenElement(r.Length - 1) : null;
-                return new HiddenElement(r.Length);
-            }
+            if (_lineOffset + r.Start == offset) return new HiddenElement(r.Length);
         return null;
     }
 }
@@ -1310,12 +1338,27 @@ internal sealed class MarkdownColorizer(MarkdownView view, EditorPalette palette
 /// </summary>
 internal sealed class WidgetGenerator(MarkdownView view) : VisualLineElementGenerator
 {
-    private readonly record struct Spec(int Offset, int Length, int LineNumber, bool Task, bool Checked, string? Path);
+    private readonly record struct Spec(int Offset, int Length, int LineNumber, bool Task, bool Checked, string? Path, string Alt = "");
 
     private readonly List<Spec> _specs = [];
 
-    /// <summary>Largest preview, in device-independent pixels.</summary>
-    public const double MaxImageHeight = 200, MaxImageWidth = 480;
+    /// <summary>
+    /// The size an image is drawn at: its own pixels on the screen (100%, as an image viewer shows it), made smaller
+    /// only to fit the width of the view.
+    /// </summary>
+    internal static Size ImageSize(PixelSize pixels, double scaling, double viewWidth)
+    {
+        double w = pixels.Width / scaling, h = pixels.Height / scaling;
+        if (viewWidth > 0 && w > viewWidth) (w, h) = (viewWidth, h * viewWidth / w);
+        return new Size(w, h);
+    }
+
+    /// <summary>The preview's tooltip: the alt text, then the path and the size in pixels.</summary>
+    internal static string ImageTip(string alt, string path, PixelSize pixels)
+    {
+        string where = $"{path} ({pixels.Width}×{pixels.Height})";
+        return string.IsNullOrWhiteSpace(alt) ? where : alt + Environment.NewLine + where;
+    }
 
     public override void StartGeneration(ITextRunConstructionContext context)
     {
@@ -1325,12 +1368,10 @@ internal sealed class WidgetGenerator(MarkdownView view) : VisualLineElementGene
         var render = view.RenderFor(line);
         if (render.TaskColumn >= 0 && render.TaskColumn + 3 <= line.Length)
             _specs.Add(new Spec(line.Offset + render.TaskStart, render.TaskColumn + 3 - render.TaskStart, line.LineNumber, true, render.TaskChecked, null));
-        // An image preview (one visual column) takes only the last character of the hidden "](path)"; the
-        // characters before it are hidden markup. Elements of one column must cover one character (see WholeElement).
-        if (!view.PreviewsImagesOn(line)) return;
-        foreach (var image in render.Images)
-            if (image.AnchorStart + image.AnchorLength <= line.Length)
-                _specs.Add(new Spec(line.Offset + image.AnchorStart + image.AnchorLength - 1, 1, line.LineNumber, false, false, image.Path));
+        // An image preview (one visual column) takes only the last character of the image, ")"; the characters
+        // before it are hidden. Elements of one column must cover one character (see WholeElement).
+        foreach (var image in view.PreviewImages(line))
+            _specs.Add(new Spec(line.Offset + image.End - 1, 1, line.LineNumber, false, false, image.Path, image.Alt));
     }
 
     public override int GetFirstInterestedOffset(int startOffset)
@@ -1347,16 +1388,19 @@ internal sealed class WidgetGenerator(MarkdownView view) : VisualLineElementGene
             if (s.Offset != offset) continue;
             if (s.Task) return new TaskBoxElement(s.Length, s.Checked, view.Palette);
             if (ImageCache.Load(view.BaseDirectory, s.Path!) is not { } bitmap) return null; // the hidden generator hides the tail
+            var tv = CurrentContext.TextView;
+            const double margin = 2;
+            double scaling = TopLevel.GetTopLevel(tv)?.RenderScaling ?? 1;
+            var size = ImageSize(bitmap.PixelSize, scaling, tv.Bounds.Width - 2 * margin - tv.WideSpaceWidth);
             var image = new Image
             {
                 Source = bitmap,
-                MaxHeight = MaxImageHeight,
-                MaxWidth = MaxImageWidth,
+                Width = size.Width,
+                Height = size.Height,
                 Stretch = Stretch.Uniform,
-                StretchDirection = StretchDirection.DownOnly,
-                Margin = new Thickness(4, 2),
+                Margin = new Thickness(0, margin),
             };
-            ToolTip.SetTip(image, $"{s.Path} ({bitmap.PixelSize.Width}×{bitmap.PixelSize.Height})");
+            ToolTip.SetTip(image, ImageTip(s.Alt, s.Path!, bitmap.PixelSize));
             return new InlineObjectElement(s.Length, image);
         }
         return null;

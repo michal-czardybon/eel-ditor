@@ -172,9 +172,10 @@ test builds away from the running app's folder.
   is kept as the first line in view and how far into it (not as a pixel offset): AvaloniaEdit forgets the measured
   heights of wrapped lines when another document is shown, so the old pixel offset pointed tens of lines away. It is
   set again after each layout until that line is first (a line not drawn yet counts as one row).
-- **Scrolling below the last line**: a document longer than the view scrolls until its last line is in the middle of
-  the view (user's choice, between Notepad++, which goes on until only the last line shows, and none at all). The
-  editor's own option gives a whole view of space; `EditorScroll.KeepOnText` holds it at half, as the offset changes.
+- **No scrolling below the last line**: the last line stops at the bottom edge, as in Notepad++ by default
+  (`AllowScrollBelowDocument` off). Half a view below the last line was tried and withdrawn (user's decision): the
+  editor's option adds a whole view to the scrollbar, so a document shorter than the view got a scrollbar that moved
+  while the text stayed put.
 - **Syntax by extension only**: a file without an extension is plain text (looked up by "", it got a grammar that
   coloured words such as "in" and "is").
 
@@ -290,6 +291,14 @@ level of the caret's heading ("Heading 2").
 
 **Horizontal rules** (`---`, `***`, `___`; not a setext underline, not YAML front matter) are drawn as a line across
 the whole view; Backspace or Delete anywhere on it removes the whole line.
+
+**Images** (`![alt](path)`, a local file that loads) are shown in place of their text, at 100%: one image pixel per
+screen pixel, as an image viewer shows it, made smaller only to fit the width of the view. The alt text, the path and
+the size are in the tooltip (user's decision; before, the alt text was shown followed by a thumbnail of at most
+480×200). `MarkdownView.RenderFor` hides all of the image's text but its last character, `)`, which the preview is
+drawn in place of, so the caret, the arrows and the editing commands treat the image as one character; Backspace
+after it or Delete before it (also with Ctrl) removes all of `![alt](path)`. An image that does not load (missing,
+remote, in a table) shows its alt text, as before.
 
 **Whitespace display in a grid.** With word wrap on, tables are grids; CR/LF markers are not drawn inside the grid
 (the grid has no source columns to put them in).
@@ -805,6 +814,7 @@ device-independent pixels along that axis.
 | Memory-mapped multi-GB files | out of scope | target is up to a few hundred MB |
 | libgit2 | rejected | native dependency; git CLI is enough |
 | Network images | rejected | privacy |
+| Half a view of space below the last line | withdrawn | the scrollbar moved while a short document did not; the last line stops at the bottom, as in Notepad++ |
 
 ---
 

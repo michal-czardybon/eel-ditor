@@ -134,7 +134,7 @@ public partial class MainWindow
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Visible,
             };
-            EditorScroll.KeepOnText(editor, halfPageBelow: true);
+            EditorScroll.KeepOnText(editor);
             SymbolWeight.Install(editor.TextArea.TextView);
             _secondaryMarks = new WhitespaceMarks(editor);
             _secondaryTextMate = editor.InstallTextMate(_textMateRegistry);

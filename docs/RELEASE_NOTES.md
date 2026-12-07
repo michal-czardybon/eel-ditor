@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- **CHANGED:** Images in Markdown are shown at their real size (100%) in place of their text, made smaller only to fit the window. The alt text, path and size are in the tooltip. Backspace and Delete remove an image as a whole.
+- **CHANGED:** The view no longer scrolls below the last line. A document that fits in the window has no scrollbar (it got one that moved while the text did not).
+
 ## 0.5.0
 
 - **NEW:** CSV and TSV files open as tables: aligned columns, a grid with word wrap, cell editing, row and column commands and copy/paste of cells. Only the changed fields are written; quotes are hidden like Markdown markers. Rows with too few or too many fields and empty lines are reported in the info bar and marked in the grid; *Next* visits them and *Repair* fixes what it safely can (one Ctrl+Z).

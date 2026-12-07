@@ -75,5 +75,68 @@ public class MarkdownWidgetTests
         Assert.IsType<Image>(Line(w, 1).Elements.OfType<InlineObjectElement>().Single().Element);
         Assert.Empty(Line(w, 2).Elements.OfType<InlineObjectElement>());
         Assert.Empty(Line(w, 3).Elements.OfType<InlineObjectElement>()); // never fetched from the network
+        // Without a preview the alt text is shown.
+        Assert.Equal(2, Line(w, 2).Elements.OfType<HiddenElement>().Single(e => e.RelativeTextOffset == 0).DocumentLength);
+    }
+
+    [AvaloniaFact]
+    public void AnImage_IsShownAt100Percent_InsteadOfItsText_WhichIsInTheTooltip()
+    {
+        // It was shown as its alt text followed by a thumbnail of at most 480×200.
+        const string source = "Przed ![Wykres sprzedaży](big.png) po";
+        var (w, _) = Open("i.md", source + "\n", dir => File.WriteAllBytes(Path.Combine(dir, "big.png"), Convert.FromBase64String(OnePixelPng)));
+        var line = Line(w, 1);
+        var image = Assert.IsType<Image>(line.Elements.OfType<InlineObjectElement>().Single().Element);
+        // (The headless platform does not decode sizes; WidgetGenerator.ImageSize is checked below.)
+        var pixels = ((Avalonia.Media.Imaging.Bitmap)image.Source!).PixelSize;
+        Assert.Equal(pixels.Width, image.Width);
+        Assert.Equal(pixels.Height, image.Height);
+        Assert.True(double.IsPositiveInfinity(image.MaxWidth) && double.IsPositiveInfinity(image.MaxHeight));
+        Assert.Equal($"Wykres sprzedaży{Environment.NewLine}big.png ({pixels.Width}×{pixels.Height})", ToolTip.GetTip(image));
+        // All of "![Wykres sprzedaży](big.png" is hidden; its ")" carries the image.
+        int start = source.IndexOf('!');
+        var hidden = line.Elements.OfType<HiddenElement>().Single(e => e.RelativeTextOffset == start);
+        Assert.Equal(source.IndexOf(')') - start, hidden.DocumentLength);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AShownImage_IsOneCharacter_ForTheArrowsAndForBackspaceAndDelete(bool delete, bool ctrl)
+    {
+        // Its hidden alt text was edited instead: Backspace after it took the last letter of "sprzedaży".
+        const string source = "Przed ![Wykres sprzedaży](big.png) po";
+        var (w, doc) = Open("i.md", source + "\n", dir => File.WriteAllBytes(Path.Combine(dir, "big.png"), Convert.FromBase64String(OnePixelPng)));
+        int start = source.IndexOf('!'), end = source.IndexOf(')') + 1;
+        w.Editor.TextArea.Focus();
+        void Press(Avalonia.Input.PhysicalKey key, Avalonia.Input.RawInputModifiers mods = Avalonia.Input.RawInputModifiers.None)
+        {
+            Avalonia.Headless.HeadlessWindowExtensions.KeyPressQwerty(w, key, mods);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        w.Editor.CaretOffset = start;
+        Press(Avalonia.Input.PhysicalKey.ArrowRight);
+        Assert.Equal(end, w.Editor.CaretOffset);
+        Press(Avalonia.Input.PhysicalKey.ArrowLeft);
+        Press(Avalonia.Input.PhysicalKey.ArrowLeft);
+        Assert.Equal(start - 1, w.Editor.CaretOffset);
+
+        w.Editor.CaretOffset = delete ? start : end;
+        Press(delete ? Avalonia.Input.PhysicalKey.Delete : Avalonia.Input.PhysicalKey.Backspace,
+            ctrl ? Avalonia.Input.RawInputModifiers.Control : Avalonia.Input.RawInputModifiers.None);
+        Assert.Equal("Przed  po\n", doc.Document.Text);
+        Assert.Equal(start, w.Editor.CaretOffset);
+        w.Close();
+    }
+
+    [Fact]
+    public void AnImageWiderThanTheView_IsMadeSmallerToFit()
+    {
+        Assert.Equal(new Size(300, 260), WidgetGenerator.ImageSize(new PixelSize(300, 260), 1, 800));
+        Assert.Equal(new Size(200, 100), WidgetGenerator.ImageSize(new PixelSize(300, 150), 1.5, 800));
+        Assert.Equal(new Size(400, 200), WidgetGenerator.ImageSize(new PixelSize(1000, 500), 1, 400));
     }
 }

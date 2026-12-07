@@ -24,8 +24,14 @@ public enum MdStyle
     Superscript = 2048,
 }
 
-/// <summary>An image: <see cref="AnchorStart"/>/<see cref="AnchorLength"/> is the hidden tail (<c>](path)</c>) where the preview is drawn.</summary>
-public readonly record struct ImageRef(int AnchorStart, int AnchorLength, string Path);
+/// <summary>
+/// An image <c>![alt](path)</c> from <see cref="Start"/> (the <c>!</c>) to <see cref="End"/>.
+/// <see cref="AnchorStart"/>/<see cref="AnchorLength"/> is its hidden tail (<c>](path)</c>), drawn as the preview.
+/// </summary>
+public readonly record struct ImageRef(int Start, int AnchorStart, int AnchorLength, string Path, string Alt)
+{
+    public int End => AnchorStart + AnchorLength;
+}
 
 public enum MdLineKind
 {

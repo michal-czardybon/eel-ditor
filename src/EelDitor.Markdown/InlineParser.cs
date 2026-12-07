@@ -81,7 +81,7 @@ public static class InlineParser
                     into.Hidden.Add(new HiddenRange(i, 2));
                     into.Hidden.Add(new HiddenRange(altEnd, imageEnd - altEnd));
                     into.Styles.Add(new StyledRange(i + 2, altEnd, baseStyle | MdStyle.Image, target));
-                    into.Images.Add(new ImageRef(altEnd, imageEnd - altEnd, target));
+                    into.Images.Add(new ImageRef(i, altEnd, imageEnd - altEnd, target, line[(i + 2)..altEnd]));
                 }
                 else
                 {
@@ -89,7 +89,7 @@ public static class InlineParser
                     into.Hidden.Add(new HiddenRange(i, 4));
                     into.Hidden.Add(new HiddenRange(srcEnd, imageEnd - srcEnd));
                     into.Styles.Add(new StyledRange(srcStart, srcEnd, baseStyle | MdStyle.Image, target));
-                    into.Images.Add(new ImageRef(srcEnd, imageEnd - srcEnd, target));
+                    into.Images.Add(new ImageRef(i, srcEnd, imageEnd - srcEnd, target, ""));
                 }
                 opaque.Add((i, imageEnd));
                 i = imageEnd;

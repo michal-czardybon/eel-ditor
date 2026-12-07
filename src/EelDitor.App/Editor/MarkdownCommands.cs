@@ -1264,6 +1264,24 @@ public static class MarkdownCommands
     }
 
     /// <summary>
+    /// An image drawn as its preview is one unit, as it looks (its text is hidden): Backspace after it or Delete
+    /// before it, with or without Ctrl, removes all of <c>![alt](path)</c>. A caret inside it (between the hidden
+    /// text and the preview, the same place on the screen) counts as before it.
+    /// </summary>
+    private static bool DeleteImage(TextEditor editor, MarkdownView view, bool backwards)
+    {
+        var line = editor.Document.GetLineByOffset(editor.CaretOffset);
+        var images = view.PreviewImages(line);
+        if (images.Count == 0) return false;
+        int col = editor.CaretOffset - line.Offset;
+        if (images.FirstOrDefault(im => col > im.Start && col < im.End) is { Path: not null } inside)
+            editor.CaretOffset = line.Offset + (col = inside.Start);
+        if (images.FirstOrDefault(im => (backwards ? im.End : im.Start) == col) is not { Path: not null } image) return false;
+        editor.Document.Remove(line.Offset + image.Start, image.End - image.Start);
+        return true;
+    }
+
+    /// <summary>
     /// Backspace/Delete next to hidden markup deletes the visible neighbour instead of a marker character.
     /// If that empties a styled span, the markers are removed too.
     /// </summary>
@@ -1277,6 +1295,7 @@ public static class MarkdownCommands
             editor.CaretOffset = at;
         }
         if (editor.SelectionLength > 0) return DeleteSelectionKeepingMarkers(editor, view);
+        if (DeleteImage(editor, view, backwards)) return true;
         var doc = editor.Document;
         int caret = editor.CaretOffset;
         var line = doc.GetLineByOffset(caret);
@@ -1431,6 +1450,7 @@ public static class MarkdownCommands
     public static bool HandleDeleteWord(TextEditor editor, MarkdownView view, bool backwards)
     {
         if (editor.SelectionLength > 0) return HandleDelete(editor, view, backwards);
+        if (DeleteImage(editor, view, backwards)) return true;
         var doc = editor.Document;
         var line = doc.GetLineByOffset(editor.CaretOffset);
         int col = editor.CaretOffset - line.Offset;
