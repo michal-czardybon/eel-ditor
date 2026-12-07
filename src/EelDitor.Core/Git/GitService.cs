@@ -38,6 +38,12 @@ public sealed record GitCommit(string Hash, string Author, DateTimeOffset Date, 
 
     /// <summary>The parents' hashes, the first parent first (the repository log only).</summary>
     public IReadOnlyList<string> Parents { get; init; } = [];
+
+    /// <summary>
+    /// When the commit was made in this form (the repository log only; <see cref="Date"/> is the author's date). A rebase,
+    /// a cherry-pick or an amend makes it later than the author's.
+    /// </summary>
+    public DateTimeOffset? CommitDate { get; init; }
 }
 
 /// <summary>The size of a commit as <c>git log --shortstat</c> tells it.</summary>
@@ -376,7 +382,7 @@ public static class GitService
     {
         if (!await AvailableAsync().ConfigureAwait(false)) return [];
         var args = new List<string> { "log", "--topo-order", $"-n{max}", $"--skip={skip}", "--decorate=full", "--shortstat",
-            "--diff-merges=first-parent", "--format=%x1e%H%x1f%an%x1f%aI%x1f%s%x1f%D%x1f%P" };
+            "--diff-merges=first-parent", "--format=%x1e%H%x1f%an%x1f%aI%x1f%s%x1f%D%x1f%P%x1f%cI" };
         if (!string.IsNullOrEmpty(query.Text))
         {
             args.Add("--regexp-ignore-case");
@@ -407,6 +413,7 @@ public static class GitService
                 Refs = GitRef.Parse(f[4]),
                 Parents = f.Length > 5 ? f[5].Split(' ', StringSplitOptions.RemoveEmptyEntries) : [],
                 Stat = end < 0 ? null : ParseShortStat(record[end..]),
+                CommitDate = f.Length > 6 && DateTimeOffset.TryParse(f[6], out var committed) ? committed : null,
             });
         }
         return commits;

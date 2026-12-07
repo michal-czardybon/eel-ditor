@@ -401,6 +401,15 @@ public partial class MainWindow
         SetWhitespace(!all, !all);
     }
 
+    /// <summary>View → Images: how large images in Markdown are drawn; the views are laid out again.</summary>
+    internal void SetImageScale(ImageScale scale)
+    {
+        _settings.ImageScale = WidgetGenerator.Scale = scale;
+        Editor.TextArea.TextView.Redraw();
+        _secondaryEditor?.TextArea.TextView.Redraw();
+        RefreshCommandStates();
+    }
+
     private void ToggleLineNumbers()
     {
         Editor.ShowLineNumbers = !Editor.ShowLineNumbers;

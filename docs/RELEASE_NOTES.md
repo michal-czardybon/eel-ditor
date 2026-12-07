@@ -1,9 +1,16 @@
 # Release notes
 
-## Unreleased
+## 0.6.0
 
-- **CHANGED:** Images in Markdown are shown at their real size (100%) in place of their text, made smaller only to fit the window. The alt text, path and size are in the tooltip. Backspace and Delete remove an image as a whole.
+- **NEW:** An image dragged onto a document is inserted where it is dropped: `![name](path)` in Markdown, `<img>` in HTML, its path in other text and source code (before, it was opened as a binary file).
+- **NEW:** More of GitHub's Markdown: headings underlined with `===` or `---`; character references such as `&amp;` and `&copy;` shown as their characters; `<kbd>`, `<details>` with `<summary>`, and HTML comments (dimmed, left out of the preview and export); math with `$…$`, `$$…$$` and ```` ```math ````, rendered in the preview and export.
+- **NEW:** Repository log: the date column switches between the author's date and the commit's date (click its header). The font size of the lists and details can be changed (Ctrl+wheel, Ctrl+plus / minus, A− / A+ at the right).
+- **CHANGED:** Images in Markdown are shown at their real size (100%) in place of their text, made smaller only to fit the window. The alt text, path and size are in the tooltip. Backspace and Delete remove an image as a whole. View → Images sets their size: large (100%), medium (75%), small (50%) or thumbnails (64×64).
+- **CHANGED:** Word wrap is called *Eel mode* (View menu, Alt+Z), with the app's eel as its icon; its tooltip says what it does.
 - **CHANGED:** The view no longer scrolls below the last line. A document that fits in the window has no scrollbar (it got one that moved while the text did not).
+- **CHANGED:** Repository log: the current branch is listed under its name with a "HEAD" label, instead of as a separate "Current branch", and is shown in the title bar. The search box comes before where to search. Branch names in commands are in quotes.
+- **CHANGED:** The splash screen and About say "Plain text editor + Markdown + CSV + diff + Git".
+- **FIXED:** The commit in the git reset, new branch and new tag dialogs was black on the dark background.
 
 ## 0.5.0
 

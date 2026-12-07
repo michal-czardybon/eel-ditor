@@ -7,9 +7,10 @@ namespace EelDitor.Markdown;
 /// <summary>
 /// Markdown → a standalone HTML page, for export (PDF is printed from it). It uses the editor's own parser, so the
 /// export shows what the editor shows: the same emphasis rules, tables, task lists, footnotes, ==highlight==,
-/// sub/superscript and &lt;br&gt;. Blocks: headings, paragraphs, lists (nested by indentation), block quotes,
-/// fenced code, tables, horizontal rules. Other raw HTML is shown as text. Images refer to local files only:
-/// the page forbids loading anything from the network.
+/// sub/superscript, &lt;br&gt;, &lt;kbd&gt;, character references and math (<see cref="TexHtml"/>). Blocks: headings (ATX
+/// and setext), paragraphs, lists (nested by indentation), block quotes, fenced code, math, tables, horizontal rules,
+/// &lt;details&gt; with &lt;summary&gt;. HTML comments are left out. Other raw HTML is shown as text. Images refer to
+/// local files only: the page forbids loading anything from the network.
 /// </summary>
 public static partial class MarkdownHtml
 {
@@ -21,6 +22,13 @@ public static partial class MarkdownHtml
 
     [GeneratedRegex(@"^ {0,3}> ?")]
     private static partial Regex QuoteRegex();
+
+    /// <summary>A line of only <c>&lt;details&gt;</c> (open or not) or <c>&lt;/details&gt;</c>, maybe with its summary.</summary>
+    [GeneratedRegex(@"^\s*<(/?)details(\s+open)?\s*>\s*(?:<summary>(.*)</summary>\s*)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex DetailsRegex();
+
+    [GeneratedRegex(@"^\s*<summary>(.*)</summary>\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex SummaryRegex();
 
     /// <summary>The script of a page meant for printing: the browser's print dialog opens once the page has loaded.</summary>
     public const string PrintScript = "<script>window.addEventListener('load', function () { window.print(); });</script>\n";
@@ -60,6 +68,9 @@ public static partial class MarkdownHtml
         table { border-collapse: collapse; margin: 0.8em 0; page-break-inside: auto; } tr { page-break-inside: avoid; }
         th, td { border: 1px solid #bbb; padding: 0.3em 0.6em; vertical-align: top; } th { background: #f0f0f0; }
         blockquote { margin: 0.8em 0; padding: 0 1em; color: #444; border-left: 4px solid #ccc; }
+        kbd { font-family: Consolas, "DejaVu Sans Mono", monospace; font-size: 0.85em; padding: 0.05em 0.35em; border: 1px solid #bbb; border-bottom-width: 2px; border-radius: 3px; background: #f6f6f6; }
+        .math { font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; } div.math, span.math.display { display: block; text-align: center; margin: 0.8em 0; font-size: 1.1em; }
+        details { margin: 0.8em 0; } summary { cursor: pointer; font-weight: 600; }
         mark { background: #fff3a0; } hr { border: none; border-top: 1px solid #bbb; margin: 1.5em 0; }
         img { max-width: 100%; } a { color: #0b5cad; }
         li.task { list-style: none; } li.task > .box { display: inline-block; width: 1.3em; margin-left: -1.3em; } li.done { color: #777; }
@@ -97,6 +108,50 @@ public static partial class MarkdownHtml
             var r = model.GetLine(i);
             if (line.Trim().Length == 0) { i++; continue; }
 
+            // HTML comments are not shown.
+            if (r.Kind == MdLineKind.Comment || OnlyComment(line, r)) { i++; continue; }
+
+            if (r.Kind == MdLineKind.MathDelimiter)
+            {
+                int? mathStart = firstSourceLine + i;
+                var tex = new List<string>();
+                i++;
+                while (i < lines.Length && model.GetLine(i).Kind == MdLineKind.Math) tex.Add(lines[i++]);
+                if (i < lines.Length && model.GetLine(i).Kind == MdLineKind.MathDelimiter) i++;
+                sb.Append(MathBlock(string.Join("\n", tex), mathStart));
+                continue;
+            }
+            if (r.Kind == MdLineKind.FenceDelimiter && line.Trim().TrimStart('`', '~').Trim().Equals("math", StringComparison.OrdinalIgnoreCase))
+            {
+                // ```math (GitHub): the block is math, not code.
+                int? mathStart = firstSourceLine + i;
+                var tex = new List<string>();
+                i++;
+                while (i < lines.Length && model.GetLine(i).Kind == MdLineKind.Code) tex.Add(lines[i++]);
+                if (i < lines.Length && model.GetLine(i).Kind == MdLineKind.FenceDelimiter) i++;
+                sb.Append(MathBlock(string.Join("\n", tex), mathStart));
+                continue;
+            }
+            if (DetailsRegex().Match(line) is { Success: true } details)
+            {
+                // <details> (folded in a browser) and its <summary>, with the Markdown between them.
+                if (details.Groups[1].Value == "/") sb.Append("</details>\n");
+                else
+                {
+                    sb.Append("<details").Append(details.Groups[2].Success ? " open" : "").Append(SourceLine(firstSourceLine + i)).Append(">\n");
+                    if (details.Groups[3].Success) sb.Append("<summary>").Append(Inline(line, r, details.Groups[3].Index, details.Groups[3].Index + details.Groups[3].Length, MdStyle.Bold)).Append("</summary>\n");
+                }
+                i++;
+                continue;
+            }
+            if (SummaryRegex().Match(line) is { Success: true } summary)
+            {
+                sb.Append("<summary").Append(SourceLine(firstSourceLine + i)).Append('>')
+                    .Append(Inline(line, r, summary.Groups[1].Index, summary.Groups[1].Index + summary.Groups[1].Length, MdStyle.Bold)).Append("</summary>\n");
+                i++;
+                continue;
+            }
+
             if (r.Kind == MdLineKind.FenceDelimiter)
             {
                 string lang = line.Trim().TrimStart('`', '~').Trim();
@@ -117,9 +172,22 @@ public static partial class MarkdownHtml
             }
             if (r.Kind == MdLineKind.Heading)
             {
-                sb.Append("<h").Append(r.HeadingLevel).Append(SourceLine(firstSourceLine + i)).Append('>')
-                    .Append(Inline(line, r, 0, line.Length, MdStyle.Bold)).Append("</h").Append(r.HeadingLevel).Append(">\n");
-                i++;
+                sb.Append("<h").Append(r.HeadingLevel).Append(SourceLine(firstSourceLine + i)).Append('>');
+                if (line.TrimStart().StartsWith('#')) { sb.Append(Inline(line, r, 0, line.Length, MdStyle.Bold)); i++; }
+                else
+                {
+                    // A setext heading: its lines, then the underline.
+                    bool firstLine = true;
+                    while (i < lines.Length && model.GetLine(i) is { Kind: MdLineKind.Heading } h && !lines[i].TrimStart().StartsWith('#'))
+                    {
+                        if (!firstLine) sb.Append('\n');
+                        sb.Append(Inline(lines[i], h, lines[i].Length - lines[i].TrimStart().Length, lines[i].TrimEnd().Length, MdStyle.Bold));
+                        firstLine = false;
+                        i++;
+                    }
+                    if (i < lines.Length && model.GetLine(i) is { Kind: MdLineKind.Rule, HeadingLevel: > 0 }) i++;
+                }
+                sb.Append("</h").Append(r.HeadingLevel).Append(">\n");
                 continue;
             }
             if (RuleRegex().IsMatch(line)) { sb.Append("<hr").Append(SourceLine(firstSourceLine + i)).Append(">\n"); i++; continue; }
@@ -161,7 +229,8 @@ public static partial class MarkdownHtml
             {
                 var lr = model.GetLine(i);
                 if (!first && (lr.Kind != MdLineKind.Normal || lr.TableIndex >= 0 || RuleRegex().IsMatch(lines[i]) || QuoteRegex().IsMatch(lines[i])
-                    || ListItemRegex().IsMatch(lines[i]) || lr.FootnoteDefinition is not null)) break;
+                    || ListItemRegex().IsMatch(lines[i]) || lr.FootnoteDefinition is not null || lr.CommentContinues
+                    || DetailsRegex().IsMatch(lines[i]) || SummaryRegex().IsMatch(lines[i]))) break;
                 if (!first) sb.Append('\n');
                 string text = lines[i];
                 int start = text.Length - text.TrimStart().Length;
@@ -174,6 +243,22 @@ public static partial class MarkdownHtml
             }
             sb.Append("</p>\n");
         }
+    }
+
+    /// <summary>A math block: <see cref="TexHtml"/>, centred.</summary>
+    private static string MathBlock(string tex, int? sourceLine)
+    {
+        string html = TexHtml.ToHtml(tex.Trim(), display: true);
+        return html.Insert("<div".Length, SourceLine(sourceLine)) + "\n";
+    }
+
+    /// <summary>The line holds nothing but HTML comments (and spaces).</summary>
+    private static bool OnlyComment(string line, LineRender r)
+    {
+        if (!r.Styles.Any(s => s.Style.HasFlag(MdStyle.Comment))) return false;
+        for (int i = 0; i < line.Length; i++)
+            if (!char.IsWhiteSpace(line[i]) && !r.Styles.Any(s => s.Style.HasFlag(MdStyle.Comment) && i >= s.Start && i < s.End)) return false;
+        return true;
     }
 
     /// <summary>A lazy continuation line of a quote or list item (not the start of another block).</summary>
@@ -309,14 +394,14 @@ public static partial class MarkdownHtml
     private static readonly (MdStyle Style, string Tag)[] Tags =
     [
         (MdStyle.Bold, "strong"), (MdStyle.Italic, "em"), (MdStyle.Strike, "del"), (MdStyle.Highlight, "mark"),
-        (MdStyle.Subscript, "sub"), (MdStyle.Superscript, "sup"), (MdStyle.Code, "code"),
+        (MdStyle.Subscript, "sub"), (MdStyle.Superscript, "sup"), (MdStyle.Code, "code"), (MdStyle.Kbd, "kbd"),
     ];
 
     /// <summary>HTML of the shown text of [<paramref name="from"/>, <paramref name="to"/>) of a line, with its styles.</summary>
     public static string Inline(string line, LineRender r, int from, int to, MdStyle ignore = MdStyle.None)
     {
         if (from >= to) return "";
-        if (r.Styles.Count == 0 && r.Hidden.Count == 0 && r.Breaks.Count == 0)
+        if (r.Styles.Count == 0 && r.Hidden.Count == 0 && r.Breaks.Count == 0 && r.Entities.Count == 0)
             return WebUtility.HtmlEncode(line[from..to]);
         var sb = new StringBuilder();
         var open = new List<string>();
@@ -336,6 +421,31 @@ public static partial class MarkdownHtml
         {
             if (r.BreakAt(i) is { } br) { sb.Append("<br>"); i = br.End; continue; }
             if (r.IsHidden(i)) { i++; continue; }
+
+            // A character reference is written as it is (HTML reads it); comments are left out; <details> stays a tag.
+            if (r.Entities.FirstOrDefault(e => e.Start == i) is { Length: > 0 } entity)
+            {
+                sb.Append(line, entity.Start, entity.Length);
+                i = entity.End;
+                continue;
+            }
+            if (Range(r, i, MdStyle.Comment) is { } comment) { i = Math.Max(i + 1, comment.End); continue; }
+            if (Range(r, i, MdStyle.HtmlTag) is { } htmlTag)
+            {
+                CloseAll();
+                sb.Append(line, htmlTag.Start, htmlTag.End - htmlTag.Start);
+                i = Math.Max(i + 1, htmlTag.End);
+                continue;
+            }
+            if (Range(r, i, MdStyle.Math) is { } math)
+            {
+                // Math in a line: $…$ inline, $$…$$ shown as a block of its own (as GitHub does).
+                CloseAll();
+                bool display = math.Start >= 2 && line[math.Start - 1] == '$' && line[math.Start - 2] == '$';
+                sb.Append(TexHtml.ToHtml(line[math.Start..math.End], display, inParagraph: true));
+                i = Math.Max(i + 1, math.End);
+                continue;
+            }
 
             // Images and footnote references are written whole.
             if (Range(r, i, MdStyle.Image) is { } image)
@@ -365,7 +475,7 @@ public static partial class MarkdownHtml
                     style |= s.Style;
                     if (s.Style.HasFlag(MdStyle.Link)) url = s.Url;
                 }
-            style &= ~(ignore | MdStyle.Heading | MdStyle.TaskDone | MdStyle.Link | MdStyle.Footnote | MdStyle.Image);
+            style &= ~(ignore | MdStyle.Heading | MdStyle.TaskDone | MdStyle.Link | MdStyle.Footnote | MdStyle.Image | MdStyle.Math | MdStyle.Comment | MdStyle.HtmlTag);
             if (style != current || url != link)
             {
                 CloseAll();

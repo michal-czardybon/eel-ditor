@@ -23,8 +23,8 @@ PROTECTED = re.compile(r"""
   | \(git[^)]*\)
   | (?:Ctrl|Alt|Shift)(?:\+(?:Ctrl|Alt|Shift|Enter|Tab|Esc|[A-Za-z0-9]\b))+
   | \b(?:Explorer|[Gg]it|[Cc]ommit)\w*
-  | \b(?:Ctrl|Alt|Shift|Enter|Esc|Tab|OK|MB|CR\ LF|CR|LF|TSV|HTML|CSS|PDF|PATH|UTF-8|HEAD|Markdown|Windows|Unix|Mac|Word
-        |Microsoft|Edge|Google|Chrome|Chromium|Diff|push|Push|Log|upstream|stage|unstage|revert)\b
+  | \b(?:Ctrl|Alt|Shift|Enter|Esc|Tab|OK|MB|CR\ LF|CR|LF|TSV|CSV|HTML|CSS|PDF|PATH|UTF-8|HEAD|Markdown|Windows|Unix|Mac|Word
+        |Microsoft|Edge|Google|Chrome|Chromium|Diff|diff|push|Push|Log|upstream|stage|unstage|revert)\b
   | Eel-ditor
   | --word-diff | --cached
   | ==tekst== | H~2~O | x\^2\^ | </?su[bp]>

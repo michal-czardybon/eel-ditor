@@ -289,11 +289,34 @@ hidden markup and open any URI scheme).
 **Heading level on the status bar**: in the formatted view a heading's `##` is hidden, so the status bar shows the
 level of the caret's heading ("Heading 2").
 
-**Horizontal rules** (`---`, `***`, `___`; not a setext underline, not YAML front matter) are drawn as a line across
-the whole view; Backspace or Delete anywhere on it removes the whole line.
+**Horizontal rules** (`---`, `***`, `___`; not YAML front matter) are drawn as a line across the whole view;
+Backspace or Delete anywhere on it removes the whole line.
+
+**More of GitHub's Markdown** (asked for after a comparison with GFM; reference links `[text][ref]` not yet):
+- *Setext headings*: a paragraph with `===` (level 1) or `---` (level 2) under it is a heading, as on GitHub; the
+  underline is drawn as a line under it (GitHub draws a line under h1 and h2 too). A paragraph that starts as a list
+  item or a quote is not one (the "---" is a rule); `- - -` with spaces is a rule. Before, `===` was text and the
+  preview turned `---` under a paragraph into a rule. A heading level command on such a heading removes the
+  underline, so the heading is marked once.
+- *Character references* (`&amp;`, `&copy;`, `&#169;`, `&#x41;`; only names HTML knows) are shown as their
+  characters: the reference is hidden but its `;`, drawn as the character, so the caret and the keys treat it as
+  one character, as an image (Backspace removes all of it). Not in tables, whose grid and cell editor show text as
+  written, nor in code. The preview and export write them as they are (they were encoded twice: `&amp;amp;`).
+- *HTML that GitHub keeps*: `<kbd>` (a key, drawn like code), `<details>` / `</details>` (shown dimmed, as written)
+  with `<summary>…</summary>` (tags hidden, bold), folded in an exported page; HTML comments are dimmed in the text
+  (also over several lines) and left out of the preview and export. Other HTML stays text.
+- *Math* (GitHub): `$…$` (a dollar opens before a non-space and not after a letter or digit, closes after a
+  non-space and not before a digit, so "$5 and $10" stays text), `$$…$$`, `` $`…`$ ``, blocks between `$$` lines
+  and ```` ```math ````. The text shows the TeX source with the dollars hidden (display only: rendering it in place
+  would change what the caret walks over). The preview and export render it with `TexHtml`: italics for letters,
+  Greek and symbols as Unicode, sub/superscripts, fractions, roots, `\mathbb`, accents; no MathJax or KaTeX (no
+  network, no scripts, no embedded browser: principles 6 and 7), so matrices and limits above big operators are
+  simplified and an unknown command is shown as written.
 
 **Images** (`![alt](path)`, a local file that loads) are shown in place of their text, at 100%: one image pixel per
-screen pixel, as an image viewer shows it, made smaller only to fit the width of the view. The alt text, the path and
+screen pixel, as an image viewer shows it, made smaller only to fit the width of the view. View → Images chooses
+Large (100%), Medium (75%), Small (50%) or Thumbnails (within 64×64, never enlarged), always keeping the
+proportions and fitting the width; one setting for every Markdown view. The alt text, the path and
 the size are in the tooltip (user's decision; before, the alt text was shown followed by a thumbnail of at most
 480×200). `MarkdownView.RenderFor` hides all of the image's text but its last character, `)`, which the preview is
 drawn in place of, so the caret, the arrows and the editing commands treat the image as one character; Backspace
@@ -313,6 +336,10 @@ before pipes. Padding is merged with a neighbouring real character so the caret 
 cell's text it goes at the cell's last space before the pipe, so a space typed after the text shows where it was typed
 (merged with the first space, the caret jumped past the padding). The source
 keeps its original spacing.
+
+**Eel mode** is the name of word wrap in the menu and toolbar (View → Eel mode, Alt+Z; user's choice): it does
+more than wrap lines, as it also turns tables into grids, and it is the app's own mode. Its icon is the app icon's
+eel, flat; the tooltip says what it does. The code and these notes keep saying "word wrap".
 
 **Grid (word wrap on).** A table row is drawn as an ASCII-style box grid (`TableRowElement`, one element for the whole
 line) with text wrapped inside cells (`TableWrap`). ASCII-style borders were chosen over continuous lines because the
@@ -584,11 +611,22 @@ diff-friendly mode.
   for it, its first parent continues there and further parents get the first free lanes, so a lane keeps its colour
   down the list (`GitGraph`, state carried across "Load more"). It is hidden while filters list only some commits:
   lines between them would join commits that are not parent and child.
-  **Filters** above the list, done by git (so they search the whole history, not the loaded page): the current
-  branch, all branches or one branch/tag; text in the message or the author (case-insensitive, fixed string; git
-  ANDs `--grep` with `--author`, so the field is chosen rather than both searched); a path, where a file is
+  The **date column** shows the author's date or, after a click on its header, the commit's date (`%cI`: when the
+  commit was made in its present form; a rebase, cherry-pick or amend makes it later), as TortoiseGit's two date
+  columns; the choice is kept. The date a commit reached the branch (by a merge) is not a property of the commit,
+  so it is not offered. The **font size** of the lists and details is the user's (Ctrl+wheel, Ctrl+plus / minus,
+  Ctrl+0, the A− / A+ buttons at the right edge of the filter bar, apart from the filters as a display option;
+  kept in the settings); the filter bar keeps the window's, and the columns follow. The title bar names the folder,
+  then the current branch.
+  **Filters** above the list, done by git (so they search the whole history, not the loaded page): which commits
+  first (all branches, or one branch or tag; the current branch is listed under its name with a blue "HEAD" label,
+  as in the list of commits, and chosen by default; it was a separate "Current branch" item, so the branch appeared
+  twice, and bold did not stand out in a proportional font), then, after a wider gap, how they
+  are filtered: "Search…" followed by where (in the message, in the author, in a commit hash; case-insensitive,
+  fixed string; git ANDs `--grep` with `--author`, so the field is chosen rather than both searched); a path, a
+  separate field because git ANDs it with the text (commits about X that touch this file), where a file is
   followed through renames (`--follow`) and a directory is not (git follows one file only); a range of days. Typing
-  filters after a pause, Enter at once. The field "Commit" does not filter: it finds the commit (`rev-parse`) and
+  filters after a pause, Enter at once. The hash does not filter: it finds the commit (`rev-parse`) and
   selects it, loading further back, because the commits around it matter. Compare → "File in repository log" opens
   the log on the current file; its file is selected among each commit's files. Each file shows its lines
   `+added -removed` (`--numstat`), "binary" when git counts none.
@@ -598,7 +636,8 @@ diff-friendly mode.
   there belong to no branch); new branch (switched to by default) or tag (annotated when given a message) at the
   commit; reset of the current branch (soft / mixed / hard chosen in a dialog, mixed preselected as in git, hard in
   red); revert and cherry-pick of the selected commits (confirmed with their list; a merge against its first parent,
-  `-m 1`, i.e. what it brought into the branch). Like pull, the commands that touch files ask first when documents
+  `-m 1`, i.e. what it brought into the branch). Names in commands are quoted (Checkout branch „works”): bare,
+  a branch name read as part of the command. A dialog about one commit shows its hash in amber and subject in bold. Like pull, the commands that touch files ask first when documents
   of the repository have unsaved edits, then reload the files git changed and refresh the Git tab; every command
   shows in the git console, which opens when one fails. A revert or cherry-pick stopped by a conflict is left to the
   conflict bar and the terminal (`--continue` / `--abort`, said in the console): no sequencer UI. Merge, rebase,

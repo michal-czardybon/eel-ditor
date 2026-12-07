@@ -23,6 +23,7 @@ namespace EelDitor.App.Views;
 public partial class MainWindow : Window
 {
     private readonly AppSettings _settings;
+    internal AppSettings Settings => _settings;
     private readonly OpenFilesModel _files = new();
     private readonly KeyMap _keyMap = new();
     private readonly Dictionary<string, AppCommand> _commands = new();
@@ -41,6 +42,7 @@ public partial class MainWindow : Window
     public MainWindow(AppSettings settings, string[] args)
     {
         _settings = settings;
+        EelDitor.App.Editor.WidgetGenerator.Scale = settings.ImageScale;
         InitializeComponent();
         StartupTrace.Mark("  xaml loaded");
         DataContext = _files;
@@ -1038,16 +1040,27 @@ public partial class MainWindow : Window
         if (e.DataTransfer.TryGetFiles() is not { } items) return;
         e.Handled = true;
         var paths = items.Select(i => i.TryGetLocalPath()).OfType<string>().Where(File.Exists).ToList();
-        // Images dropped onto a Markdown text are inserted as ![name](path) where they were dropped; other files open.
-        if (_diffView is null && _active is { IsMarkdown: true } md && !Editor.IsReadOnly && Editor.IsPointerOver
-            && paths.Where(EelDitor.App.Editor.MarkdownCommands.IsImageFile).ToList() is { Count: > 0 } images)
-        {
-            int offset = Editor.GetPositionFromPoint(e.GetPosition(Editor)) is { } pos ? Editor.Document.GetOffset(pos.Location) : Editor.CaretOffset;
-            EelDitor.App.Editor.MarkdownCommands.InsertImages(Editor, md.DirectoryPath, images, offset);
-            Editor.Focus();
-            paths = paths.Except(images).ToList();
-        }
-        foreach (var path in paths) await OpenFileAsync(path);
+        foreach (var path in DropImages(paths, e.GetPosition(Editor))) await OpenFileAsync(path);
+    }
+
+    /// <summary>
+    /// Images dropped onto the text are inserted where they were dropped: ![name](path) in Markdown, &lt;img&gt; in
+    /// HTML, the path in other text and source code (not in a CSV table). Returns the files to open: the others, or
+    /// all when the drop is not on an editable text. (IsPointerOver is not set while dragging from Explorer, so the
+    /// drop point decides; with it an image dropped onto a Markdown document was opened as a binary file.)
+    /// </summary>
+    internal List<string> DropImages(List<string> paths, Point at)
+    {
+        if (_diffView is not null || _active is not { IsCsv: false } doc || Editor.IsReadOnly || !Editor.IsEffectivelyVisible
+            || !new Rect(Editor.Bounds.Size).Contains(at)
+            || paths.Where(MarkdownCommands.IsImageFile).ToList() is not { Count: > 0 } images) return paths;
+        var kind = doc.IsMarkdown ? MarkdownCommands.ImageReference.Markdown
+            : MarkdownCommands.IsHtmlFile(doc.SyntaxPath) ? MarkdownCommands.ImageReference.Html
+            : MarkdownCommands.ImageReference.Path;
+        int offset = Editor.GetPositionFromPoint(at) is { } pos ? Editor.Document.GetOffset(pos.Location) : Editor.CaretOffset;
+        MarkdownCommands.InsertImages(Editor, doc.DirectoryPath, images, offset, kind);
+        Editor.Focus();
+        return paths.Except(images).ToList();
     }
 
     /// <summary>Markdown → Insert image: picks image files and inserts them at the caret.</summary>
@@ -1067,7 +1080,7 @@ public partial class MainWindow : Window
             ],
         });
         var images = result.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
-        EelDitor.App.Editor.MarkdownCommands.InsertImages(Editor, md.DirectoryPath, images, Editor.CaretOffset);
+        MarkdownCommands.InsertImages(Editor, md.DirectoryPath, images, Editor.CaretOffset);
         Editor.Focus();
     }
 

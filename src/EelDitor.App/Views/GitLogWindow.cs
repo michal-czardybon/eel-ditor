@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Styling;
 using EelDitor.App.Services;
@@ -19,34 +20,55 @@ namespace EelDitor.App.Views;
 /// </summary>
 internal sealed class GitLogWindow : Window
 {
-    private const double TextSize = 12.5;
+    /// <summary>The lists' and details' font size by default, and its limits (Ctrl+wheel, Ctrl+plus / minus, A− / A+).</summary>
+    internal const double DefaultTextSize = 12.5, MinTextSize = 9, MaxTextSize = 24;
     private const int Page = 100;
     private const int MaxLanes = 24;
     private readonly MainWindow? _main;
+    private readonly AppSettings? _settings;
     private readonly FontFamily _font;
-    private readonly string _textColumns;
+    private double _textSize;
+    private bool _commitDate;
+    private string _textColumns = "";
     private string _commitColumns;
     private readonly Grid _commitHeader;
-    private readonly string _fileColumns;
+    private readonly Grid _fileHeader;
+    private readonly TextBlock _dateHeader;
+    private readonly Grid _content;
+    private string _fileColumns = "";
+    private bool _refreshing;
     private GitLogQuery _query;
     private int _generation;
     private GitGraph _graph = new();
     private readonly Dictionary<string, GitGraphRow> _graphRows = [];
     private int _lanes;
-    private readonly ComboBox _branch = new() { MinWidth = 150, Margin = new Thickness(0, 0, 6, 4) };
-    private readonly ComboBox _field = new() { Margin = new Thickness(0, 0, 4, 4) };
-    private readonly TextBox _search = new() { Width = 200, Margin = new Thickness(0, 0, 6, 4), Watermark = Loc.T("Git.LogSearch") };
+    // A wider gap after the branch: which commits, then how they are filtered.
+    private readonly ComboBox _branch = new() { MinWidth = 150, Margin = new Thickness(0, 0, 18, 4) };
+    private BranchChoice? _currentItem;
+    private readonly BranchChoice _allBranches = new(Loc.T("Git.LogBranchAll"), null, false);
+
+    /// <summary>An item of the branch list: all branches (no ref), a branch or tag, or HEAD on no branch.</summary>
+    internal sealed record BranchChoice(string Text, GitRef? Ref, bool Current)
+    {
+        public override string ToString() => Text;
+    }
+    /// <summary>The current branch is chosen (by default): after a checkout the log follows the new one.</summary>
+    private bool _followHead = true;
+    private readonly TextBox _search = new() { Width = 200, Margin = new Thickness(0, 0, 4, 4), Watermark = Loc.T("Git.LogSearch") };
+    private readonly ComboBox _field = new() { Margin = new Thickness(0, 0, 6, 4) };
     private readonly TextBox _path = new() { Width = 220, Margin = new Thickness(0, 0, 6, 4), Watermark = Loc.T("Git.LogPath") };
     private readonly CalendarDatePicker _since = new() { Width = 130, Margin = new Thickness(0, 0, 4, 4), Watermark = Loc.T("Git.LogSince") };
     private readonly CalendarDatePicker _until = new() { Width = 130, Margin = new Thickness(0, 0, 6, 4), Watermark = Loc.T("Git.LogUntil") };
     private readonly Button _clear = new() { Content = Loc.T("Git.LogClear"), Margin = new Thickness(0, 0, 0, 4) };
+    private readonly Button _smaller = new() { Content = "A−", Margin = new Thickness(12, 0, 4, 4) };
+    private readonly Button _larger = new() { Content = "A+", Margin = new Thickness(0, 0, 0, 4) };
     private bool _settingFilters;
     private Avalonia.Threading.DispatcherTimer? _typing;
     private readonly ListBox _commits = TableList();
     private readonly ListBox _files = TableList();
     private readonly Grid _fields = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(10, 8, 10, 6) };
     private readonly Border _rule = new Border { Height = 1, Margin = new Thickness(10, 0), IsVisible = false }.Res(Border.BackgroundProperty, "BorderSubtleBrush");
-    private readonly SelectableTextBlock _message = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 8), FontSize = TextSize };
+    private readonly SelectableTextBlock _message = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 8) };
     private string _shownDetails = "";
     private readonly TextBlock _commitStatus = Status();
     private readonly TextBlock _fileStatus = Status();
@@ -61,14 +83,14 @@ internal sealed class GitLogWindow : Window
     {
         Root = root;
         _main = main;
+        _settings = main?.Settings;
+        _textSize = Math.Clamp(_settings?.GitLogFontSize ?? DefaultTextSize, MinTextSize, MaxTextSize);
+        _commitDate = _settings?.GitLogCommitDate == true;
         _query = new GitLogQuery(Path: path);
         // The editor's font everywhere: hashes, dates and counts line up, and the log looks like the rest of the editor.
         _font = main?.Editor.FontFamily ?? new FontFamily(AppSettings.DefaultFontFamily);
-        double ch = CharWidth(_font);
-        string Cols(params int[] chars) => string.Join(",", chars.Select(c => ((int)Math.Ceiling(c * ch + 10)).ToString())) + ",*";
-        _textColumns = Cols(8, 16, 18, 13);
+        ComputeColumns();
         _commitColumns = "0," + _textColumns;
-        _fileColumns = Cols(14, 11);
         FontFamily = _font;
         Title = Loc.T("Git.LogTitle", root);
         Width = 1050;
@@ -89,14 +111,21 @@ internal sealed class GitLogWindow : Window
         ToolTip.SetTip(_commits, Loc.T("Git.LogCompareTip"));
 
         _commitHeader = Header(_commitColumns,
-            "", Loc.T("Git.LogHash"), Loc.T("Panel.ByDate"), Loc.T("Git.LogAuthor"), Loc.T("Git.LogChanges"), Loc.T("Git.LogSubject"));
+            "", Loc.T("Git.LogHash"), DateHeader, Loc.T("Git.LogAuthor"), Loc.T("Git.LogChanges"), Loc.T("Git.LogSubject"));
+        // The date column switches between the author's date and the commit's (TortoiseGit has both).
+        _dateHeader = (TextBlock)_commitHeader.Children[2];
+        _dateHeader.Cursor = new Cursor(StandardCursorType.Hand);
+        _dateHeader.Background = Brushes.Transparent;
+        ToolTip.SetTip(_dateHeader, Loc.T("Git.LogDateTip"));
+        _dateHeader.PointerPressed += (_, e) => { ShowCommitDate = !ShowCommitDate; e.Handled = true; };
         var top = Section(_commits, _commitStatus, _commitHeader);
         DockPanel.SetDock(_loadMore, Dock.Bottom);
         top.Children.Insert(0, _loadMore);
         var filters = FilterBar();
         DockPanel.SetDock(filters, Dock.Top);
         top.Children.Insert(1, filters);
-        var files = Section(_files, _fileStatus, Header(_fileColumns, Loc.T("Git.LogChange"), Loc.T("Git.LogLines"), Loc.T("Git.LogFile")));
+        _fileHeader = Header(_fileColumns, Loc.T("Git.LogChange"), Loc.T("Git.LogLines"), Loc.T("Git.LogFile"));
+        var files = Section(_files, _fileStatus, _fileHeader);
         var details = new Border { Child = new ScrollViewer { Content = new StackPanel { Children = { _fields, _rule, _message } } } }
             .Res(BackgroundProperty, "EditorBrush");
         var bottom = new Grid { ColumnDefinitions = new ColumnDefinitions("3*,5,2*") };
@@ -111,7 +140,20 @@ internal sealed class GitLogWindow : Window
             .Res(BackgroundProperty, "BorderSubtleBrush");
         Grid.SetRow(splitter, 1);
         Grid.SetRow(bottom, 2);
-        Content = new Grid { RowDefinitions = new RowDefinitions("3*,5,3*"), Margin = new Thickness(8), Children = { top, splitter, bottom } };
+        // The lists and details in their own font size; the filter bar keeps the window's.
+        Content = _content = new Grid { RowDefinitions = new RowDefinitions("3*,5,3*"), Margin = new Thickness(8), Children = { top, splitter, bottom } };
+        Avalonia.Controls.Documents.TextElement.SetFontSize(_content, _textSize);
+        filters[!FontSizeProperty] = this[!FontSizeProperty];
+        AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.Delta.Y == 0) return;
+            SetTextSize(_textSize + Math.Sign(e.Delta.Y));
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        _smaller.Click += (_, _) => SetTextSize(_textSize - 1);
+        _larger.Click += (_, _) => SetTextSize(_textSize + 1);
+        ToolTip.SetTip(_smaller, Loc.T("Git.LogFontSmaller"));
+        ToolTip.SetTip(_larger, Loc.T("Git.LogFontLarger"));
 
         _files.ContextMenu = FileMenu();
         _commits.ContextMenu = CommitMenu();
@@ -121,7 +163,7 @@ internal sealed class GitLogWindow : Window
         };
         _files.DoubleTapped += (_, _) => { if (SelectedFile is { } f) _ = ShowChangesAsync(f); };
         _files.KeyDown += (_, e) => { if (e.Key == Key.Enter && SelectedFile is { } f) { _ = ShowChangesAsync(f); e.Handled = true; } };
-        _commits.SelectionChanged += async (_, _) => await LoadSelectionAsync(root);
+        _commits.SelectionChanged += async (_, _) => { if (!_refreshing) await LoadSelectionAsync(root); };
         _loadMore.Click += async (_, _) => await LoadCommitsAsync(root, more: true);
         Opened += async (_, _) =>
         {
@@ -136,7 +178,85 @@ internal sealed class GitLogWindow : Window
             _lifetime.Cancel();
             _lifetime.Dispose();
         };
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) { Close(); e.Handled = true; } };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { Close(); e.Handled = true; }
+            else if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.OemPlus or Key.Add) { SetTextSize(_textSize + 1); e.Handled = true; }
+            else if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.OemMinus or Key.Subtract) { SetTextSize(_textSize - 1); e.Handled = true; }
+            else if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.D0 or Key.NumPad0) { SetTextSize(DefaultTextSize); e.Handled = true; }
+        };
+    }
+
+    /// <summary>Column widths for the font and its size: hash, date, author and size as wide as their text.</summary>
+    private void ComputeColumns()
+    {
+        double ch = CharWidth(_font, _textSize);
+        string Cols(params int[] chars) => string.Join(",", chars.Select(c => ((int)Math.Ceiling(c * ch + 10)).ToString())) + ",*";
+        _textColumns = Cols(8, 16, 18, 13);
+        _fileColumns = Cols(14, 11);
+    }
+
+    internal double TextSize => _textSize;
+
+    /// <summary>The font size of the lists and details (kept in the settings); the columns follow it.</summary>
+    internal void SetTextSize(double size)
+    {
+        size = Math.Clamp(Math.Round(size * 2) / 2, MinTextSize, MaxTextSize);
+        if (size == _textSize) return;
+        _textSize = size;
+        Avalonia.Controls.Documents.TextElement.SetFontSize(_content, size);
+        ComputeColumns();
+        UpdateCommitColumns();
+        _fileHeader.ColumnDefinitions = new ColumnDefinitions(_fileColumns);
+        foreach (var chip in _fields.GetLogicalDescendants().OfType<TextBlock>().Where(t => t.Classes.Contains("chip")))
+            chip.FontSize = ChipSize;
+        RebuildRows();
+        if (_settings is { } settings)
+        {
+            settings.GitLogFontSize = size;
+            SettingsStore.Save(settings);
+        }
+    }
+
+    private double ChipSize => _textSize - 1.5;
+
+    private string DateHeader => Loc.T(_commitDate ? "Git.LogCommitDate" : "Git.LogAuthorDate") + " ⇄";
+
+    /// <summary>The date column shows the commit's date (when it was made in this form) instead of the author's.</summary>
+    internal bool ShowCommitDate
+    {
+        get => _commitDate;
+        set
+        {
+            if (_commitDate == value) return;
+            _commitDate = value;
+            _dateHeader.Text = DateHeader;
+            RebuildRows();
+            if (_settings is { } settings)
+            {
+                settings.GitLogCommitDate = value;
+                SettingsStore.Save(settings);
+            }
+        }
+    }
+
+    /// <summary>The rows again (new column widths or dates), keeping the selection and without loading it again.</summary>
+    private void RebuildRows()
+    {
+        _refreshing = true;
+        try
+        {
+            var selected = _commits.SelectedItems?.OfType<GitCommit>().ToList() ?? [];
+            var file = _files.SelectedItem;
+            var files = _files.ItemsSource;
+            _commits.ItemsSource = _loaded.ToList();
+            _commits.SelectedItems?.Clear();
+            foreach (var c in selected) _commits.SelectedItems?.Add(c);
+            _files.ItemsSource = null;
+            _files.ItemsSource = files;
+            _files.SelectedItem = file;
+        }
+        finally { _refreshing = false; }
     }
 
     public string Root { get; }
@@ -321,10 +441,17 @@ internal sealed class GitLogWindow : Window
         return string.Join(Environment.NewLine, list.Take(10).Select(c => $"{c.ShortHash} {c.Subject}")) + (list.Count > 10 ? Environment.NewLine + "…" : "");
     }
 
-    private SelectableTextBlock Caption(GitCommit commit) => new SelectableTextBlock
+    /// <summary>The commit a command acts on, as in the log: its hash in amber, its subject in bold.</summary>
+    internal SelectableTextBlock Caption(GitCommit commit)
     {
-        Text = $"{commit.ShortHash} {commit.Subject}", TextWrapping = TextWrapping.Wrap, FontFamily = _font,
-    }.Res(TextBlock.ForegroundProperty, "TextDimBrush");
+        var caption = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap, FontFamily = _font };
+        caption.Inlines!.Add(new Avalonia.Controls.Documents.Run(commit.ShortHash + " ")
+            .Res(Avalonia.Controls.Documents.TextElement.ForegroundProperty, "IconAmberBrush"));
+        caption.Inlines.Add(new Avalonia.Controls.Documents.Run(commit.Subject) { FontWeight = FontWeight.SemiBold });
+        return caption;
+    }
+
+
 
     /// <summary>A command that can change the files: through the main window (unsaved documents, reloading, the Git tab).</summary>
     private async Task RunAsync(string name, Func<Task<GitService.Result>> command)
@@ -473,20 +600,35 @@ internal sealed class GitLogWindow : Window
 
     internal GitLogQuery Query => _query;
 
-    private WrapPanel FilterBar()
+    private DockPanel FilterBar()
     {
-        _branch.Items.Add(new ComboBoxItem { Content = Loc.T("Git.LogBranchCurrent") });
-        _branch.Items.Add(new ComboBoxItem { Content = Loc.T("Git.LogBranchAll") });
-        _branch.SelectedIndex = 0;
-        _field.Items.Add(Loc.T("Git.LogFieldMessage"));
-        _field.Items.Add(Loc.T("Git.LogAuthor"));
-        _field.Items.Add(Loc.T("Git.LogHash"));
+        // The current branch is marked like HEAD in the list: its name, then a blue "HEAD" label (bold text did not
+        // stand out in a proportional font).
+        _branch.ItemTemplate = new FuncDataTemplate<BranchChoice?>((choice, _) =>
+        {
+            if (choice is null) return null;
+            var text = new TextBlock { Text = choice.Text, VerticalAlignment = VerticalAlignment.Center };
+            if (!choice.Current) return text;
+            var head = Chips([new GitRef("HEAD", GitRefKind.Head)], wrap: false);
+            head.Margin = new Thickness(8, 0, 0, 0);
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Children = { text, head } };
+            ToolTip.SetTip(row, Loc.T("Git.LogBranchCurrent"));
+            return row;
+        });
+        _branch.Items.Add(_allBranches);
+        _field.Items.Add(Loc.T("Git.LogInMessage"));
+        _field.Items.Add(Loc.T("Git.LogInAuthor"));
+        _field.Items.Add(Loc.T("Git.LogInHash"));
         _field.SelectedIndex = 0;
         _path.Text = _query.Path ?? "";
         ToolTip.SetTip(_search, Loc.T("Git.LogSearch"));
         ToolTip.SetTip(_path, Loc.T("Git.LogPath"));
 
-        _branch.SelectionChanged += (_, _) => { if (!_settingFilters) _ = ApplyFiltersAsync(); };
+        _branch.SelectionChanged += (_, _) =>
+        {
+            _followHead = _branch.SelectedItem is null || ReferenceEquals(_branch.SelectedItem, _currentItem);
+            if (!_settingFilters) _ = ApplyFiltersAsync();
+        };
         _field.SelectionChanged += (_, _) => { if (!_settingFilters && !string.IsNullOrEmpty(_search.Text)) _ = ApplyFiltersAsync(); };
         _since.SelectedDateChanged += (_, _) => { if (!_settingFilters) _ = ApplyFiltersAsync(); };
         _until.SelectedDateChanged += (_, _) => { if (!_settingFilters) _ = ApplyFiltersAsync(); };
@@ -510,14 +652,18 @@ internal sealed class GitLogWindow : Window
             _settingFilters = true;
             _search.Text = _path.Text = "";
             _since.SelectedDate = _until.SelectedDate = null;
-            _branch.SelectedIndex = 0;
+            _branch.SelectedItem = _currentItem;
             _settingFilters = false;
             _ = ApplyFiltersAsync();
         };
-        var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 2), Children = { _branch, _field, _search, _path, _since, _until, _clear } };
+        // The filters, and at the right edge how the log is shown (its font size).
+        var view = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Children = { _smaller, _larger } };
+        DockPanel.SetDock(view, Dock.Right);
+        var filters = new WrapPanel { Children = { _branch, _search, _field, _path, _since, _until, _clear } };
+        var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 2), Children = { view, filters } };
         // Fluent gives text boxes, combo boxes, date pickers and buttons different minimum heights and paddings;
         // one height and centred text make the bar one even row.
-        foreach (var control in bar.Children.OfType<TemplatedControl>())
+        foreach (var control in FilterControls.OfType<TemplatedControl>())
         {
             control.Height = FilterHeight;
             control.MinHeight = 0;
@@ -544,29 +690,48 @@ internal sealed class GitLogWindow : Window
 
     internal const double FilterHeight = 28;
 
-    internal IEnumerable<Control> FilterControls => [_branch, _field, _search, _path, _since, _until, _clear];
+    internal IEnumerable<Control> FilterControls => [_branch, _search, _field, _path, _since, _until, _clear, _smaller, _larger];
+
+    internal ComboBox BranchBox => _branch;
 
     /// <summary>
-    /// The branches and tags to choose from, after "Current branch" and "All branches"; listed again after a command,
-    /// when the chosen one stays chosen while it exists (else: the current branch).
+    /// The branches and tags to choose from, after "All branches"; the current branch (or HEAD, when it is on no
+    /// branch) marked "HEAD", chosen by default, and in the title bar. Listed again after a command: the chosen ref
+    /// stays chosen while it exists, and the current branch follows a checkout.
     /// </summary>
     private async Task LoadBranchesAsync()
     {
         var refs = await GitService.RefsAsync(Root, _lifetime.Token);
+        string? current = await GitService.CurrentBranchAsync(Root, _lifetime.Token);
         if (_closed) return;
-        string? chosen = ((_branch.SelectedItem as ComboBoxItem)?.Tag as GitRef)?.FullName;
+        bool all = _branch.SelectedIndex == 0 && !_followHead;
+        string? chosen = _followHead || all ? null : (_branch.SelectedItem as BranchChoice)?.Ref?.FullName;
+        BranchChoice? again = null;
+        Title = current is null ? Loc.T("Git.LogTitle", Root) + " — " + Loc.T("Git.LogDetachedHead") : Loc.T("Git.LogTitleBranch", Root, current);
         _settingFilters = true;
         try
         {
-            int index = _branch.SelectedIndex;
-            while (_branch.Items.Count > 2) _branch.Items.RemoveAt(2);
+            while (_branch.Items.Count > 1) _branch.Items.RemoveAt(1);
+            _currentItem = null;
+            BranchChoice Item(string text, GitRef r, bool isCurrent)
+            {
+                var item = new BranchChoice(text, r, isCurrent);
+                if (isCurrent) _currentItem = item;
+                _branch.Items.Add(item);
+                return item;
+            }
+            if (current is null) Item(Loc.T("Git.LogDetachedHead"), new GitRef("HEAD", GitRefKind.Head), true);
             foreach (var r in refs)
-                _branch.Items.Add(new ComboBoxItem { Content = r.Kind == GitRefKind.Tag ? "tag: " + r.Name : r.Name, Tag = r });
-            int again = chosen is null ? index : refs.ToList().FindIndex(r => r.FullName == chosen) is var i and >= 0 ? i + 2 : 0;
-            _branch.SelectedIndex = again;
+            {
+                var item = Item(r.Kind == GitRefKind.Tag ? "tag: " + r.Name : r.Name, r, r.Kind == GitRefKind.Branch && r.Name == current);
+                if (chosen is not null && r.FullName == chosen) again = item;
+            }
+            if (all) _branch.SelectedIndex = 0;
+            else _branch.SelectedItem = again ?? _currentItem;
         }
         finally { _settingFilters = false; }
-        if (chosen is not null && _branch.SelectedIndex == 0) await ApplyFiltersAsync();
+        // The chosen ref is gone (deleted): the current branch is listed instead.
+        if (chosen is not null && again is null) await ApplyFiltersAsync();
     }
 
     /// <summary>Reads the filters; a new query lists the commits again. A hash (field "Commit") selects that commit instead.</summary>
@@ -575,10 +740,11 @@ internal sealed class GitLogWindow : Window
         if (_closed) return;
         string text = (_search.Text ?? "").Trim();
         bool byHash = _field.SelectedIndex == 2;
-        var selected = _branch.SelectedItem as ComboBoxItem;
+        // The current branch is HEAD: after a checkout it is the new one.
+        var selected = _branch.SelectedItem as BranchChoice;
         var query = new GitLogQuery(
-            Revision: (selected?.Tag as GitRef)?.FullName,
-            AllBranches: _branch.SelectedIndex == 1,
+            Revision: selected is null || selected.Current ? null : selected.Ref?.FullName,
+            AllBranches: _branch.SelectedIndex == 0,
             Text: byHash || text.Length == 0 ? null : text,
             Field: _field.SelectedIndex == 1 ? GitLogField.Author : GitLogField.Message,
             Path: string.IsNullOrWhiteSpace(_path.Text) ? null : _path.Text.Trim(),
@@ -724,7 +890,7 @@ internal sealed class GitLogWindow : Window
         return Row(_commitColumns,
             graph,
             Cell(commit.ShortHash, "IconAmberBrush"),
-            Cell(commit.Date.LocalDateTime.ToString("yyyy-MM-dd HH:mm"), "DimTextBrush"),
+            Cell((_commitDate ? commit.CommitDate ?? commit.Date : commit.Date).LocalDateTime.ToString("yyyy-MM-dd HH:mm"), "DimTextBrush"),
             Cell(commit.Author),
             stat,
             subjectCell);
@@ -760,7 +926,7 @@ internal sealed class GitLogWindow : Window
     }
 
     /// <summary>Branches and tags as small framed labels: HEAD blue, local branches green, remote violet, tags amber.</summary>
-    private static Panel Chips(IReadOnlyList<GitRef> refs, bool wrap)
+    private Panel Chips(IReadOnlyList<GitRef> refs, bool wrap)
     {
         Panel panel = wrap ? new WrapPanel() : new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var r in refs)
@@ -773,7 +939,7 @@ internal sealed class GitLogWindow : Window
                 GitRefKind.Tag => "IconAmberBrush",
                 _ => "DimTextBrush",
             };
-            var text = new TextBlock { Text = r.Name, FontSize = TextSize - 1.5, VerticalAlignment = VerticalAlignment.Center }
+            var text = new TextBlock { Text = r.Name, FontSize = ChipSize, VerticalAlignment = VerticalAlignment.Center, Classes = { "chip" } }
                 .Res(TextBlock.ForegroundProperty, brush);
             panel.Children.Add(new Border
             {
@@ -796,15 +962,15 @@ internal sealed class GitLogWindow : Window
     };
 
     /// <summary>The width of one character of the (monospace) font, for columns as wide as their text.</summary>
-    private static double CharWidth(FontFamily font)
+    private static double CharWidth(FontFamily font, double size)
     {
         try
         {
             var text = new FormattedText("0123456789", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                new Typeface(font), TextSize, null);
-            return text.Width > 0 ? text.Width / 10 : TextSize * 0.6;
+                new Typeface(font), size, null);
+            return text.Width > 0 ? text.Width / 10 : size * 0.6;
         }
-        catch (Exception) { return TextSize * 0.6; }
+        catch (Exception) { return size * 0.6; }
     }
 
     private static string FileStatus(string status) => status[0] switch
@@ -815,7 +981,7 @@ internal sealed class GitLogWindow : Window
 
     private static ListBox TableList()
     {
-        var list = new ListBox { FontSize = TextSize };
+        var list = new ListBox();
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         list.Styles.Add(new Style(x => x.OfType<ListBoxItem>())
         {
@@ -857,7 +1023,7 @@ internal sealed class GitLogWindow : Window
     /// <summary>A table cell: one line, cut with an ellipsis (the whole text in its tooltip), optionally coloured.</summary>
     private static TextBlock Cell(string text, string? brush = null)
     {
-        var cell = new TextBlock { Text = text, FontSize = TextSize, TextTrimming = TextTrimming.CharacterEllipsis };
+        var cell = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis };
         ToolTip.SetTip(cell, text);
         return brush is null ? cell : cell.Res(TextBlock.ForegroundProperty, brush);
     }
@@ -865,7 +1031,7 @@ internal sealed class GitLogWindow : Window
     /// <summary>A value in the details: selectable (a hash can be copied), wrapped.</summary>
     private static SelectableTextBlock Value(string text, string? brush = null)
     {
-        var value = new SelectableTextBlock { Text = text, FontSize = TextSize, TextWrapping = TextWrapping.Wrap };
+        var value = new SelectableTextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
         return brush is null ? value : value.Res(TextBlock.ForegroundProperty, brush);
     }
 

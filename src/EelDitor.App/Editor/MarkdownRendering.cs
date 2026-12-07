@@ -526,6 +526,22 @@ public sealed class MarkdownView : IDisposable
             ? render.Images.Where(im => im.End <= line.Length && ImageCache.Load(BaseDirectory, im.Path) is not null).ToList()
             : [];
 
+    /// <summary>
+    /// The character references on the line shown as their characters (<c>&amp;amp;</c> as "&amp;"): outside tables
+    /// (whose grid and cell editor show the text as written) and not in the cell editor.
+    /// </summary>
+    internal IReadOnlyList<Entity> ShownEntities(DocumentLine line) => ShownEntities(line, Model.GetLine(line.LineNumber - 1));
+
+    private List<Entity> ShownEntities(DocumentLine line, LineRender render) =>
+        render.Entities.Count != 0 && PreviewsImagesOn(line) ? render.Entities.Where(e => e.End <= line.Length).ToList() : [];
+
+    /// <summary>
+    /// What the editing keys treat as one character on the line: images shown as previews and references shown as
+    /// their characters, from their start to their end.
+    /// </summary>
+    internal IReadOnlyList<(int Start, int End)> Units(DocumentLine line) =>
+        [.. PreviewImages(line).Select(im => (im.Start, im.End)), .. ShownEntities(line).Select(e => (e.Start, e.End))];
+
     /// <summary>Grid layout of a table, recomputed when the model or the available width changes.</summary>
     internal TableGridLayout? GridLayout(MarkdownTable table) => _grid.Layout(table);
 
@@ -937,27 +953,34 @@ public sealed class MarkdownView : IDisposable
 
     /// <summary>
     /// How the line is shown. An image drawn as its preview shows nothing of its text: all of it is hidden but its
-    /// last character, ")", which the preview is drawn in place of. So the caret, the arrows and the editing commands,
-    /// which go by the hidden ranges, treat it as one character, as it looks.
+    /// last character, ")", which the preview is drawn in place of. A character reference (<c>&amp;copy;</c>) is
+    /// hidden the same way but its ";", drawn as the character it stands for. So the caret, the arrows and the editing
+    /// commands, which go by the hidden ranges, treat each as one character, as it looks.
     /// </summary>
     public LineRender RenderFor(DocumentLine line)
     {
         var render = Model.GetLine(line.LineNumber - 1);
-        if (render.Images.Count == 0 || PreviewImages(line, render) is not { Count: > 0 } images) return render;
-        string key = string.Join(",", images.Select(im => im.Start));
+        if (render.Images.Count == 0 && render.Entities.Count == 0) return render;
+        var images = PreviewImages(line, render);
+        var entities = ShownEntities(line, render);
+        if (images.Count == 0 && entities.Count == 0) return render;
+        string key = string.Join(",", images.Select(im => im.Start)) + "|" + entities.Count;
         if (_shownImages.TryGetValue(render, out var hit) && hit.Item1 == key) return hit.Item2;
         var shown = new LineRender
         {
             Kind = render.Kind, HeadingLevel = render.HeadingLevel, TaskColumn = render.TaskColumn, TaskStart = render.TaskStart,
             TaskChecked = render.TaskChecked, FootnoteDefinition = render.FootnoteDefinition, TableIndex = render.TableIndex,
+            CommentContinues = render.CommentContinues,
         };
         shown.Hidden.AddRange(render.Hidden.Where(h => !images.Any(im => h.Start >= im.Start && h.Start < im.End))
             .Concat(images.Select(im => new HiddenRange(im.Start, im.End - 1 - im.Start)))
+            .Concat(entities.Select(e => new HiddenRange(e.Start, e.Length - 1)))
             .OrderBy(h => h.Start));
         shown.Styles.AddRange(render.Styles.Where(s => !images.Any(im => s.Start >= im.Start && s.Start < im.End)));
         shown.Paddings.AddRange(render.Paddings);
         shown.Images.AddRange(render.Images);
         shown.Breaks.AddRange(render.Breaks);
+        shown.Entities.AddRange(render.Entities);
         _shownImages.AddOrUpdate(render, Tuple.Create(key, shown));
         return shown;
     }
@@ -1227,8 +1250,19 @@ internal sealed class MarkdownColorizer(MarkdownView view, EditorPalette palette
             case MdLineKind.Code:
                 Change(o, o + line.Length, el => el.TextRunProperties.SetForegroundBrush(Palette.CodeForeground));
                 return;
-            case MdLineKind.TableSeparator:
+            case MdLineKind.TableSeparator or MdLineKind.MathDelimiter:
                 Change(o, o + line.Length, el => el.TextRunProperties.SetForegroundBrush(Palette.Dim));
+                return;
+            case MdLineKind.Math or MdLineKind.Comment:
+                // A math block shows its TeX in the math style; a comment over several lines is dimmed.
+                bool math = render.Kind == MdLineKind.Math;
+                Change(o, o + line.Length, el =>
+                {
+                    var p = el.TextRunProperties;
+                    p.SetForegroundBrush(math ? Palette.CodeForeground : Palette.Dim);
+                    var tf = p.Typeface;
+                    p.SetTypeface(new Typeface(tf.FontFamily, FontStyle.Italic, tf.Weight, tf.Stretch));
+                });
                 return;
         }
 
@@ -1248,11 +1282,19 @@ internal sealed class MarkdownColorizer(MarkdownView view, EditorPalette palette
                 if (weight != tf.Weight || fontStyle != tf.Style)
                     p.SetTypeface(new Typeface(tf.FontFamily, fontStyle, weight, tf.Stretch));
                 if (style.HasFlag(MdStyle.Strike)) p.SetTextDecorations(TextDecorations.Strikethrough);
-                if (style.HasFlag(MdStyle.Code))
+                if (style.HasFlag(MdStyle.Code) || style.HasFlag(MdStyle.Kbd))
                 {
                     p.SetForegroundBrush(Palette.CodeForeground);
                     el.BackgroundBrush = Palette.CodeBackground;
                 }
+                // Math: its TeX source, italic in the code colour; comments and block tags dimmed.
+                if (style.HasFlag(MdStyle.Math) || style.HasFlag(MdStyle.Comment))
+                {
+                    p.SetForegroundBrush(style.HasFlag(MdStyle.Math) ? Palette.CodeForeground : Palette.Dim);
+                    var t = p.Typeface;
+                    p.SetTypeface(new Typeface(t.FontFamily, FontStyle.Italic, t.Weight, t.Stretch));
+                }
+                if (style.HasFlag(MdStyle.HtmlTag)) p.SetForegroundBrush(Palette.Dim);
                 if (style.HasFlag(MdStyle.Link))
                 {
                     p.SetForegroundBrush(Palette.Accent);
@@ -1336,19 +1378,37 @@ internal sealed class MarkdownColorizer(MarkdownView view, EditorPalette palette
 /// Task boxes (<c>[ ]</c>/<c>[x]</c> drawn as ☐/☑, clicking toggles them) and image previews (drawn in place
 /// of the hidden <c>](path)</c>). Images are loaded from local files only, never from the network.
 /// </summary>
+/// <summary>How large images are drawn: 100%, 75%, 50%, or a thumbnail within 64×64.</summary>
+public enum ImageScale { Large, Medium, Small, Thumbnail }
+
 internal sealed class WidgetGenerator(MarkdownView view) : VisualLineElementGenerator
 {
-    private readonly record struct Spec(int Offset, int Length, int LineNumber, bool Task, bool Checked, string? Path, string Alt = "");
+    private readonly record struct Spec(int Offset, int Length, int LineNumber, bool Task, bool Checked, string? Path, string Alt = "", string? Text = null);
 
     private readonly List<Spec> _specs = [];
 
+    /// <summary>How large images are drawn, for every Markdown view (View → Images; kept in the settings).</summary>
+    public static ImageScale Scale { get; set; } = ImageScale.Large;
+
+    /// <summary>The largest side of a thumbnail, in device-independent pixels.</summary>
+    public const double ThumbnailSize = 64;
+
     /// <summary>
-    /// The size an image is drawn at: its own pixels on the screen (100%, as an image viewer shows it), made smaller
-    /// only to fit the width of the view.
+    /// The size an image is drawn at: its own pixels on the screen (100%, as an image viewer shows it), 75% or 50% of
+    /// that, or a thumbnail within 64×64 (never enlarged); always the same proportions, and made smaller to fit the
+    /// width of the view.
     /// </summary>
-    internal static Size ImageSize(PixelSize pixels, double scaling, double viewWidth)
+    internal static Size ImageSize(PixelSize pixels, double scaling, double viewWidth, ImageScale scale = ImageScale.Large)
     {
         double w = pixels.Width / scaling, h = pixels.Height / scaling;
+        double factor = scale switch
+        {
+            ImageScale.Medium => 0.75,
+            ImageScale.Small => 0.5,
+            ImageScale.Thumbnail => Math.Min(1, Math.Min(ThumbnailSize / w, ThumbnailSize / h)),
+            _ => 1,
+        };
+        (w, h) = (w * factor, h * factor);
         if (viewWidth > 0 && w > viewWidth) (w, h) = (viewWidth, h * viewWidth / w);
         return new Size(w, h);
     }
@@ -1372,6 +1432,10 @@ internal sealed class WidgetGenerator(MarkdownView view) : VisualLineElementGene
         // before it are hidden. Elements of one column must cover one character (see WholeElement).
         foreach (var image in view.PreviewImages(line))
             _specs.Add(new Spec(line.Offset + image.End - 1, 1, line.LineNumber, false, false, image.Path, image.Alt));
+        // A character reference: its ";" is drawn as the character (the rest is hidden markup).
+        foreach (var entity in view.ShownEntities(line))
+            _specs.Add(new Spec(line.Offset + entity.End - 1, 1, line.LineNumber, false, false, null, Text: entity.Text));
+        _specs.Sort((a, b) => a.Offset.CompareTo(b.Offset));
     }
 
     public override int GetFirstInterestedOffset(int startOffset)
@@ -1387,11 +1451,12 @@ internal sealed class WidgetGenerator(MarkdownView view) : VisualLineElementGene
         {
             if (s.Offset != offset) continue;
             if (s.Task) return new TaskBoxElement(s.Length, s.Checked, view.Palette);
+            if (s.Text is not null) return new FormattedTextElement(s.Text, 1);
             if (ImageCache.Load(view.BaseDirectory, s.Path!) is not { } bitmap) return null; // the hidden generator hides the tail
             var tv = CurrentContext.TextView;
             const double margin = 2;
             double scaling = TopLevel.GetTopLevel(tv)?.RenderScaling ?? 1;
-            var size = ImageSize(bitmap.PixelSize, scaling, tv.Bounds.Width - 2 * margin - tv.WideSpaceWidth);
+            var size = ImageSize(bitmap.PixelSize, scaling, tv.Bounds.Width - 2 * margin - tv.WideSpaceWidth, Scale);
             var image = new Image
             {
                 Source = bitmap,
@@ -1913,14 +1978,15 @@ internal sealed class TableRowRun(TextRunProperties properties, double charWidth
                     string run = text.Text[k..j].Replace('\t', ' ');
                     int width = TextWidth.Of(run);
                     bool isBold = kind == MdLineKind.TableHeader || style.HasFlag(MdStyle.Bold);
-                    var face = Face(style.HasFlag(MdStyle.Italic) || style.HasFlag(MdStyle.Image) ? FontStyle.Italic : tf.Style,
-                        isBold ? FontWeight.Bold : tf.Weight);
-                    IBrush brush = style.HasFlag(MdStyle.Code) ? palette.CodeForeground
+                    var face = Face(style.HasFlag(MdStyle.Italic) || style.HasFlag(MdStyle.Image) || style.HasFlag(MdStyle.Math)
+                        || style.HasFlag(MdStyle.Comment) ? FontStyle.Italic : tf.Style, isBold ? FontWeight.Bold : tf.Weight);
+                    IBrush brush = style.HasFlag(MdStyle.Code) || style.HasFlag(MdStyle.Kbd) || style.HasFlag(MdStyle.Math) ? palette.CodeForeground
                         : style.HasFlag(MdStyle.Link) || style.HasFlag(MdStyle.Footnote) ? palette.Accent
-                        : style.HasFlag(MdStyle.TaskDone) || style.HasFlag(MdStyle.Image) ? palette.Dim
+                        : style.HasFlag(MdStyle.TaskDone) || style.HasFlag(MdStyle.Image) || style.HasFlag(MdStyle.Comment)
+                            || style.HasFlag(MdStyle.HtmlTag) ? palette.Dim
                         : textBrush;
                     var rect = new Rect(x * charWidth, y, width * charWidth, lineHeight);
-                    if (style.HasFlag(MdStyle.Code)) fills.Add((palette.CodeBackground, rect));
+                    if (style.HasFlag(MdStyle.Code) || style.HasFlag(MdStyle.Kbd)) fills.Add((palette.CodeBackground, rect));
                     if (style.HasFlag(MdStyle.Highlight)) fills.Add((palette.Highlight, rect));
                     // Sub- and superscripts: smaller and shifted, but in their own cells, so the grid stays aligned.
                     bool sub = style.HasFlag(MdStyle.Subscript), sup = style.HasFlag(MdStyle.Superscript);

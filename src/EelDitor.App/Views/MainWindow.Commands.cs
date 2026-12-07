@@ -211,6 +211,7 @@ public partial class MainWindow
 
     /// <summary>Runs a command by id (tests).</summary>
     internal void RunCommand(string id) => _commands[id].Execute();
+    internal bool IsCommandChecked(string id) => _commands[id].IsChecked?.Invoke() == true;
 
     /// <summary>Whether a command is enabled now (tests).</summary>
     internal bool CommandCanExecute(string id) => _commands[id].CanExecute?.Invoke() ?? true;
@@ -375,7 +376,7 @@ public partial class MainWindow
 
         // View
         Add("view.wrap", "Menu.View.WordWrap", ToggleWordWrap, ["Alt+Z"], () => CanToggleWrap,
-            isChecked: () => CanToggleWrap && (_active is { IsLarge: false } && _markdown is not { Csv: not null } ? Editor.WordWrap : _settings.WordWrap));
+            isChecked: () => CanToggleWrap && (_active is { IsLarge: false } && _markdown is not { Csv: not null } ? Editor.WordWrap : _settings.WordWrap), tooltipKey: "Menu.View.WordWrapTip");
         Add("view.whitespace", "Menu.View.ShowWhitespace", () => SetWhitespace(!ShowsSpaces, ShowsEndOfLine), null, () => true, () => ShowsSpaces);
         Add("view.eol", "Menu.View.ShowEol", () => SetWhitespace(ShowsSpaces, !ShowsEndOfLine), null, () => true, () => ShowsEndOfLine);
         Add("view.allChars", "Menu.View.ShowAll", ToggleAllCharacters, ["Ctrl+Shift+8"], () => _active is not null || _diffView is not null,
@@ -471,6 +472,8 @@ public partial class MainWindow
         Add("view.swapPanes", "Menu.View.SwapPanes", SwapSplitEditors, null, () => _secondaryEditor is not null && _active is not null);
         Add("view.splitAcross", "Menu.View.SplitAcross", () => SetSplitStacked(false), null, isChecked: () => !_settings.SplitStacked);
         Add("view.splitStacked", "Menu.View.SplitStacked", () => SetSplitStacked(true), null, isChecked: () => _settings.SplitStacked);
+        foreach (var (scale, name) in new[] { (ImageScale.Large, "Large"), (ImageScale.Medium, "Medium"), (ImageScale.Small, "Small"), (ImageScale.Thumbnail, "Thumbnail") })
+            Add("view.images" + name, "Menu.View.Images" + name, () => SetImageScale(scale), null, isChecked: () => _settings.ImageScale == scale);
         Add("help.about", "Menu.Help.About", () => _ = Dialogs.Info(this, AppInfo.Name,
             Loc.T("About.Text", typeof(App).Assembly.GetName().Version?.ToString(3) ?? "")
             + "\n\n© Michał Czardybon\nGNU General Public License v3.0"));
@@ -580,6 +583,7 @@ public partial class MainWindow
             Item("view.sidebar"), Item("view.filesPanel"), Item("view.gitPanel"), Item("view.map"), Item("view.preview"),
             Item("view.secondary"), Item("view.swapPanes"),
             Sub("Menu.View.SplitDirection", Item("view.splitAcross"), Item("view.splitStacked")),
+            Sub("Menu.View.Images", Item("view.imagesLarge"), Item("view.imagesMedium"), Item("view.imagesSmall"), Item("view.imagesThumbnail")),
             Item("view.results"), Item("view.filter"), Item("view.goToFile"), Item("view.nextDoc"), Item("view.prevDoc"),
             Item("nav.back"), Item("nav.forward"), Sep(),
             Item("view.zoomIn"), Item("view.zoomOut"), Item("view.zoomReset"), Sep(),

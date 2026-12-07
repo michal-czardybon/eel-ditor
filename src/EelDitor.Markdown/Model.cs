@@ -22,6 +22,22 @@ public enum MdStyle
     Subscript = 1024,
     /// <summary><c>^x^</c> (Pandoc, markdown-it) or <c>&lt;sup&gt;x&lt;/sup&gt;</c>.</summary>
     Superscript = 2048,
+    /// <summary><c>&lt;kbd&gt;Ctrl&lt;/kbd&gt;</c>: a key.</summary>
+    Kbd = 4096,
+    /// <summary>Math (GitHub): <c>$x^2$</c>, <c>$$…$$</c>, <c>$`x`$</c>; the TeX source is shown.</summary>
+    Math = 8192,
+    /// <summary>An HTML comment <c>&lt;!-- … --&gt;</c>: shown dimmed, left out of the preview and export.</summary>
+    Comment = 16384,
+    /// <summary>An HTML block tag shown as it is, dimmed (<c>&lt;details&gt;</c>).</summary>
+    HtmlTag = 32768,
+}
+
+/// <summary>
+/// An HTML character reference (<c>&amp;amp;</c>, <c>&amp;copy;</c>, <c>&amp;#169;</c>) and the text it stands for.
+/// </summary>
+public readonly record struct Entity(int Start, int Length, string Text)
+{
+    public int End => Start + Length;
 }
 
 /// <summary>
@@ -42,8 +58,18 @@ public enum MdLineKind
     TableHeader,
     TableSeparator,
     TableBody,
-    /// <summary>A horizontal rule: <c>---</c>, <c>***</c>, <c>___</c> (not a setext heading underline, not front matter).</summary>
+    /// <summary>
+    /// A horizontal rule: <c>---</c>, <c>***</c>, <c>___</c> (not front matter). The underline of a setext heading
+    /// (<c>===</c> or <c>---</c> under a paragraph) is a rule too, with the heading's level in
+    /// <see cref="LineRender.HeadingLevel"/>: drawn as a line under the heading.
+    /// </summary>
     Rule,
+    /// <summary>A line of a math block between <c>$$</c> lines (GitHub).</summary>
+    Math,
+    /// <summary>The <c>$$</c> line opening or closing a math block.</summary>
+    MathDelimiter,
+    /// <summary>A line of an HTML comment over several lines.</summary>
+    Comment,
 }
 
 /// <summary>A run of source characters that is not displayed (markup).</summary>
@@ -69,6 +95,12 @@ public sealed class LineRender
     public List<StyledRange> Styles { get; } = [];
     public List<Padding> Paddings { get; } = [];
     public List<ImageRef> Images { get; } = [];
+
+    /// <summary>HTML character references, shown as the characters they stand for (outside tables).</summary>
+    public List<Entity> Entities { get; } = [];
+
+    /// <summary>An HTML comment opens on this line and is not closed on it: it goes on on the next lines.</summary>
+    public bool CommentContinues { get; set; }
 
     /// <summary>HTML line breaks <c>&lt;br&gt;</c> (also <c>&lt;br/&gt;</c>, <c>&lt;br /&gt;</c>): a new line inside a table cell.</summary>
     public List<HiddenRange> Breaks { get; } = [];

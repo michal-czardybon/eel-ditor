@@ -30,6 +30,15 @@ public sealed class AppSettings
     public bool MarkdownRaw { get; set; }
     public bool DiffSyncScroll { get; set; } = true;
 
+    /// <summary>How large images in Markdown are drawn (View → Images).</summary>
+    public EelDitor.App.Editor.ImageScale ImageScale { get; set; } = EelDitor.App.Editor.ImageScale.Large;
+
+    /// <summary>Font size of the repository log's lists and details (Ctrl+wheel, Ctrl+plus / minus, A− / A+ there).</summary>
+    public double GitLogFontSize { get; set; } = EelDitor.App.Views.GitLogWindow.DefaultTextSize;
+
+    /// <summary>The repository log's date column shows the commit's date instead of the author's.</summary>
+    public bool GitLogCommitDate { get; set; }
+
     /// <summary>Height of the comparison's bottom line panel set by dragging; null = automatic.</summary>
     public double? DiffLinePanelHeight { get; set; }
 

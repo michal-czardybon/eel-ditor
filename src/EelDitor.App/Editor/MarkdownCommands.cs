@@ -645,14 +645,57 @@ public static class MarkdownCommands
         return $"![{alt}]({target})";
     }
 
+    /// <summary>
+    /// The path of a file as seen from a document's folder: relative with forward slashes (works on the web and on
+    /// GitHub), or absolute when the document has no folder or the file is on another drive.
+    /// </summary>
+    private static (string Path, bool Relative) PathFrom(string? directory, string file)
+    {
+        string full = Path.GetFullPath(file);
+        if (directory is { Length: > 0 }
+            && string.Equals(Path.GetPathRoot(full), Path.GetPathRoot(Path.GetFullPath(directory)), StringComparison.OrdinalIgnoreCase))
+            return (Path.GetRelativePath(directory, full).Replace('\\', '/'), true);
+        return (full, false);
+    }
+
+    /// <summary><c>&lt;img src="path" alt="name"&gt;</c> for an HTML document: the path relative to its folder, as a URL.</summary>
+    public static string ImageHtml(string? directory, string imagePath)
+    {
+        var (path, relative) = PathFrom(directory, imagePath);
+        string src = relative
+            ? string.Join("/", path.Split('/').Select(Uri.EscapeDataString))
+            : new Uri(path).AbsoluteUri;
+        string alt = Path.GetFileNameWithoutExtension(imagePath);
+        return $"<img src=\"{System.Net.WebUtility.HtmlEncode(src)}\" alt=\"{System.Net.WebUtility.HtmlEncode(alt)}\">";
+    }
+
+    /// <summary>A file dropped into plain text or source code: its path from the document's folder.</summary>
+    public static string FilePath(string? directory, string file)
+    {
+        var (path, relative) = PathFrom(directory, file);
+        return relative ? path : Path.GetFullPath(file);
+    }
+
+    /// <summary>How a dropped image is written: Markdown, HTML, or its path (plain text and source code).</summary>
+    public enum ImageReference { Markdown, Html, Path }
+
+    /// <summary>Whether images dropped into a document of this name are written as HTML.</summary>
+    public static bool IsHtmlFile(string? path) => Path.GetExtension(path)?.ToLowerInvariant() is ".html" or ".htm" or ".xhtml";
+
     /// <summary>Inserts image references at <paramref name="offset"/>, one per line when there are several.</summary>
-    public static void InsertImages(TextEditor editor, string? markdownDirectory, IReadOnlyList<string> images, int offset)
+    public static void InsertImages(TextEditor editor, string? markdownDirectory, IReadOnlyList<string> images, int offset,
+        ImageReference kind = ImageReference.Markdown)
     {
         if (images.Count == 0) return;
         var doc = editor.Document;
         offset = Math.Clamp(offset, 0, doc.TextLength);
         string newLine = doc.LineCount > 1 ? TextUtilities.GetNewLineFromDocument(doc, 1) : Environment.NewLine;
-        string text = string.Join(newLine, images.Select(i => ImageMarkdown(markdownDirectory, i)));
+        string text = string.Join(newLine, images.Select(i => kind switch
+        {
+            ImageReference.Html => ImageHtml(markdownDirectory, i),
+            ImageReference.Path => FilePath(markdownDirectory, i),
+            _ => ImageMarkdown(markdownDirectory, i),
+        }));
         doc.Insert(offset, text);
         editor.CaretOffset = offset + text.Length;
     }
@@ -668,7 +711,14 @@ public static class MarkdownCommands
         int remove = hashes;
         if (hashes > 0) while (remove < text.Length && text[remove] == ' ') remove++;
         string prefix = level > 0 ? new string('#', level) + " " : "";
-        doc.Replace(line.Offset, remove, prefix);
+        // A setext heading (the line above "===" or "---"): its underline goes, so that one marking stays.
+        using (doc.RunUpdate())
+        {
+            if (hashes == 0 && text.Trim().Length > 0 && line.NextLine is { } next
+                && System.Text.RegularExpressions.Regex.IsMatch(doc.GetText(next), @"^ {0,3}(=+|-{2,})[ \t]*$"))
+                doc.Remove(line.EndOffset, next.EndOffset - line.EndOffset);
+            doc.Replace(line.Offset, remove, prefix);
+        }
     }
 
     /// <summary>
@@ -1264,21 +1314,26 @@ public static class MarkdownCommands
     }
 
     /// <summary>
-    /// An image drawn as its preview is one unit, as it looks (its text is hidden): Backspace after it or Delete
-    /// before it, with or without Ctrl, removes all of <c>![alt](path)</c>. A caret inside it (between the hidden
-    /// text and the preview, the same place on the screen) counts as before it.
+    /// An image drawn as its preview, or a character reference shown as its character, is one unit, as it looks (its
+    /// text is hidden): Backspace after it or Delete before it, with or without Ctrl, removes all of it
+    /// (<c>![alt](path)</c>, <c>&amp;copy;</c>). A caret inside it (between the hidden text and the drawn character,
+    /// the same place on the screen) counts as before it.
     /// </summary>
     private static bool DeleteImage(TextEditor editor, MarkdownView view, bool backwards)
     {
         var line = editor.Document.GetLineByOffset(editor.CaretOffset);
-        var images = view.PreviewImages(line);
-        if (images.Count == 0) return false;
+        var units = view.Units(line);
+        if (units.Count == 0) return false;
         int col = editor.CaretOffset - line.Offset;
-        if (images.FirstOrDefault(im => col > im.Start && col < im.End) is { Path: not null } inside)
-            editor.CaretOffset = line.Offset + (col = inside.Start);
-        if (images.FirstOrDefault(im => (backwards ? im.End : im.Start) == col) is not { Path: not null } image) return false;
-        editor.Document.Remove(line.Offset + image.Start, image.End - image.Start);
-        return true;
+        foreach (var (start, end) in units)
+            if (col > start && col < end) { editor.CaretOffset = line.Offset + (col = start); break; }
+        foreach (var (start, end) in units)
+            if ((backwards ? end : start) == col)
+            {
+                editor.Document.Remove(line.Offset + start, end - start);
+                return true;
+            }
+        return false;
     }
 
     /// <summary>

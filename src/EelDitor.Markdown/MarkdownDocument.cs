@@ -46,6 +46,13 @@ public sealed partial class MarkdownDocument
     [GeneratedRegex(@"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")]
     private static partial Regex SeparatorRegex();
 
+    /// <summary>The underline of a setext heading: <c>===</c> (level 1) or <c>---</c> (level 2), no spaces inside.</summary>
+    [GeneratedRegex(@"^ {0,3}(=+|-{2,})[ \t]*$")]
+    private static partial Regex SetextRegex();
+
+    [GeneratedRegex(@"^ {0,3}>")]
+    private static partial Regex QuoteRegex();
+
     public static MarkdownDocument Parse(string text) => Parse(new StringLineSource(text));
 
     /// <summary>A table cell has inline formatting on each line, without document-level block syntax.</summary>
@@ -68,6 +75,7 @@ public sealed partial class MarkdownDocument
         var lines = new LineRender[n];
         var tables = new List<MarkdownTable>();
         string? fence = null;
+        bool inComment = false, inMath = false;
 
         // YAML front matter (--- … --- or ...): data, shown as it is.
         int frontMatter = -1;
@@ -89,6 +97,29 @@ public sealed partial class MarkdownDocument
                     lines[i] = new LineRender { Kind = MdLineKind.FenceDelimiter };
                 }
                 else lines[i] = new LineRender { Kind = MdLineKind.Code };
+                continue;
+            }
+
+            // An HTML comment opened on an earlier line goes on up to its "-->" (that line included).
+            if (inComment)
+            {
+                lines[i] = new LineRender { Kind = MdLineKind.Comment };
+                if (line.Contains("-->", StringComparison.Ordinal)) inComment = false;
+                continue;
+            }
+
+            // A math block (GitHub): "$$" lines around TeX.
+            if (inMath)
+            {
+                bool closes = line.Trim() == "$$";
+                lines[i] = new LineRender { Kind = closes ? MdLineKind.MathDelimiter : MdLineKind.Math };
+                if (closes) inMath = false;
+                continue;
+            }
+            if (line.Trim() == "$$")
+            {
+                inMath = true;
+                lines[i] = new LineRender { Kind = MdLineKind.MathDelimiter };
                 continue;
             }
 
@@ -125,9 +156,26 @@ public sealed partial class MarkdownDocument
                 continue;
             }
 
-            // A horizontal rule; "---" right under a paragraph line is a setext heading underline instead (left as text).
-            if (RuleRegex().IsMatch(line) && !(line.TrimStart()[0] == '-' && i > 0 && source.GetLine(i - 1).Trim().Length > 0
-                    && lines[i - 1] is { Kind: MdLineKind.Normal, TableIndex: < 0 } && ListEdit.Parse(source.GetLine(i - 1)) is null))
+            // "===" or "---" right under a paragraph: a setext heading. The paragraph's lines are the heading (level 1
+            // or 2), the underline is drawn as a line under it.
+            if (SetextRegex().IsMatch(line) && SetextParagraph(source, lines, i, frontMatter + 1) is int first)
+            {
+                int level = line.TrimStart()[0] == '=' ? 1 : 2;
+                for (int k = first; k < i; k++)
+                {
+                    string text = source.GetLine(k);
+                    int from = text.Length - text.TrimStart().Length, to = text.TrimEnd().Length;
+                    var heading = new LineRender { Kind = MdLineKind.Heading, HeadingLevel = level };
+                    heading.Styles.Add(new StyledRange(from, to, MdStyle.Heading | MdStyle.Bold));
+                    InlineParser.Parse(text, 0, text.Length, heading, MdStyle.Heading | MdStyle.Bold);
+                    lines[k] = heading;
+                }
+                lines[i] = new LineRender { Kind = MdLineKind.Rule, HeadingLevel = level };
+                continue;
+            }
+
+            // A horizontal rule.
+            if (RuleRegex().IsMatch(line))
             {
                 lines[i] = new LineRender { Kind = MdLineKind.Rule };
                 continue;
@@ -177,17 +225,38 @@ public sealed partial class MarkdownDocument
             }
             var r = new LineRender { Kind = MdLineKind.Normal, FootnoteDefinition = footnote };
             InlineParser.Parse(line, 0, line.Length, r);
-            lines[i] = r.Hidden.Count == 0 && r.Styles.Count == 0 && footnote is null ? LineRender.Plain : r;
+            lines[i] = r.Hidden.Count == 0 && r.Styles.Count == 0 && r.Entities.Count == 0 && footnote is null ? LineRender.Plain : r;
+            if (r.CommentContinues) inComment = true;
         }
 
         return new MarkdownDocument(lines, tables);
     }
 
     private static bool HasInlineCandidates(string line) =>
-        line.AsSpan().IndexOfAny("*_~`[=\\<^") >= 0
+        line.AsSpan().IndexOfAny("*_~`[=\\<^&$") >= 0
         // Bare web addresses (UrlFinder): "https://", "http://", "mailto:", "www."
         || line.Contains("://", StringComparison.Ordinal) || line.Contains("mailto:", StringComparison.OrdinalIgnoreCase)
         || line.Contains("www.", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The first line of the paragraph right above the setext underline at <paramref name="underline"/>, or null when
+    /// there is no paragraph there (a blank line, a heading, a list item, a quote, a table, a task, code). A paragraph
+    /// that starts as a list item or a quote is not a heading: "---" under it is a rule.
+    /// </summary>
+    private static int? SetextParagraph(ILineSource source, LineRender[] lines, int underline, int firstLine)
+    {
+        int k = underline;
+        while (k > firstLine && source.GetLine(k - 1).Trim().Length > 0
+            && lines[k - 1] is { Kind: MdLineKind.Normal, TableIndex: < 0, TaskColumn: < 0, FootnoteDefinition: null, CommentContinues: false })
+            k--;
+        if (k == underline) return null;
+        for (int j = k; j < underline; j++)
+        {
+            string text = source.GetLine(j);
+            if (ListEdit.Parse(text) is not null || QuoteRegex().IsMatch(text) || text.Length - text.TrimStart().Length >= 4) return null;
+        }
+        return k;
+    }
 
     /// <summary>Line index of the definition <c>[^label]: …</c>, or -1.</summary>
     public int FootnoteDefinitionLine(string label)

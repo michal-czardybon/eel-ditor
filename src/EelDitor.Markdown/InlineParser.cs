@@ -2,8 +2,10 @@ namespace EelDitor.Markdown;
 
 /// <summary>
 /// A pragmatic subset of CommonMark inline parsing: code spans, links, images, footnote references and
-/// emphasis (<c>**</c>, <c>__</c>, <c>*</c>, <c>_</c>, <c>~~</c>, <c>==</c>), sub/superscript (<c>~x~</c>, <c>^x^</c>) and the HTML tags
-/// <c>sub sup s del mark br</c>. Produces hidden marker ranges and styled ranges.
+/// emphasis (<c>**</c>, <c>__</c>, <c>*</c>, <c>_</c>, <c>~~</c>, <c>==</c>), sub/superscript (<c>~x~</c>, <c>^x^</c>), the HTML tags
+/// <c>sub sup s del mark kbd summary br</c>, <c>&lt;details&gt;</c> (shown dimmed), HTML comments, character
+/// references (<c>&amp;amp;</c>) and math (<c>$…$</c>, <c>$$…$$</c>, <c>$`…`$</c>, GitHub). Produces hidden marker
+/// ranges and styled ranges.
 /// </summary>
 public static class InlineParser
 {
@@ -41,6 +43,43 @@ public static class InlineParser
                 i += run;
                 continue;
             }
+            if (c == '<' && string.CompareOrdinal(line, i, "<!--", 0, 4) == 0 && i + 4 <= end)
+            {
+                // An HTML comment: dimmed in the text, left out of the preview; it may go on over the next lines.
+                int close = line.IndexOf("-->", i + 4, end - i - 4, StringComparison.Ordinal);
+                int commentEnd = close >= 0 ? close + 3 : end;
+                into.Styles.Add(new StyledRange(i, commentEnd, MdStyle.Comment));
+                if (close < 0) into.CommentContinues = true;
+                opaque.Add((i, commentEnd));
+                i = commentEnd;
+                continue;
+            }
+            if (c == '<' && DetailsTagLength(line, i, end) is int details and > 0)
+            {
+                // <details>, <details open>, </details>: a block of HTML, shown as written (dimmed).
+                into.Styles.Add(new StyledRange(i, i + details, MdStyle.HtmlTag));
+                opaque.Add((i, i + details));
+                i += details;
+                continue;
+            }
+            if (c == '&' && TryEntity(line, i, end, out int entityLength, out string? entityText))
+            {
+                // &amp;, &copy;, &#169;: shown (outside tables) and exported as the character.
+                into.Entities.Add(new Entity(i, entityLength, entityText!));
+                opaque.Add((i, i + entityLength));
+                i += entityLength;
+                continue;
+            }
+            if (c == '$' && TryMath(line, i, start, end, out int mathOpen, out int mathClose, out int mathCloseLength))
+            {
+                // Math (GitHub): the dollars (and backticks) are hidden, the TeX source is shown in the math style.
+                into.Hidden.Add(new HiddenRange(i, mathOpen));
+                into.Hidden.Add(new HiddenRange(mathClose, mathCloseLength));
+                into.Styles.Add(new StyledRange(i + mathOpen, mathClose, baseStyle | MdStyle.Math));
+                opaque.Add((i, mathClose + mathCloseLength));
+                i = mathClose + mathCloseLength;
+                continue;
+            }
             if (c == '<' && BreakTagLength(line, i, end) is int tag and > 0)
             {
                 into.Breaks.Add(new HiddenRange(i, tag));
@@ -50,7 +89,8 @@ public static class InlineParser
             }
             if (c == '<' && TryHtmlStyleTag(line, i, end, out int openLength, out int closeStart, out int closeLength, out var htmlStyle))
             {
-                // <sub>, <sup>, <s>, <del>, <mark>: the tags are hidden, the content keeps parsing (emphasis inside).
+                // <sub>, <sup>, <s>, <del>, <mark>, <kbd>, <summary>: the tags are hidden, the content keeps parsing
+                // (emphasis inside).
                 into.Hidden.Add(new HiddenRange(i, openLength));
                 into.Hidden.Add(new HiddenRange(closeStart, closeLength));
                 into.Styles.Add(new StyledRange(i + openLength, closeStart, baseStyle | htmlStyle));
@@ -237,7 +277,91 @@ public static class InlineParser
     }
 
     private static readonly (string Name, MdStyle Style)[] HtmlStyleTags =
-        [("sub", MdStyle.Subscript), ("sup", MdStyle.Superscript), ("del", MdStyle.Strike), ("s", MdStyle.Strike), ("mark", MdStyle.Highlight)];
+        [("sub", MdStyle.Subscript), ("sup", MdStyle.Superscript), ("del", MdStyle.Strike), ("s", MdStyle.Strike), ("mark", MdStyle.Highlight),
+         ("kbd", MdStyle.Kbd), ("summary", MdStyle.Bold)];
+
+    /// <summary>Length of a <c>&lt;details&gt;</c>, <c>&lt;details open&gt;</c> or <c>&lt;/details&gt;</c> tag (any case) at <paramref name="i"/>, or 0.</summary>
+    public static int DetailsTagLength(string s, int i, int end)
+    {
+        int j = i + 1;
+        if (j < end && s[j] == '/') j++;
+        if (j + 7 > end || string.Compare(s, j, "details", 0, 7, StringComparison.OrdinalIgnoreCase) != 0) return 0;
+        j += 7;
+        if (s[i + 1] != '/' && j < end && s[j] == ' ')
+        {
+            while (j < end && s[j] == ' ') j++;
+            if (j + 4 <= end && string.Compare(s, j, "open", 0, 4, StringComparison.OrdinalIgnoreCase) == 0) j += 4;
+            while (j < end && s[j] == ' ') j++;
+        }
+        return j < end && s[j] == '>' ? j + 1 - i : 0;
+    }
+
+    /// <summary>
+    /// An HTML character reference at <paramref name="i"/>: <c>&amp;name;</c> (a name HTML knows), <c>&amp;#123;</c> or
+    /// <c>&amp;#x7B;</c>; <paramref name="text"/> is what it stands for.
+    /// </summary>
+    public static bool TryEntity(string s, int i, int end, out int length, out string? text)
+    {
+        length = 0;
+        text = null;
+        int j = i + 1;
+        if (j < end && s[j] == '#')
+        {
+            j++;
+            bool hex = j < end && (s[j] | 0x20) == 'x';
+            if (hex) j++;
+            int digits = j;
+            while (j < end && j - digits < 7 && (hex ? char.IsAsciiHexDigit(s[j]) : char.IsAsciiDigit(s[j]))) j++;
+            if (j == digits) return false;
+        }
+        else
+        {
+            if (j >= end || !char.IsAsciiLetter(s[j])) return false;
+            while (j < end && j - i <= 32 && char.IsAsciiLetterOrDigit(s[j])) j++;
+        }
+        if (j >= end || s[j] != ';') return false;
+        string entity = s[i..(j + 1)];
+        string decoded = System.Net.WebUtility.HtmlDecode(entity);
+        if (decoded == entity || decoded.Length == 0) return false;   // not a reference HTML knows
+        length = entity.Length;
+        text = decoded;
+        return true;
+    }
+
+    /// <summary>
+    /// Math at <paramref name="i"/> (GitHub): <c>$$…$$</c>, <c>$`…`$</c> or <c>$…$</c>, where a single dollar opens
+    /// only before a non-space (and not after a letter or digit: "US$5") and closes only after a non-space and not
+    /// before a digit, so "$5 and $10" stays text. Returns the lengths of the markers and where the closing one starts.
+    /// </summary>
+    private static bool TryMath(string s, int i, int start, int end, out int open, out int close, out int closeLength)
+    {
+        open = close = closeLength = 0;
+        if (i > start && (s[i - 1] == '$' || char.IsLetterOrDigit(s[i - 1]))) return false;
+        if (i + 1 < end && s[i + 1] == '$')
+        {
+            int at = s.IndexOf("$$", i + 2, end - i - 2, StringComparison.Ordinal);
+            if (at <= i + 2 || s.AsSpan(i + 2, at - i - 2).IsWhiteSpace()) return false;
+            (open, close, closeLength) = (2, at, 2);
+            return true;
+        }
+        if (i + 1 < end && s[i + 1] == '`')
+        {
+            int at = s.IndexOf("`$", i + 2, end - i - 2, StringComparison.Ordinal);
+            if (at <= i + 2) return false;
+            (open, close, closeLength) = (2, at, 2);
+            return true;
+        }
+        if (i + 1 >= end || char.IsWhiteSpace(s[i + 1])) return false;
+        for (int j = i + 1; j < end; j++)
+        {
+            if (s[j] == '\\') { j++; continue; }
+            if (s[j] != '$') continue;
+            if (char.IsWhiteSpace(s[j - 1]) || j + 1 < end && (char.IsAsciiDigit(s[j + 1]) || s[j + 1] == '$')) return false;
+            (open, close, closeLength) = (1, j, 1);
+            return true;
+        }
+        return false;
+    }
 
     /// <summary><c>&lt;sub&gt;…&lt;/sub&gt;</c> and the like (no attributes, any case) starting at <paramref name="i"/>, closed on the same line.</summary>
     public static bool TryHtmlStyleTag(string s, int i, int end, out int openLength, out int closeStart, out int closeLength, out MdStyle style)

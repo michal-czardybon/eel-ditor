@@ -120,7 +120,7 @@ public class RuleTests
 {
     [Theory]
     [InlineData("tekst\n\n---\n", 2, true)]
-    [InlineData("tekst\n---\n", 1, false)]   // a setext heading underline
+    [InlineData("tekst\n---\n", 1, true)]    // a setext heading underline: drawn as a line under the heading
     [InlineData("***\n", 0, true)]
     [InlineData("---\ntitle: x\n---\n\ntekst\n", 0, false)] // front matter
     [InlineData("- a\n---\n", 1, true)]

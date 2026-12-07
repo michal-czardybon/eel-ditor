@@ -58,7 +58,7 @@ public sealed class CyrillicViewGenerator : VisualLineElementGenerator, IDisposa
         string text = context.Document.GetText(line.Offset, line.Length);
         var render = Markdown?.RenderFor(line);
         _tableRow = render?.IsTableRow == true;
-        if (render?.Kind is MdLineKind.Code or MdLineKind.FenceDelimiter) return;
+        if (render?.Kind is MdLineKind.Code or MdLineKind.FenceDelimiter or MdLineKind.Math or MdLineKind.MathDelimiter) return;
         // Style boundaries (a word is cut there) and characters left in Latin (code, hidden markup).
         var cuts = new HashSet<int>();
         var keep = new bool[text.Length];
@@ -68,7 +68,7 @@ public sealed class CyrillicViewGenerator : VisualLineElementGenerator, IDisposa
             {
                 cuts.Add(s.Start);
                 cuts.Add(s.End);
-                if (s.Style.HasFlag(MdStyle.Code))
+                if ((s.Style & (MdStyle.Code | MdStyle.Math | MdStyle.Kbd | MdStyle.HtmlTag)) != 0)
                     for (int k = s.Start; k < Math.Min(s.End, text.Length); k++) keep[k] = true;
             }
             foreach (var h in render.Hidden)
@@ -118,7 +118,7 @@ public sealed class CyrillicViewGenerator : VisualLineElementGenerator, IDisposa
         int i = 0;
         while (i < text.Length)
         {
-            if (!char.IsLetter(text[i]) || styles[i].HasFlag(MdStyle.Code)) { sb.Append(text[i]); outStyles.Add(styles[i]); i++; continue; }
+            if (!char.IsLetter(text[i]) || (styles[i] & (MdStyle.Code | MdStyle.Math | MdStyle.Kbd | MdStyle.HtmlTag)) != 0) { sb.Append(text[i]); outStyles.Add(styles[i]); i++; continue; }
             int end = i + 1;
             while (end < text.Length && char.IsLetter(text[end]) && styles[end] == styles[i]) end++;
             string converted = convert(text[i..end]);

@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Media;
 using Avalonia.Threading;
 using EelDitor.App.Documents;
 using EelDitor.App.Services;
@@ -293,6 +294,7 @@ public class NavigationConfidentialGitTests
         string repo = await RepoAsync();
         var log = new GitLogWindow(repo) { Width = 1600, Height = 600 };
         log.Show();
+        Assert.True(Until(() => log.BranchBox.SelectedItem is not null));   // the branches are listed
         log.UpdateLayout();
         foreach (var control in log.FilterControls)
         {
@@ -377,6 +379,134 @@ public class NavigationConfidentialGitTests
         finally { Dialogs.DialogOpened -= Opened; }
         log.Close();
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheLogsBranchList_ShowsTheCurrentBranchByItsName_MarkedHead_AndInTheTitle()
+    {
+        // It began with "Current branch", and the same branch came again under its name; then bold did not stand out.
+        if (!GitService.IsAvailable) return;
+        string repo = await RepoAsync();
+        await Git(repo, "branch", "works");
+        var log = new GitLogWindow(repo);
+        log.Show();
+        var box = log.BranchBox;
+        Assert.True(Until(() => box.Items.Count == 3 && box.SelectedItem is not null));
+        var items = box.Items.OfType<GitLogWindow.BranchChoice>().ToList();
+        Assert.Equal([Loc.T("Git.LogBranchAll"), "main", "works"], items.Select(i => i.Text));
+        Assert.Equal([false, true, false], items.Select(i => i.Current));
+        Assert.Same(items[1], box.SelectedItem);
+        log.UpdateLayout();
+        Assert.Contains(box.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "HEAD");    // shown in the box
+        Assert.Equal(Loc.T("Git.LogTitleBranch", repo, "main"), log.Title);                        // the branch after the folder
+        Assert.Null(log.Query.Revision);                // HEAD: a checkout is followed
+        Assert.False(log.Query.AllBranches);
+
+        box.SelectedIndex = 0;
+        Assert.True(Until(() => log.Query.AllBranches));
+        box.SelectedIndex = 2;
+        Assert.True(Until(() => log.Query.Revision == "refs/heads/works"));
+        log.UpdateLayout();
+        Assert.DoesNotContain(box.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "HEAD");
+        log.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheLogsSearch_ComesBeforeWhereToSearch_AfterAGapFromTheBranch()
+    {
+        if (!GitService.IsAvailable) return;
+        string repo = await RepoAsync();
+        var log = new GitLogWindow(repo) { Width = 1600, Height = 600 };
+        log.Show();
+        log.UpdateLayout();
+        var controls = log.FilterControls.ToList();
+        Assert.Same(log.BranchBox, controls[0]);
+        Assert.IsType<TextBox>(controls[1]);
+        var field = Assert.IsType<ComboBox>(controls[2]);
+        Assert.Equal([Loc.T("Git.LogInMessage"), Loc.T("Git.LogInAuthor"), Loc.T("Git.LogInHash")], field.Items.OfType<string>());
+        double gap = controls[1].Bounds.Left - controls[0].Bounds.Right, next = controls[2].Bounds.Left - controls[1].Bounds.Right;
+        Assert.True(gap >= 3 * next, $"{gap} vs {next}");
+        // A− / A+ (how the log is shown) at the right edge, after the filters.
+        var larger = controls[^1];
+        var bar = (Control)larger.GetVisualParent()!.GetVisualParent()!;
+        double X(Control c, double x) => c.TranslatePoint(new Point(x, 0), bar)!.Value.X;
+        Assert.Equal(bar.Bounds.Width, X(larger, larger.Bounds.Width), 1);
+        Assert.True(X(controls[^2], 0) - X(controls[^3], controls[^3].Bounds.Width) > 200);
+        log.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheLogsFontSize_ChangesWithTheKeys_ForTheListsOnly_AndIsKept()
+    {
+        if (!GitService.IsAvailable) return;
+        string repo = await RepoAsync();
+        var (w, _) = Open(repo, ("a.md", "one\ntwo\n"));
+        w.RunCommand("git.repoLog");
+        var log = Assert.Single(w.OwnedWindows.OfType<GitLogWindow>());
+        Assert.True(Until(() => log.Commits.Count == 2 && log.CommitList.SelectedItem is not null));
+        double size = log.TextSize;
+        Assert.Equal(GitLogWindow.DefaultTextSize, size);
+        void Ctrl(Key key) => log.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = KeyModifiers.Control });
+        TextBlock Hash() => log.CommitList.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == log.Commits[0].ShortHash);
+
+        Ctrl(Key.OemPlus);
+        Ctrl(Key.OemPlus);
+        Settle();
+        Assert.Equal(size + 2, log.TextSize);
+        Assert.Equal(size + 2, Hash().FontSize);
+        Assert.Equal(log.Commits[0].Hash, Assert.Single(log.CommitList.SelectedItems!.OfType<GitCommit>()).Hash);  // still selected
+        Assert.Equal(log.FontSize, log.FilterControls.OfType<TextBox>().First().FontSize);         // the filters keep theirs
+        Assert.Equal(size + 2, w.Settings.GitLogFontSize);
+
+        Ctrl(Key.OemMinus);
+        Settle();
+        Assert.Equal(size + 1, Hash().FontSize);
+        Ctrl(Key.D0);
+        Assert.Equal(size, log.TextSize);
+        log.Close();
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheLogsDateColumn_SwitchesBetweenTheAuthorsDate_AndTheCommitsDate()
+    {
+        if (!GitService.IsAvailable) return;
+        string repo = await RepoAsync();
+        await Git(repo, "commit", "--amend", "-q", "--no-edit", "--date=2020-01-02T03:04:05");   // the author's date only
+        var log = new GitLogWindow(repo);
+        log.Show();
+        Assert.True(Until(() => log.Commits.Count == 2));
+        Settle();
+        string Shown() => ((Control)log.CommitList.ContainerFromIndex(0)!).GetVisualDescendants().OfType<TextBlock>()
+            .Select(t => t.Text ?? "").First(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"^\d{4}-\d\d-\d\d \d\d:\d\d$"));
+        Assert.StartsWith("2020-01-02", Shown());
+        Assert.False(log.ShowCommitDate);
+
+        log.ShowCommitDate = true;
+        Settle();
+        Assert.StartsWith(log.Commits[0].CommitDate!.Value.LocalDateTime.ToString("yyyy-MM-dd"), Shown());
+        Assert.NotEqual(2020, log.Commits[0].CommitDate!.Value.Year);
+        Assert.Contains(log.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.StartsWith(Loc.T("Git.LogCommitDate")) == true);
+        log.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task CommandsOnCommits_NameBranchesInQuotes_AndShowTheCommitInColour()
+    {
+        // "Checkout works" read as if "works" were part of the command.
+        if (!GitService.IsAvailable) return;
+        string repo = await RepoAsync();
+        await Git(repo, "branch", "works");
+        var log = new GitLogWindow(repo);
+        log.Show();
+        Assert.True(Until(() => log.Commits.Count == 2 && log.Commits[0].Refs.Count > 0));
+        var commit = log.Commits[0];
+        var headers = log.CommitMenuItems([commit]).OfType<MenuItem>().Select(i => i.Header as string ?? "").ToList();
+        Assert.Contains(headers, h => System.Text.RegularExpressions.Regex.IsMatch(h, "[„“]works”$"));
+        Assert.Contains(headers, h => System.Text.RegularExpressions.Regex.IsMatch(h, "[„“]main”$"));
+        var caption = log.Caption(commit);
+        Assert.Equal($"{commit.ShortHash} second", caption.Inlines!.Text);
+        log.Close();
     }
 
     [AvaloniaFact]

@@ -139,4 +139,40 @@ public class MarkdownWidgetTests
         Assert.Equal(new Size(200, 100), WidgetGenerator.ImageSize(new PixelSize(300, 150), 1.5, 800));
         Assert.Equal(new Size(400, 200), WidgetGenerator.ImageSize(new PixelSize(1000, 500), 1, 400));
     }
+
+    [Fact]
+    public void ImageSizes_Are100_75_50Percent_OrAThumbnailOf64_KeepingProportions_AndFitTheView()
+    {
+        var px = new PixelSize(400, 200);
+        Assert.Equal(new Size(400, 200), WidgetGenerator.ImageSize(px, 1, 800, ImageScale.Large));
+        Assert.Equal(new Size(300, 150), WidgetGenerator.ImageSize(px, 1, 800, ImageScale.Medium));
+        Assert.Equal(new Size(200, 100), WidgetGenerator.ImageSize(px, 1, 800, ImageScale.Small));
+        Assert.Equal(new Size(64, 32), WidgetGenerator.ImageSize(px, 1, 800, ImageScale.Thumbnail));
+        Assert.Equal(new Size(32, 64), WidgetGenerator.ImageSize(new PixelSize(100, 200), 1, 800, ImageScale.Thumbnail));
+        Assert.Equal(new Size(20, 10), WidgetGenerator.ImageSize(new PixelSize(20, 10), 1, 800, ImageScale.Thumbnail));  // not enlarged
+        Assert.Equal(new Size(250, 125), WidgetGenerator.ImageSize(px, 1, 250, ImageScale.Medium));                      // the view's width
+    }
+
+    [AvaloniaFact]
+    public void ViewImages_ChangesTheSizeOfTheShownImages_AndIsKept()
+    {
+        var (w, _) = Open("i.md", "![kropka](k.png)\n", dir => File.WriteAllBytes(Path.Combine(dir, "k.png"), Convert.FromBase64String(OnePixelPng)));
+        Image Shown() => (Image)Line(w, 1).Elements.OfType<InlineObjectElement>().Single().Element;
+        double full = Shown().Width;
+        try
+        {
+            w.RunCommand("view.imagesSmall");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(full / 2, Shown().Width);
+            Assert.Equal(ImageScale.Small, w.Settings.ImageScale);
+            Assert.True(w.IsCommandChecked("view.imagesSmall"));
+            Assert.False(w.IsCommandChecked("view.imagesLarge"));
+            w.RunCommand("view.imagesMedium");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(full * 0.75, Shown().Width);
+        }
+        finally { w.RunCommand("view.imagesLarge"); }
+        Assert.Equal(full, Shown().Width);
+        w.Close();
+    }
 }
