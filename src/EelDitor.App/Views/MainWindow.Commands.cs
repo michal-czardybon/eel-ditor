@@ -302,11 +302,11 @@ public partial class MainWindow
         Add("md.table.format", "Menu.Md.Table.Format", () => Table(TableCommand.FormatInSource), null, () => CanEditTable && InMarkdown);
         // Lists (after the table commands: Ctrl+Enter in a table inserts a row).
         Add("md.list.itemAbove", "Menu.Md.List.ItemAbove", () => { if (_markdown is not null) MarkdownCommands.InsertListItem(Editor, _markdown, after: false); }, ["Ctrl+Shift+Enter"],
-            () => InMarkdown && !Editor.IsReadOnly && !InTable && MarkdownCommands.InList(Editor, _markdown));
+            () => InMarkdown && !Editor.IsReadOnly && !InTable && _markdown is { } md && MarkdownCommands.InList(Editor, md));
         Add("md.list.itemBelow", "Menu.Md.List.ItemBelow", () => { if (_markdown is not null) MarkdownCommands.InsertListItem(Editor, _markdown, after: true); }, ["Ctrl+Enter"],
-            () => InMarkdown && !Editor.IsReadOnly && !InTable && MarkdownCommands.InList(Editor, _markdown), tooltipKey: "Menu.Md.List.Tip");
+            () => InMarkdown && !Editor.IsReadOnly && !InTable && _markdown is { } md && MarkdownCommands.InList(Editor, md), tooltipKey: "Menu.Md.List.Tip");
         Add("md.list.renumber", "Menu.Md.List.Renumber", () => { if (_markdown is not null) MarkdownCommands.RenumberList(Editor, _markdown); }, null,
-            () => InMarkdown && !Editor.IsReadOnly && !InTable && MarkdownCommands.InOrderedList(Editor, _markdown), tooltipKey: "Menu.Md.List.RenumberTip");
+            () => InMarkdown && !Editor.IsReadOnly && !InTable && _markdown is { } md && MarkdownCommands.InOrderedList(Editor, md), tooltipKey: "Menu.Md.List.RenumberTip");
         Add("md.clearFormat", "Menu.Md.ClearFormat", ClearFormatting, ["Ctrl+Space"], () => InMarkdown && !Editor.IsReadOnly, tooltipKey: "Menu.Md.ClearFormatTip");
 
         // File

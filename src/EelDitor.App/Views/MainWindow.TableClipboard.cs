@@ -219,7 +219,7 @@ public partial class MainWindow
             if (Clipboard is not { } clipboard) { editor.Paste(); return; }
             try
             {
-                if ((await clipboard.GetFormatsAsync()).Contains(RectangularFormat))
+                if ((await clipboard.GetDataFormatsAsync()).Any(f => f.Identifier == RectangularFormat))
                 {
                     if (IsCurrentTarget()) editor.Paste();
                     return;

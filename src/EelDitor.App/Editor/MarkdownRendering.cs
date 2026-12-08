@@ -1801,7 +1801,7 @@ internal sealed class TableRowElement(int documentLength, TableGridLayout layout
     }
 
     public override TextRun CreateTextRun(int startVisualColumn, ITextRunConstructionContext context) =>
-        new TableRowRun(TextRunProperties, context.TextView.WideSpaceWidth, context.TextView.DefaultLineHeight, Lines, kind, palette, Layout.Widths, CurrentCell,
+        new TableRowRun(TextRunProperties, context.TextView.WideSpaceWidth, context.TextView.DefaultLineHeight, Lines, kind, palette, Layout.Widths,
             Flagged);
 }
 
@@ -1861,7 +1861,7 @@ internal static class BoxLines
 }
 
 internal sealed class TableRowRun(TextRunProperties properties, double charWidth, double lineHeight, List<BoxLines.Line> lines,
-    MdLineKind kind, EditorPalette palette, int[]? widths = null, int? currentCell = null, (int From, int To)? flagged = null) : DrawableTextRun
+    MdLineKind kind, EditorPalette palette, int[]? widths = null, (int From, int To)? flagged = null) : DrawableTextRun
 {
     public override TextRunProperties Properties { get; } = properties;
 
