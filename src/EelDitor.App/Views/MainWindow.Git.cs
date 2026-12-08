@@ -54,11 +54,12 @@ public partial class MainWindow
         panel.DiscardRequested += rows => _ = DiscardRowsAsync(rows);
         panel.ShowChangesRequested += row => _ = ShowGitChangesAsync(row);
         panel.OpenRequested += row => _ = OpenGitFileAsync(row);
-        panel.CommitRequested += message => _ = CommitAsync(message);
+        panel.CommitRequested += (message, amend) => _ = CommitAsync(message, amend);
+        panel.AmendRequested += () => _ = PrepareAmendAsync();
         panel.PushRequested += () => _ = PushAsync();
         panel.PullRequested += () => _ = PullAsync();
         panel.BranchMenuRequested += anchor => _ = ShowBranchMenuAsync(anchor);
-        panel.MoreMenuRequested += anchor => { if (panel.Root is { } root) BuildGitMoreMenu(root).ShowAt(anchor); };
+        panel.MoreMenuRequested += anchor => _ = ShowGitMoreMenuAsync(anchor);
         panel.LogRequested += () => { if (panel.Root is { } root) ShowGitLog(root); };
         panel.ConsoleRequested += ShowGitConsole;
         // Static events: this window stops listening when it closes.
@@ -174,32 +175,106 @@ public partial class MainWindow
         PollFilesOnDisk(); // reload open files that git just changed
     }
 
-    private async Task CommitAsync(string message)
+    /// <summary>The commit "Amend" was ticked for: amending another one (HEAD moved meanwhile) would be a surprise.</summary>
+    private (string Root, string Head)? _amending;
+
+    private async Task PrepareAmendAsync()
+    {
+        _amending = null;
+        if (_gitPanel?.Root is not { } root) return;
+        if (await GitService.ResolveCommitAsync(root, "HEAD") is not { } head)
+        {
+            _gitPanel.Amend = false; // no commit yet
+            return;
+        }
+        string message = await GitService.LastMessageAsync(root);
+        if (!RepositoryComparer.Equals(_gitPanel.Root, root)) return;
+        _amending = (root, head);
+        _gitPanel.FillAmendMessage(message);
+    }
+
+    private async Task CommitAsync(string message, bool amend)
     {
         if (_gitPanel?.Root is not { } root) return;
-        if (_files.Documents.Any(d => d.IsDirty && d.FilePath is { } path && RepositoryComparer.Equals(root, GitService.FindRoot(path)))
+        if (HasUnsavedIn(root)
             && await Dialogs.Ask(this, "git", Loc.T("Git.UnsavedBeforeCommit"), Loc.T("Git.Commit"), Loc.T("Button.Cancel")) != 0)
             return;
+        if (amend)
+        {
+            if (_amending is not { } a || !RepositoryComparer.Equals(a.Root, root)
+                || await GitService.ResolveCommitAsync(root, "HEAD") != a.Head)
+            {
+                _gitPanel.Amend = false;
+                _gitPanel.SetInfo(root, Loc.T("Git.AmendMoved"));
+                return;
+            }
+            if (await GitService.StatusAsync(root) is { HasUpstream: true, Ahead: 0 }
+                && await Dialogs.Ask(this, "git commit --amend", Loc.T("Git.AmendPushed"), "Amend", Loc.T("Button.Cancel")) != 0)
+                return;
+        }
         _gitPanel.SetInfo(root, Loc.T("Git.Committing"));
-        var r = await GitService.CommitAsync(root, message);
+        var r = amend ? await GitService.AmendAsync(root, message) : await GitService.CommitAsync(root, message);
         if (r.ExitCode != 0) _gitPanel.SetInfo(root, Loc.T("Git.Failed")); // the git console shows why
         else
         {
             _gitPanel.ClearCommitMessage(root, message);
+            _gitPanel.Amend = false;
             _gitPanel.SetInfo(root, Loc.T("Git.Committed"));
             await RefreshHeadDiffAsync(root);
         }
         await RefreshGitAsync(root);
     }
 
-    /// <summary>Push: the git console opens and shows what git says (where it went, or why it failed).</summary>
+    /// <summary>
+    /// Push: the git console opens and shows what git says. A branch that tracks none yet is offered
+    /// <c>--set-upstream</c>; a push refused because the remote has other commits is followed by what can be done.
+    /// </summary>
     private async Task PushAsync()
     {
         if (_gitPanel?.Root is not { } root) return;
-        _gitPanel.SetInfo(root, Loc.T("Git.Pushing"));
-        ShowGitConsole();
-        var r = await GitService.PushAsync(root);
+        string? branch = await GitService.CurrentBranchAsync(root);
+        GitService.Result r;
+        if (branch is not null && await GitService.UpstreamNameAsync(root, branch) is null
+            && await GitService.RemotesAsync(root) is { Count: > 0 } remotes)
+        {
+            string remote = remotes.Contains("origin") ? "origin" : remotes[0];
+            if (await Dialogs.Ask(this, "git push", Loc.T("Git.PushSetUpstream", branch, remote), "Push", Loc.T("Button.Cancel")) != 0) return;
+            _gitPanel.SetInfo(root, Loc.T("Git.Pushing"));
+            ShowGitConsole();
+            r = await GitService.PushSetUpstreamAsync(root, remote, branch);
+        }
+        else
+        {
+            _gitPanel.SetInfo(root, Loc.T("Git.Pushing"));
+            ShowGitConsole();
+            r = await GitService.PushAsync(root);
+        }
         _gitPanel.SetInfo(root, Loc.T(r.ExitCode == 0 ? "Git.Pushed" : "Git.Failed"));
+        await RefreshGitAsync(root);
+        if (branch is not null && GitService.IsPushBehindRemote(r)) await OfferAfterRejectedPushAsync(root, branch);
+    }
+
+    /// <summary>
+    /// The remote has commits the branch does not. If they are only the branch's own earlier ones (amend, rebase),
+    /// overwriting them is offered; if somebody else's, only a pull is: forcing would throw their work away.
+    /// </summary>
+    private async Task OfferAfterRejectedPushAsync(string root, string branch)
+    {
+        if ((await GitService.FetchAsync(root)).ExitCode != 0) return;
+        await RefreshGitAsync(root);
+        if (await GitService.UpstreamNameAsync(root, branch) is not { } remoteBranch
+            || await GitService.ResolveCommitAsync(root, "@{u}") is not { } upstream
+            || await GitService.ForeignUpstreamCommitsAsync(root, branch) is not { } foreign) return;
+        string commits = FileList(await GitService.SubjectsAsync(root, "HEAD.." + upstream));
+        if (foreign > 0)
+        {
+            if (await Dialogs.Ask(this, "git push", Loc.T("Git.PushBehind", commits), Loc.T("Git.Pull"), Loc.T("Button.Cancel")) == 0)
+                await PullAsync();
+            return;
+        }
+        if (await Dialogs.Ask(this, "git push", Loc.T("Git.PushRewritten", commits), "Force push", Loc.T("Button.Cancel")) != 0) return;
+        var r = await GitService.ForcePushAsync(root, remoteBranch, upstream);
+        _gitPanel?.SetInfo(root, Loc.T(r.ExitCode == 0 ? "Git.Pushed" : "Git.Failed"));
         await RefreshGitAsync(root);
     }
 
@@ -261,32 +336,42 @@ public partial class MainWindow
 
         string? before = await GitService.ResolveCommitAsync(root, "HEAD");
         var result = await GitService.IntegrateUpstreamAsync(root, mode, autostash);
+        if (!await FinishIntegrationAsync(root, "git pull", result)) return;
+        Info("Git.Pulled");
+        await OfferSubmoduleUpdateAsync(root, before);
+    }
+
+    /// <summary>
+    /// After a command that brings commits in (pull, merge): reloads what it changed and deals with conflicts. True
+    /// when everything went through.
+    /// </summary>
+    private async Task<bool> FinishIntegrationAsync(string root, string title, GitService.Result result)
+    {
+        void Info(string key) => _gitPanel!.SetInfo(root, Loc.T(key));
         await AfterFilesChangedByGitAsync(root);
         var after = await GitService.StatusAsync(root);
-
         if (after is { InProgress: not GitOperation.None })
         {
             ShowGitConsole();
             Info("Git.PullConflicts");
-            if (await Dialogs.Ask(this, "git pull", Loc.T("Git.PullConflictsAsk"), Loc.T("Git.PullResolve"), "Abort") == 1)
+            if (await Dialogs.Ask(this, title, Loc.T("Git.PullConflictsAsk"), Loc.T("Git.PullResolve"), "Abort") == 1)
             {
                 await GitService.AbortAsync(root, after.InProgress);
                 await AfterFilesChangedByGitAsync(root);
                 Info("Git.PullAborted");
             }
-            return;
+            return false;
         }
-        if (result.ExitCode != 0) { Info("Git.Failed"); return; }
+        if (result.ExitCode != 0) { Info("Git.Failed"); return false; }
         if (after?.Entries.Any(e => e.IsConflict) == true)
         {
             // git reports success: the commits arrived, only the stashed changes did not apply cleanly.
             ShowGitConsole();
             Info("Git.PullConflicts");
-            await Dialogs.Info(this, "git pull", Loc.T("Git.PullStashConflicts"));
-            return;
+            await Dialogs.Info(this, title, Loc.T("Git.PullStashConflicts"));
+            return false;
         }
-        Info("Git.Pulled");
-        await OfferSubmoduleUpdateAsync(root, before);
+        return true;
     }
 
     private static string FileList(IReadOnlyList<string> paths) =>
@@ -373,11 +458,39 @@ public partial class MainWindow
         else _gitPanel?.SetInfo(root, Loc.T("Git.Failed"));
     }
 
-    /// <summary>Commands without a button: finishing a stopped merge or rebase, and the submodules.</summary>
-    internal MenuFlyout BuildGitMoreMenu(string root)
+    private async Task ShowGitMoreMenuAsync(Control anchor)
     {
-        var menu = new MenuFlyout();
+        if (_gitPanel?.Root is not { } root) return;
+        var menu = await BuildGitMoreMenuAsync(root);
+        if (RepositoryComparer.Equals(_gitPanel?.Root, root)) menu.ShowAt(anchor);
+    }
+
+    /// <summary>
+    /// Commands without a button: finishing a stopped merge or rebase, fetch, merging and deleting branches, stashes
+    /// and submodules.
+    /// </summary>
+    internal async Task<MenuFlyout> BuildGitMoreMenuAsync(string root)
+    {
+        var refs = await GitService.RefsAsync(root);
+        string? current = await GitService.CurrentBranchAsync(root);
+        var stashes = await GitService.StashesAsync(root);
         var operation = GitService.OperationInProgress(root);
+        var menu = new MenuFlyout();
+
+        // A command with the git console open, so that what it did can be read.
+        Task Run(string name, Func<Task<GitService.Result>> command)
+        {
+            ShowGitConsole();
+            return RunRepositoryCommandAsync(this, root, name, command);
+        }
+        MenuItem Sub(string key, IEnumerable<MenuItem> items)
+        {
+            var sub = new MenuItem { Header = Loc.T(key) };
+            foreach (var item in items) sub.Items.Add(item);
+            sub.IsEnabled = sub.Items.Count > 0;
+            return sub;
+        }
+
         if (operation != GitOperation.None)
         {
             string name = operation == GitOperation.Rebase ? "rebase" : "merge";
@@ -387,21 +500,82 @@ public partial class MainWindow
                 () => RunRepositoryCommandAsync(this, root, name, () => GitService.AbortAsync(root, operation))));
             menu.Items.Add(new Separator());
         }
-        bool submodules = GitService.HasSubmodules(root);
-        var update = GitMenuItem(Loc.T("Git.SubmodulesUpdateAll"), () =>
+
+        menu.Items.Add(GitMenuItem(Loc.T("Git.Fetch"), async () =>
         {
             ShowGitConsole();
-            return RunRepositoryCommandAsync(this, root, "submodule update", () => GitService.UpdateSubmodulesAsync(root));
-        });
-        var sync = GitMenuItem(Loc.T("Git.SubmodulesSync"), () =>
+            var r = await GitService.FetchPruneAsync(root);
+            _gitPanel?.SetInfo(root, Loc.T(r.ExitCode == 0 ? "Git.Fetched" : "Git.Failed"));
+            await RefreshGitAsync(root);
+        }));
+        var others = refs.Where(r => r.Kind is GitRefKind.Branch or GitRefKind.Remote && r.Name != current).ToList();
+        var merge = Sub("Git.MergeBranch", others.Select(r => GitMenuItem(r.Name, () => MergeBranchAsync(root, r.Name, current))));
+        merge.IsEnabled &= operation == GitOperation.None && current is not null;
+        menu.Items.Add(merge);
+        menu.Items.Add(Sub("Git.DeleteBranch", others.Where(r => r.Kind == GitRefKind.Branch)
+            .Select(r => GitMenuItem(r.Name, () => DeleteBranchAsync(root, r.Name)))));
+        menu.Items.Add(new Separator());
+
+        menu.Items.Add(GitMenuItem(Loc.T("Git.StashPush"), async () =>
         {
-            ShowGitConsole();
-            return RunRepositoryCommandAsync(this, root, "submodule sync", () => GitService.SyncSubmodulesAsync(root));
-        });
-        update.IsEnabled = sync.IsEnabled = submodules;
+            if (await Dialogs.Input(this, "git stash", Loc.T("Git.StashPrompt")) is { } message)
+                await Run("stash", () => GitService.StashPushAsync(root, message.Trim()));
+        }));
+        var pop = GitMenuItem(Loc.T("Git.StashPop"), () => Run("stash pop", () => GitService.StashPopAsync(root, stashes[0].Name)));
+        pop.IsEnabled = stashes.Count > 0;
+        menu.Items.Add(pop);
+        menu.Items.Add(Sub("Git.Stashes", stashes.Select(stash =>
+        {
+            var item = new MenuItem { Header = new TextBlock { Text = $"{stash.Name}  {stash.Description}" } };
+            item.Items.Add(GitMenuItem(Loc.T("Git.StashApply"), () => Run("stash apply", () => GitService.StashApplyAsync(root, stash.Name))));
+            item.Items.Add(GitMenuItem(Loc.T("Git.StashPopOne"), () => Run("stash pop", () => GitService.StashPopAsync(root, stash.Name))));
+            item.Items.Add(GitMenuItem(Loc.T("Git.StashDrop"), async () =>
+            {
+                if (await Dialogs.Ask(this, "git stash drop", Loc.T("Git.StashDropAsk", $"{stash.Name}  {stash.Description}"),
+                        Loc.T("Git.StashDrop"), Loc.T("Button.Cancel")) == 0)
+                    await Run("stash drop", () => GitService.StashDropAsync(root, stash.Name));
+            }));
+            return item;
+        })));
+        menu.Items.Add(new Separator());
+
+        var update = GitMenuItem(Loc.T("Git.SubmodulesUpdateAll"), () => Run("submodule update", () => GitService.UpdateSubmodulesAsync(root)));
+        var sync = GitMenuItem(Loc.T("Git.SubmodulesSync"), () => Run("submodule sync", () => GitService.SyncSubmodulesAsync(root)));
+        update.IsEnabled = sync.IsEnabled = GitService.HasSubmodules(root);
         menu.Items.Add(update);
         menu.Items.Add(sync);
         return menu;
+    }
+
+    /// <summary>Merges another branch into the current one; uncommitted changes are stashed around it.</summary>
+    private async Task MergeBranchAsync(string root, string branch, string? current)
+    {
+        var status = await GitService.StatusAsync(root);
+        if (status is null) return;
+        bool autostash = status.Entries.Any(e => !e.IsUntracked);
+        var question = new List<string> { Loc.T("Git.MergeAsk", branch, current ?? "HEAD") };
+        if (autostash) question.Add(Loc.T("Git.PullAutostash"));
+        if (HasUnsavedIn(root)) question.Add(Loc.T("Git.UnsavedBeforeCommand", "merge"));
+        if (await Dialogs.Ask(this, "git merge", string.Join(Environment.NewLine + Environment.NewLine, question),
+                "Merge", Loc.T("Button.Cancel")) != 0) return;
+        string? before = await GitService.ResolveCommitAsync(root, "HEAD");
+        ShowGitConsole();
+        var result = await GitService.MergeAsync(root, branch, autostash);
+        if (!await FinishIntegrationAsync(root, "git merge", result)) return;
+        _gitPanel?.SetInfo(root, Loc.T("Git.Merged"));
+        await OfferSubmoduleUpdateAsync(root, before);
+    }
+
+    private async Task DeleteBranchAsync(string root, string branch)
+    {
+        if (await Dialogs.Ask(this, "git branch -d", Loc.T("Git.DeleteBranchAsk", branch), Loc.T("Git.Delete"), Loc.T("Button.Cancel")) != 0) return;
+        ShowGitConsole();
+        var r = await GitService.DeleteBranchAsync(root, branch, force: false);
+        if (r.ExitCode != 0 && r.Error.Contains("not fully merged", StringComparison.Ordinal)
+            && await Dialogs.Ask(this, "git branch -D", Loc.T("Git.DeleteUnmergedAsk", branch), Loc.T("Git.Delete"), Loc.T("Button.Cancel")) == 0)
+            r = await GitService.DeleteBranchAsync(root, branch, force: true);
+        _gitPanel?.SetInfo(root, Loc.T(r.ExitCode == 0 ? "Git.BranchDeleted" : "Git.Failed"));
+        await RefreshGitAsync(root);
     }
 
     // ---------------------------------------------------------------- git console

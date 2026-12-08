@@ -471,8 +471,7 @@ public class GitConsoleTests
             Until(() => dialogs.Messages.Count == 2 && Panel(w).BranchText.Contains(Loc.T("Git.MergeInProgress")), () => Info(w) + Panel(w).BranchText);
         }
         Assert.Contains("<<<<<<<", File.ReadAllText(path));
-        var menu = w.BuildGitMoreMenu(mine);
-        var headers = menu.Items.OfType<MenuItem>().Select(i => ((TextBlock)i.Header!).Text).ToList();
+        var headers = (await MoreMenu(w, mine)).Select(Text).ToList();
         Assert.Contains(Loc.T("Git.ContinueOperation", "merge"), headers);
         Assert.Contains(Loc.T("Git.AbortOperation", "merge"), headers);
         w.Close();
@@ -527,7 +526,6 @@ public class GitConsoleTests
         var building = w.BuildBranchMenuAsync(mine);
         Until(() => building.IsCompleted);
         var menu = await building;
-        static string? Text(MenuItem i) => (i.Header as TextBlock)?.Text ?? i.Header as string;
         var items = menu.Items.OfType<MenuItem>().ToList();
         Assert.Equal(["main", "side", Loc.T("Git.RemoteBranches"), Loc.T("Git.NewBranch")], items.Select(Text));
         Assert.False(items[0].IsEnabled);                               // the current one
@@ -538,6 +536,146 @@ public class GitConsoleTests
         Until(() => Panel(w).BranchText.Contains("side"), () => Panel(w).BranchText);
         remote.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         Until(() => Panel(w).BranchText.Contains("their_work"), () => Panel(w).BranchText);
+        w.Close();
+    }
+
+    private static string? Text(MenuItem i) => (i.Header as TextBlock)?.Text ?? i.Header as string;
+
+    private static async Task<List<MenuItem>> MoreMenu(MainWindow w, string root)
+    {
+        var building = w.BuildGitMoreMenuAsync(root);
+        Until(() => building.IsCompleted);
+        return (await building).Items.OfType<MenuItem>().ToList();
+    }
+
+    private static MenuItem Item(IEnumerable<MenuItem> items, string key) => items.Single(i => Text(i) == Loc.T(key));
+
+    private static void Choose(MenuItem item) => item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+
+    private static async Task<string> Out(string dir, params string[] args) =>
+        System.Text.Encoding.UTF8.GetString((await GitService.Run(dir, args, CancellationToken.None)).Output).Trim();
+
+    private static async Task Commit(string dir, string file, string content)
+    {
+        File.WriteAllText(Path.Combine(dir, file), content);
+        await Git(dir, "add", file);
+        await Git(dir, "commit", "-q", "-m", "change " + file);
+    }
+
+    [AvaloniaFact]
+    public async Task Push_OfANewBranch_OffersToSetTheUpstream()
+    {
+        if (!GitService.IsAvailable) return;
+        var (mine, _) = await TwoClones();
+        await Git(mine, "switch", "-q", "-c", "feature");
+
+        var w = Open(Path.Combine(mine, "a.txt"));
+        Until(() => Panel(w).Root is not null);
+        using var dialogs = new Answers("Push");
+        Click(w, "Push");
+        Until(() => Info(w) == Loc.T("Git.Pushed"), () => Info(w) + w.GitConsole?.Text);
+        Assert.Equal(Loc.T("Git.PushSetUpstream", "feature", "origin"), Assert.Single(dialogs.Messages));
+        Assert.Equal("origin/feature", await Out(mine, "rev-parse", "--abbrev-ref", "feature@{u}"));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Amend_ReplacesTheLastCommit_AndPushOffersToOverwriteIt()
+    {
+        if (!GitService.IsAvailable) return;
+        var (mine, theirs) = await TwoClones();
+        string path = Path.Combine(mine, "a.txt");
+
+        var w = Open(path);
+        Until(() => Panel(w).Root is not null);
+        Panel(w).Amend = true;
+        Until(() => Panel(w).CommitMessage == "init", () => Panel(w).CommitMessage);
+        Panel(w).Amend = false;                       // unticked: the old message goes away
+        Assert.Equal("", Panel(w).CommitMessage);
+        Panel(w).Amend = true;
+        Until(() => Panel(w).CommitMessage == "init");
+        Panel(w).CommitMessage = "init, better";
+        using (new Answers("Amend"))                  // it is on the server already
+        {
+            Click(w, "Commit");
+            Until(() => Info(w) == Loc.T("Git.Committed"), () => Info(w) + w.GitConsole?.Text);
+        }
+        Assert.False(Panel(w).Amend);
+        Assert.Equal("init, better", await Out(mine, "log", "--format=%s"));
+
+        using (var dialogs = new Answers("Force push"))
+        {
+            Click(w, "Push");
+            Until(() => dialogs.Messages.Count == 1 && Info(w) == Loc.T("Git.Pushed"), () => Info(w) + w.GitConsole?.Text);
+            Assert.Contains("init", dialogs.Messages[0]);
+        }
+        await Git(theirs, "fetch", "-q");
+        Assert.Equal("init, better", await Out(theirs, "log", "--format=%s", "origin/main"));
+        Assert.Contains("$ git push --force-with-lease=main:", w.GitConsole!.Text);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Push_OverSomebodyElsesCommits_OffersPullOnly()
+    {
+        if (!GitService.IsAvailable) return;
+        var (mine, theirs) = await TwoClones();
+        await Push(theirs, "b.txt", "theirs\n");
+        await Commit(mine, "c.txt", "mine\n");
+
+        var w = Open(Path.Combine(mine, "a.txt"));
+        Until(() => Panel(w).Root is not null);
+        using var dialogs = new Answers(Loc.T("Button.Cancel"));
+        Click(w, "Push");
+        Until(() => dialogs.Messages.Count == 1, () => Info(w) + w.GitConsole?.Text);
+        Assert.Contains("change b.txt", dialogs.Messages[0]);
+        Assert.StartsWith(Loc.T("Git.PushBehind", "").Split('\n')[0], dialogs.Messages[0]);
+        Assert.DoesNotContain("force", w.GitConsole!.Text);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheMoreMenu_Stashes_Merges_AndDeletesBranches()
+    {
+        if (!GitService.IsAvailable) return;
+        var (mine, _) = await TwoClones();
+        string path = Path.Combine(mine, "a.txt");
+        await Git(mine, "switch", "-q", "-c", "side");
+        await Commit(mine, "s.txt", "side\n");
+        await Git(mine, "switch", "-q", "main");
+        File.WriteAllText(Path.Combine(mine, "new.txt"), "new\n");
+
+        var w = Open(path);
+        Until(() => Panel(w).Root is not null);
+
+        var items = await MoreMenu(w, mine);
+        Assert.False(Item(items, "Git.StashPop").IsEnabled);
+        using (new Answers(Loc.T("Button.Ok")))
+        {
+            Choose(Item(items, "Git.StashPush"));
+            Until(() => !File.Exists(Path.Combine(mine, "new.txt")), () => w.GitConsole?.Text ?? "");
+        }
+        Until(() => w.GitConsole!.Text.Contains(Loc.T("Git.ConsoleDone")));
+        items = await MoreMenu(w, mine);
+        Assert.Single(Item(items, "Git.Stashes").Items);
+        Choose(Item(items, "Git.StashPop"));
+        Until(() => File.Exists(Path.Combine(mine, "new.txt")), () => w.GitConsole?.Text ?? "");
+
+        var merge = Item(await MoreMenu(w, mine), "Git.MergeBranch").Items.OfType<MenuItem>().Single(i => Text(i) == "side");
+        using (new Answers("Merge"))
+        {
+            Choose(merge);
+            Until(() => Info(w) == Loc.T("Git.Merged"), () => Info(w) + w.GitConsole?.Text);
+        }
+        Assert.True(File.Exists(Path.Combine(mine, "s.txt")));
+
+        var delete = Item(await MoreMenu(w, mine), "Git.DeleteBranch").Items.OfType<MenuItem>().Single(i => Text(i) == "side");
+        using (new Answers(Loc.T("Git.Delete")))
+        {
+            Choose(delete);
+            Until(() => Info(w) == Loc.T("Git.BranchDeleted"), () => Info(w) + w.GitConsole?.Text);
+        }
+        Assert.Equal("main", await Out(mine, "branch", "--format=%(refname:short)"));
         w.Close();
     }
 

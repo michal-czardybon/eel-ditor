@@ -350,6 +350,97 @@ public static class GitService
     /// <summary>Takes the submodules' addresses from .gitmodules again (after they changed there).</summary>
     public static Task<Result> SyncSubmodulesAsync(string root) => RunLogged(root, ["submodule", "sync", "--recursive"]);
 
+    /// <summary>Fetch that also forgets the remote branches deleted on the server.</summary>
+    public static Task<Result> FetchPruneAsync(string root) => RunLogged(root, ["fetch", "--prune"]);
+
+    public static Task<Result> MergeAsync(string root, string branch, bool autostash) =>
+        RunLogged(root, autostash ? ["merge", "--no-edit", "--autostash", branch] : ["merge", "--no-edit", branch]);
+
+    /// <summary><paramref name="force"/>: also when its commits are in no other branch (they are then hard to find).</summary>
+    public static Task<Result> DeleteBranchAsync(string root, string branch, bool force) =>
+        RunLogged(root, ["branch", force ? "-D" : "-d", branch]);
+
+    /// <summary>Puts the uncommitted changes, new files included, aside.</summary>
+    public static Task<Result> StashPushAsync(string root, string message) =>
+        RunLogged(root, message.Length == 0 ? ["stash", "push", "--include-untracked"] : ["stash", "push", "--include-untracked", "-m", message]);
+
+    /// <summary>The stashes, the newest first: its name ("stash@{0}") and description.</summary>
+    public static async Task<IReadOnlyList<(string Name, string Description)>> StashesAsync(string root, CancellationToken ct = default)
+    {
+        var r = await Run(root, ["stash", "list", "--format=%gd%x1f%gs"], ct).ConfigureAwait(false);
+        if (r.ExitCode != 0) return [];
+        return Lines(r).Select(l => l.Split('\x1f')).Where(f => f.Length == 2).Select(f => (f[0], f[1])).ToList();
+    }
+
+    public static Task<Result> StashApplyAsync(string root, string name) => RunLogged(root, ["stash", "apply", name]);
+
+    /// <summary>Apply and forget; git keeps the stash when it does not apply cleanly.</summary>
+    public static Task<Result> StashPopAsync(string root, string name) => RunLogged(root, ["stash", "pop", name]);
+
+    public static Task<Result> StashDropAsync(string root, string name) => RunLogged(root, ["stash", "drop", name]);
+
+    public static async Task<string> LastMessageAsync(string root, CancellationToken ct = default)
+    {
+        var r = await Run(root, ["log", "-1", "--format=%B"], ct).ConfigureAwait(false);
+        return r.ExitCode == 0 ? Encoding.UTF8.GetString(r.Output).TrimEnd() : "";
+    }
+
+    /// <summary>Replaces the last commit: with what is staged added to it, and this message.</summary>
+    public static Task<Result> AmendAsync(string root, string message) => RunLogged(root, ["commit", "--amend", "-m", message]);
+
+    public static async Task<IReadOnlyList<string>> RemotesAsync(string root, CancellationToken ct = default)
+    {
+        var r = await Run(root, ["remote"], ct).ConfigureAwait(false);
+        return r.ExitCode == 0 ? Lines(r) : [];
+    }
+
+    /// <summary>The first push of a branch: it will track the branch it creates on the remote.</summary>
+    public static Task<Result> PushSetUpstreamAsync(string root, string remote, string branch) =>
+        RunLogged(root, ["push", "--set-upstream", remote, branch]);
+
+    /// <summary>The name, on the remote, of the branch the current one tracks ("main"); null when it tracks none.</summary>
+    public static async Task<string?> UpstreamNameAsync(string root, string branch, CancellationToken ct = default)
+    {
+        var r = await Run(root, ["config", "--get", $"branch.{branch}.merge"], ct).ConfigureAwait(false);
+        string name = Encoding.UTF8.GetString(r.Output).Trim();
+        return r.ExitCode == 0 && name.StartsWith("refs/heads/", StringComparison.Ordinal) ? name["refs/heads/".Length..] : null;
+    }
+
+    /// <summary>Whether git refused the push because the remote branch has commits the local one does not.</summary>
+    public static bool IsPushBehindRemote(Result push) =>
+        push.ExitCode != 0 && push.Error.Contains("[rejected]", StringComparison.Ordinal)
+        && (push.Error.Contains("(non-fast-forward)", StringComparison.Ordinal) || push.Error.Contains("(fetch first)", StringComparison.Ordinal));
+
+    /// <summary>
+    /// How many commits of the upstream branch the local branch never had (by its reflog). Zero: the remote only holds
+    /// earlier versions of the user's own branch (before an amend or a rebase), so overwriting it loses nobody's work.
+    /// Null when git cannot tell.
+    /// </summary>
+    public static async Task<int?> ForeignUpstreamCommitsAsync(string root, string branch, CancellationToken ct = default)
+    {
+        var log = await Run(root, ["log", "-g", "-n200", "--format=%H", "refs/heads/" + branch, "--"], ct).ConfigureAwait(false);
+        if (log.ExitCode != 0) return null;
+        var r = await Run(root, ["rev-list", "--count", "@{u}", "--not", .. Lines(log).Distinct(), "--"], ct).ConfigureAwait(false);
+        return r.ExitCode == 0 && int.TryParse(Encoding.UTF8.GetString(r.Output).Trim(), out int n) ? n : null;
+    }
+
+    /// <summary>"hash subject" of up to ten commits of a range.</summary>
+    public static async Task<IReadOnlyList<string>> SubjectsAsync(string root, string range, CancellationToken ct = default)
+    {
+        var r = await Run(root, ["log", "-n10", "--format=%h %s", range, "--"], ct).ConfigureAwait(false);
+        return r.ExitCode == 0 ? Lines(r) : [];
+    }
+
+    /// <summary>
+    /// Overwrites the remote branch, but only while it is still at <paramref name="expected"/> (the commit the user was
+    /// shown): <c>--force-with-lease</c>.
+    /// </summary>
+    public static Task<Result> ForcePushAsync(string root, string remoteBranch, string expected) =>
+        RunLogged(root, ["push", $"--force-with-lease={remoteBranch}:{expected}"]);
+
+    private static string[] Lines(Result r) =>
+        Encoding.UTF8.GetString(r.Output).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     /// <summary>The current branch's short name; null when HEAD is detached (or git fails).</summary>
     public static async Task<string?> CurrentBranchAsync(string root, CancellationToken ct = default)
     {

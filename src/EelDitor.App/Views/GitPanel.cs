@@ -55,6 +55,8 @@ public sealed class GitPanel : DockPanel
     };
     private readonly TextBlock _tracking = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _more = new() { Content = "…" };
+    private readonly CheckBox _amend = new() { Name = "GitAmend", Content = "Amend", FontSize = 12, Margin = new Thickness(8, 0, 8, 2), MinHeight = 0 };
+    private string? _amendMessage;
     private readonly TextBox _message = new()
     {
         AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 64, FontSize = 12,
@@ -124,9 +126,12 @@ public sealed class GitPanel : DockPanel
         SetDock(actions, Dock.Top);
         Children.Add(actions);
         _message.Margin = new Thickness(8, 6, 8, 4);
+        ToolTip.SetTip(_amend, Loc.T("Git.AmendTip"));
+        _amend.IsCheckedChanged += (_, _) => OnAmendChanged();
         var commitArea = new StackPanel();
         commitArea.Children.Add(ButtonBar.Strip([_unstage, _commit, _push, console], new WrapPanel()));
         commitArea.Children.Add(_message);
+        commitArea.Children.Add(_amend);
         SetDock(_info, Dock.Bottom);
         Children.Add(_info);
 
@@ -148,7 +153,10 @@ public sealed class GitPanel : DockPanel
 
     public event Action? RescanRequested;
     public event Action<string>? RepositorySelected;
-    public event Action<string>? CommitRequested;
+    public event Action<string, bool>? CommitRequested;
+
+    /// <summary>"Amend" was ticked: the window answers with <see cref="FillAmendMessage"/>.</summary>
+    public event Action? AmendRequested;
     public event Action? PushRequested;
     public event Action? PullRequested;
     public event Action<Control>? BranchMenuRequested;
@@ -169,6 +177,7 @@ public sealed class GitPanel : DockPanel
     {
         if (_selectedRoot != selected)
         {
+            Amend = false;
             if (_selectedRoot is { } previous) _commitMessages[previous] = CommitMessage;
             _selectedRoot = selected;
             CommitMessage = selected is null ? "" : _commitMessages.GetValueOrDefault(selected, "");
@@ -194,7 +203,7 @@ public sealed class GitPanel : DockPanel
         _shownStatus = status;
         Root = status?.Root;
         _body.IsVisible = status is not null;
-        _commit.IsEnabled = status?.Entries.Any(e => e.HasStaged) == true;
+        UpdateCommitButton();
         _push.IsEnabled = _pull.IsEnabled = _log.IsEnabled = _more.IsEnabled = status is not null;
         _branch.IsVisible = status is not null;
         if (status is null)
@@ -221,6 +230,29 @@ public sealed class GitPanel : DockPanel
         UpdateStageButtons();
         if (info is not null) _info.Text = info;
     }
+
+    /// <summary>The next commit replaces the last one.</summary>
+    public bool Amend { get => _amend.IsChecked == true; set => _amend.IsChecked = value; }
+
+    /// <summary>The last commit's message, to be edited; a message already typed stays.</summary>
+    public void FillAmendMessage(string message)
+    {
+        if (!Amend || CommitMessage.Trim().Length > 0) return;
+        _amendMessage = message;
+        CommitMessage = message;
+    }
+
+    private void OnAmendChanged()
+    {
+        UpdateCommitButton();
+        if (Amend) { AmendRequested?.Invoke(); return; }
+        // Unticked: the old message goes away again, unless it was edited.
+        if (_amendMessage is not null && CommitMessage == _amendMessage) CommitMessage = "";
+        _amendMessage = null;
+    }
+
+    private void UpdateCommitButton() =>
+        _commit.IsEnabled = _shownStatus is { } s && (Amend || s.Entries.Any(e => e.HasStaged));
 
     public void SetInfo(string root, string text)
     {
@@ -264,7 +296,7 @@ public sealed class GitPanel : DockPanel
     {
         if (string.IsNullOrWhiteSpace(CommitMessage)) { _message.Focus(); _info.Text = Loc.T("Git.MessageRequired"); return; }
         if (!_commit.IsEnabled) { _info.Text = Loc.T("Git.NothingStaged"); return; }
-        CommitRequested?.Invoke(CommitMessage.Trim());
+        CommitRequested?.Invoke(CommitMessage.Trim(), Amend);
     }
 
     private static IReadOnlyList<GitRow> Rows(ListBox list, bool all = false) =>

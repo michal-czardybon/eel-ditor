@@ -7,6 +7,8 @@
 - **NEW:** Git tab: click the branch name to switch to another branch (also a remote one) or to create a new one.
 - **CHANGED:** Pull no longer stops at a fast-forward. A safe fast-forward happens at once; when it would touch uncommitted changes it offers to stash them, and when both sides have new commits it offers Rebase or Merge. Conflicts can be aborted, or resolved and continued from the new "…" button.
 - **NEW:** Submodules: after a pull that changed them you are asked whether to update them; the "…" button has update (--init --recursive) and sync.
+- **NEW:** Git tab: an *Amend* checkbox replaces the last commit; the "…" button also has fetch, merging and deleting branches, and stashes.
+- **NEW:** Push of a new branch offers to set its upstream; after a rejected push it offers Pull, or a safe force push when the server only has your own earlier commits.
 
 ## 0.6.0
 

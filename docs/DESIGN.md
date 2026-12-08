@@ -686,6 +686,16 @@ diff-friendly mode.
 - **The branch name is the branch switcher** (a drop-down: local branches, remote ones without a local branch, new
   branch). **Why:** it is where the eye looks for the branch, and the button rows are full. A switch that git refuses
   (changes would be overwritten) is left as git says it, in the console.
+- **Amend is a checkbox** by the commit message, not a menu command: it changes what Commit does. Ticking it fills an
+  empty message with the last one. It asks first when that commit is already on the server, and refuses if HEAD moved
+  since the box was ticked.
+- **Push offers what git would refuse without it**, instead of separate commands: `--set-upstream` for a branch that
+  tracks none; after a rejection it fetches and looks at the remote's extra commits. If the local branch had all of them
+  once (reflog: they are its own versions from before an amend or rebase), "Force push" is offered
+  (`--force-with-lease` pinned to the commit shown). If any is somebody else's, only Pull is: force would destroy work.
+- **The "…" menu** has what is used less: continue / abort, fetch --prune, merge a branch into the current one (asked,
+  autostash), delete a local branch (`-d`; `-D` only after a second question; remote branches are not deleted), stash
+  (new files included), pop, the list of stashes with apply / pop / delete, and the submodule commands.
 - **git never opens an editor** (`GIT_EDITOR=:`): its default messages are kept.
 - **Git console** (like Git GUI's output window): every git command started from the editor (stage, unstage, discard,
   untrack, commit, push, pull) is shown as typed in a shell, with git's output and whether it succeeded. It opens by
