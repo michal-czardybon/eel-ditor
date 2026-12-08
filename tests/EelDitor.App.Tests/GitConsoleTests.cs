@@ -10,7 +10,7 @@ using EelDitor.Core.Git;
 
 namespace EelDitor.App.Tests;
 
-/// <summary>Stage / Unstage on the selected files, Push and a Pull that never merges, and the git console.</summary>
+/// <summary>Stage / Unstage on the selected files, Push and Pull, branches, submodules, and the git console.</summary>
 public class GitConsoleTests
 {
     private static string NewDir()
@@ -137,7 +137,7 @@ public class GitConsoleTests
         // Each section has its own toolbar.
         var bars = panel.GetVisualDescendants().OfType<WrapPanel>().Where(p => p.Children.FirstOrDefault() is Button)
             .Select(p => string.Join(' ', p.Children.OfType<Button>().Select(b => b.Content)));
-        Assert.Equal(["Rescan Stage Pull Log", $"Unstage Commit Push {Loc.T("Git.Console")}"], bars);
+        Assert.Equal(["Rescan Stage Pull Log …", $"Unstage Commit Push {Loc.T("Git.Console")}"], bars);
         Assert.False(panel.StageButton.IsEnabled);                     // nothing selected
         panel.SelectRows(staged: false, r => r.Name == "a.txt");
         Dispatcher.UIThread.RunJobs();
@@ -293,7 +293,7 @@ public class GitConsoleTests
     }
 
     [AvaloniaFact]
-    public async Task PushAndPull_ShowGitsAnswer_AndPullNeverMerges()
+    public async Task PushAndPull_ShowGitsAnswer_AndDivergedBranchesAreAskedAbout()
     {
         if (!GitService.IsAvailable) return;
         string remote = NewDir();
@@ -325,27 +325,226 @@ public class GitConsoleTests
         File.WriteAllText(Path.Combine(theirs, "a.txt"), "theirs\n");
         await Git(theirs, "commit", "-q", "-am", "theirs");
         await Git(theirs, "push", "-q");
-        int completedBeforePull = w.GitConsole!.Text.Split(Loc.T("Git.ConsoleDone")).Length;
-        Click(w, "Pull");
-        Until(() => w.GitConsole?.Text.Split(Loc.T("Git.ConsoleDone")).Length > completedBeforePull,
-            () => "pull: " + w.GitConsole?.Text);
+        Click(w, "Pull");   // a fast-forward: no question
+        Until(() => Info(w) == Loc.T("Git.Pulled"), () => "pull: " + w.GitConsole?.Text);
         // Line ends as core.autocrlf checks them out.
         Assert.Equal("theirs", File.ReadAllText(Path.Combine(mine, "a.txt")).Trim());
         var doc = ((OpenFilesModel)w.DataContext!).Documents.Single(d => d.FileName == "a.txt");
         Until(() => doc.Document.Text.Trim() == "theirs", () => "reload: " + doc.Document.Text);
 
-        // Both sides have new commits: the pull changes nothing (no merge, no conflict markers) and says what to do.
+        // Both sides have new commits: nothing happens without the user's choice.
         File.WriteAllText(Path.Combine(theirs, "a.txt"), "theirs again\n");
         await Git(theirs, "commit", "-q", "-am", "theirs again");
         await Git(theirs, "push", "-q");
         File.WriteAllText(Path.Combine(mine, "c.txt"), "mine again\n");
         await Git(mine, "add", "c.txt");
         await Git(mine, "commit", "-q", "-m", "mine again");
-        int failedBefore = w.GitConsole!.Text.Split(Loc.T("Git.PullHint")).Length;
-        Click(w, "Pull");
-        Until(() => w.GitConsole?.Text.Split(Loc.T("Git.PullHint")).Length > failedBefore);
+        using (var dialogs = new Answers(Loc.T("Button.Cancel")))
+        {
+            Click(w, "Pull");
+            Until(() => Info(w) == Loc.T("Git.PullCancelled"), () => Info(w));
+            Assert.Contains(Loc.T("Git.PullDiverged", 1, 1), Assert.Single(dialogs.Messages));
+        }
         Assert.Equal("theirs", File.ReadAllText(Path.Combine(mine, "a.txt")).Trim());
-        Assert.Contains(Loc.T("Git.ConsoleFailed", 128).Split(' ')[0], w.GitConsole.Text);
         w.Close();
+    }
+
+    private static string Info(MainWindow w) =>
+        Panel(w).Children.OfType<TextBlock>().Single().Text ?? "";
+
+    /// <summary>Answers the dialogs that open with the buttons of the given names, in order.</summary>
+    private sealed class Answers : IDisposable
+    {
+        private readonly Queue<string> _buttons;
+        public List<string> Messages { get; } = [];
+
+        public Answers(params string[] buttons)
+        {
+            _buttons = new Queue<string>(buttons);
+            Dialogs.DialogOpened += Opened;
+        }
+
+        private void Opened(Window dialog) => Dispatcher.UIThread.Post(() =>
+        {
+            Messages.Add(dialog.GetVisualDescendants().OfType<SelectableTextBlock>().FirstOrDefault()?.Text ?? "");
+            string wanted = _buttons.Count > 0 ? _buttons.Dequeue() : "";
+            var button = dialog.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == wanted);
+            if (button is null) dialog.Close();
+            else button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        });
+
+        public void Dispose() => Dialogs.DialogOpened -= Opened;
+    }
+
+    /// <summary>A clone "mine" of a bare repository, and a second clone "theirs" that pushes to it.</summary>
+    private static async Task<(string Mine, string Theirs)> TwoClones()
+    {
+        string remote = NewDir();
+        await Git(remote, "init", "-q", "--bare", "-b", "main");
+        string mine = await Init(NewDir());
+        await Git(mine, "config", "core.autocrlf", "false");
+        await Git(mine, "remote", "add", "origin", remote);
+        File.WriteAllText(Path.Combine(mine, "a.txt"), "one\ntwo\nthree\nfour\nfive\n");
+        await Git(mine, "add", "a.txt");
+        await Git(mine, "commit", "-q", "-m", "init");
+        await Git(mine, "push", "-q", "-u", "origin", "main");
+        string theirs = NewDir();
+        await Git(theirs, "clone", "-q", "-c", "core.autocrlf=false", remote, ".");
+        await Git(theirs, "config", "user.email", "t@example.invalid");
+        await Git(theirs, "config", "user.name", "T");
+        return (mine, theirs);
+    }
+
+    private static async Task Push(string dir, string file, string content)
+    {
+        File.WriteAllText(Path.Combine(dir, file), content);
+        await Git(dir, "add", file);
+        await Git(dir, "commit", "-q", "-m", "change " + file);
+        await Git(dir, "push", "-q");
+    }
+
+    [AvaloniaFact]
+    public async Task Pull_OverUncommittedChanges_OffersToStashThem()
+    {
+        if (!GitService.IsAvailable) return;
+        var (mine, theirs) = await TwoClones();
+        await Push(theirs, "a.txt", "ONE\ntwo\nthree\nfour\nfive\n");
+        string path = Path.Combine(mine, "a.txt");
+        File.WriteAllText(path, "one\ntwo\nthree\nfour\nFIVE\n");
+
+        var w = Open(path);
+        Until(() => Panel(w).Root is not null);
+        using var dialogs = new Answers("Stash + Pull");
+        Click(w, "Pull");
+        Until(() => Info(w) == Loc.T("Git.Pulled"), () => Info(w) + w.GitConsole?.Text);
+        Assert.Equal("ONE\ntwo\nthree\nfour\nFIVE\n", File.ReadAllText(path));
+        Assert.Contains("$ git merge --ff-only --autostash @{u}", w.GitConsole!.Text);
+        w.Close();
+    }
+
+    [AvaloniaTheory]
+    [InlineData("Rebase", 1)]
+    [InlineData("Merge", 2)]
+    public async Task Pull_OfDivergedBranches_RebasesOrMerges(string choice, int parents)
+    {
+        if (!GitService.IsAvailable) return;
+        var (mine, theirs) = await TwoClones();
+        await Push(theirs, "b.txt", "theirs\n");
+        File.WriteAllText(Path.Combine(mine, "c.txt"), "mine\n");
+        await Git(mine, "add", "c.txt");
+        await Git(mine, "commit", "-q", "-m", "mine");
+
+        var w = Open(Path.Combine(mine, "a.txt"));
+        Until(() => Panel(w).Root is not null);
+        using var dialogs = new Answers(choice);
+        Click(w, "Pull");
+        Until(() => Info(w) == Loc.T("Git.Pulled"), () => Info(w) + w.GitConsole?.Text);
+        Assert.True(File.Exists(Path.Combine(mine, "b.txt")));
+        var head = (await GitService.LogAsync(mine, max: 1))[0];
+        Assert.Equal(parents, head.Parents.Count);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Pull_ThatStopsOnAConflict_CanBeAborted_OrLeftForTheMenu()
+    {
+        if (!GitService.IsAvailable) return;
+        var (mine, theirs) = await TwoClones();
+        await Push(theirs, "a.txt", "theirs\n");
+        string path = Path.Combine(mine, "a.txt");
+        File.WriteAllText(path, "mine\n");
+        await Git(mine, "commit", "-q", "-am", "mine");
+
+        var w = Open(path);
+        Until(() => Panel(w).Root is not null);
+        using (new Answers("Rebase", "Abort"))
+        {
+            Click(w, "Pull");
+            Until(() => Info(w) == Loc.T("Git.PullAborted"), () => Info(w) + w.GitConsole?.Text);
+        }
+        Assert.Equal(GitOperation.None, GitService.OperationInProgress(mine));
+        Assert.Equal("mine\n", File.ReadAllText(path));
+
+        using (var dialogs = new Answers("Merge", Loc.T("Git.PullResolve")))
+        {
+            Click(w, "Pull");
+            Until(() => dialogs.Messages.Count == 2 && Panel(w).BranchText.Contains(Loc.T("Git.MergeInProgress")), () => Info(w) + Panel(w).BranchText);
+        }
+        Assert.Contains("<<<<<<<", File.ReadAllText(path));
+        var menu = w.BuildGitMoreMenu(mine);
+        var headers = menu.Items.OfType<MenuItem>().Select(i => ((TextBlock)i.Header!).Text).ToList();
+        Assert.Contains(Loc.T("Git.ContinueOperation", "merge"), headers);
+        Assert.Contains(Loc.T("Git.AbortOperation", "merge"), headers);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Pull_ThatMovesASubmodule_OffersToUpdateIt()
+    {
+        if (!GitService.IsAvailable) return;
+        string library = await Init(NewDir());
+        await Git(library, "config", "core.autocrlf", "false");
+        File.WriteAllText(Path.Combine(library, "lib.txt"), "v1\n");
+        await Git(library, "add", "lib.txt");
+        await Git(library, "commit", "-q", "-m", "v1");
+        var (mine, theirs) = await TwoClones();
+        // git refuses to clone a submodule from a local path unless told to.
+        await Git(theirs, "-c", "protocol.file.allow=always", "submodule", "add", "-q", library, "lib");
+        await Git(theirs, "commit", "-q", "-m", "add lib");
+        await Git(theirs, "push", "-q");
+        await Git(mine, "pull", "-q");
+        await Git(mine, "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init");
+
+        File.WriteAllText(Path.Combine(library, "lib.txt"), "v2\n");
+        await Git(library, "commit", "-q", "-am", "v2");
+        await Git(Path.Combine(theirs, "lib"), "pull", "-q");
+        await Git(theirs, "commit", "-q", "-am", "lib v2");
+        await Git(theirs, "push", "-q");
+
+        var w = Open(Path.Combine(mine, "a.txt"));
+        Until(() => Panel(w).Root is not null);
+        string file = Path.Combine(mine, "lib", "lib.txt");
+        using var dialogs = new Answers(Loc.T("Git.SubmodulesUpdate"));
+        Click(w, "Pull");
+        Until(() => File.ReadAllText(file).Trim() == "v2", () => Info(w) + w.GitConsole?.Text);
+        Assert.Contains(Loc.T("Git.SubmodulesChanged", "lib"), Assert.Single(dialogs.Messages));
+        Assert.Contains("$ git submodule update --init --recursive -- lib", w.GitConsole!.Text);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheBranchMenu_SwitchesBranches()
+    {
+        if (!GitService.IsAvailable) return;
+        var (mine, theirs) = await TwoClones();
+        await Git(theirs, "switch", "-q", "-c", "their_work");
+        await Git(theirs, "push", "-q", "-u", "origin", "their_work");
+        await Git(mine, "fetch", "-q");
+        await Git(mine, "branch", "side");
+
+        var w = Open(Path.Combine(mine, "a.txt"));
+        Until(() => Panel(w).Root is not null);
+        var building = w.BuildBranchMenuAsync(mine);
+        Until(() => building.IsCompleted);
+        var menu = await building;
+        static string? Text(MenuItem i) => (i.Header as TextBlock)?.Text ?? i.Header as string;
+        var items = menu.Items.OfType<MenuItem>().ToList();
+        Assert.Equal(["main", "side", Loc.T("Git.RemoteBranches"), Loc.T("Git.NewBranch")], items.Select(Text));
+        Assert.False(items[0].IsEnabled);                               // the current one
+        var remote = Assert.Single(items[2].Items.OfType<MenuItem>());  // origin/main has a local branch
+        Assert.Equal("origin/their_work", Text(remote));
+
+        items[1].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Until(() => Panel(w).BranchText.Contains("side"), () => Panel(w).BranchText);
+        remote.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Until(() => Panel(w).BranchText.Contains("their_work"), () => Panel(w).BranchText);
+        w.Close();
+    }
+
+    [Fact]
+    public void PolishPullMessage_IsPolish()
+    {
+        using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("EelDitor.App.Lang.pl.json")!;
+        Assert.DoesNotContain("izpolnjeny", new StreamReader(stream).ReadToEnd()); // it was Interslavic
     }
 }

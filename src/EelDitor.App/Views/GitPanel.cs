@@ -49,7 +49,12 @@ public sealed class GitPanel : DockPanel
     private string? _selectedRoot;
     private GitStatus? _shownStatus;
     private bool _updatingRepositories;
-    private readonly TextBlock _branch = new() { FontSize = 12 };
+    private readonly Button _branch = new()
+    {
+        Name = "GitBranch", FontSize = 12, Padding = new Thickness(4, 1), Background = Brushes.Transparent, Focusable = false,
+    };
+    private readonly TextBlock _tracking = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _more = new() { Content = "…" };
     private readonly TextBox _message = new()
     {
         AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 64, FontSize = 12,
@@ -71,7 +76,11 @@ public sealed class GitPanel : DockPanel
     public GitPanel()
     {
         _info.Res(TextBlock.ForegroundProperty, "DimTextBrush");
-        _branch.Res(TextBlock.ForegroundProperty, "DimTextBrush");
+        _tracking.Res(TextBlock.ForegroundProperty, "DimTextBrush");
+        ToolTip.SetTip(_branch, Loc.T("Git.BranchTip"));
+        _branch.Click += (_, _) => BranchMenuRequested?.Invoke(_branch);
+        ToolTip.SetTip(_more, Loc.T("Git.MoreTip"));
+        _more.Click += (_, _) => MoreMenuRequested?.Invoke(_more);
         _repositories.ItemTemplate = new FuncDataTemplate<string>((path, _) =>
         {
             var label = new PathTextBlock { FullPath = path };
@@ -106,11 +115,12 @@ public sealed class GitPanel : DockPanel
         // The repository, then the two sections, each with its own actions as a mini toolbar across the panel.
         var top = new StackPanel { Margin = new Thickness(8, 8, 8, 6), Spacing = 4 };
         top.Children.Add(_repositories);
-        top.Children.Add(_branch);
+        // The branch name is the way to change the branch (its menu).
+        top.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _branch, _tracking } });
         SetDock(top, Dock.Top);
         Children.Add(top);
         // Git's own words for its commands (Stage, Commit, Push…), in every language; the tooltips explain them.
-        var actions = ButtonBar.Strip([rescan, _stage, _pull, _log], new WrapPanel());
+        var actions = ButtonBar.Strip([rescan, _stage, _pull, _log, _more], new WrapPanel());
         SetDock(actions, Dock.Top);
         Children.Add(actions);
         _message.Margin = new Thickness(8, 6, 8, 4);
@@ -121,7 +131,7 @@ public sealed class GitPanel : DockPanel
         Children.Add(_info);
 
         // Narrower than the usual toolbar buttons, so each row fits in the default sidebar width.
-        foreach (var b in new[] { rescan, _stage, _pull, _log, _unstage, _commit, _push, console }) b.Padding = new Thickness(7, 0);
+        foreach (var b in new[] { rescan, _stage, _pull, _log, _more, _unstage, _commit, _push, console }) b.Padding = new Thickness(7, 0);
         // Unstaged header and list; staged header, its actions with the commit message, and list.
         _body = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto,*") };
         AddSection(0, _unstagedHeader, "Git.StageAll", () => StageRequested?.Invoke(Rows(_unstaged, all: true)), _unstaged);
@@ -141,6 +151,8 @@ public sealed class GitPanel : DockPanel
     public event Action<string>? CommitRequested;
     public event Action? PushRequested;
     public event Action? PullRequested;
+    public event Action<Control>? BranchMenuRequested;
+    public event Action<Control>? MoreMenuRequested;
     public event Action? LogRequested;
     public event Action? ConsoleRequested;
     public event Action<GitRow>? ShowChangesRequested;
@@ -183,18 +195,23 @@ public sealed class GitPanel : DockPanel
         Root = status?.Root;
         _body.IsVisible = status is not null;
         _commit.IsEnabled = status?.Entries.Any(e => e.HasStaged) == true;
-        _push.IsEnabled = _pull.IsEnabled = _log.IsEnabled = status is not null;
+        _push.IsEnabled = _pull.IsEnabled = _log.IsEnabled = _more.IsEnabled = status is not null;
+        _branch.IsVisible = status is not null;
         if (status is null)
         {
-            _branch.Text = "";
+            _tracking.Text = "";
             _unstaged.ItemsSource = _staged.ItemsSource = null;
             _info.Text = info ?? "";
             return;
         }
-        string tracking = !status.HasUpstream ? Loc.T("Git.NoUpstream")
+        string tracking = status.InProgress == GitOperation.Merge ? Loc.T("Git.MergeInProgress")
+            : status.InProgress == GitOperation.Rebase ? Loc.T("Git.RebaseInProgress")
+            : !status.HasUpstream ? Loc.T("Git.NoUpstream")
             : status.Ahead == 0 && status.Behind == 0 ? Loc.T("Git.UpToDate")
             : $"↑{status.Ahead} ↓{status.Behind}";
-        _branch.Text = $"⎇ {status.Branch}   {tracking}";
+        // A TextBlock: an underscore in a branch name is not an access key.
+        _branch.Content = new TextBlock { Text = $"⎇ {status.Branch} ▾" };
+        _tracking.Text = tracking;
         var unstaged = status.Entries.Where(e => e.HasUnstaged).Select(e => new GitRow(e, false)).ToList();
         var staged = status.Entries.Where(e => e.HasStaged).Select(e => new GitRow(e, true)).ToList();
         _unstaged.ItemsSource = unstaged;
@@ -239,6 +256,7 @@ public sealed class GitPanel : DockPanel
 
     internal Button StageButton => _stage;
     internal Button UnstageButton => _unstage;
+    internal string BranchText => $"{(_branch.Content as TextBlock)?.Text} {_tracking.Text}";
 
     public void FocusMessage() => _message.Focus();
 

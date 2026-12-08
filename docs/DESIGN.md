@@ -660,21 +660,33 @@ diff-friendly mode.
   a branch name read as part of the command. A dialog about one commit shows its hash in amber and subject in bold. Like pull, the commands that touch files ask first when documents
   of the repository have unsaved edits, then reload the files git changed and refresh the Git tab; every command
   shows in the git console, which opens when one fails. A revert or cherry-pick stopped by a conflict is left to the
-  conflict bar and the terminal (`--continue` / `--abort`, said in the console): no sequencer UI. Merge, rebase,
-  branch deletion and push of tags are not offered here.
+  conflict bar and the terminal (`--continue` / `--abort`, said in the console): no sequencer UI. Merge, rebase (both only
+  through Pull), branch deletion and push of tags are not offered here.
 - **Blame** (Compare → Blame): a column left of the line numbers with the commit that last changed each line (short
   hash, date, author; the label on the first line of a block in view, blocks of one commit shaded alternately, the
   subject in the tooltip). It is the blame of the text as it is in the editor (`git blame --contents`), so lines
   changed since the last commit say "not committed", and it follows the edits after a pause and the document shown.
   A click opens the repository log at that commit (loading further back until it is found).
-- **Git panel toolbars**, one per section: Rescan, Stage, Pull above the unstaged list; Unstage, Commit, Push,
+- **Git panel toolbars**, one per section: Rescan, Stage, Pull, Log, … above the unstaged list; Unstage, Commit, Push,
   Console under the "staged" header, followed by the commit message. **Why:** one row of seven buttons usually wrapped,
   and the split shows what each button acts on. Git's commands keep git's English names in
   every language (the user's decision: they are the words of git itself); tooltips explain them. Stage / Unstage act on
   the files selected in the lists below.
-- **Pull never merges**: `git pull --ff-only`. When both the local and the remote branch have new commits nothing changes
-  and the console explains how to join them; no merge commit and no conflict markers appear in the files by surprise.
-  Files the pull changed are reloaded (or reported as changed on disk when they have unsaved edits).
+- **Pull does the safe case at once and asks about the rest** (it was `--ff-only` only, which left diverged branches to
+  the terminal). `fetch` first; then a fast-forward that touches no uncommitted change just happens. When it would touch
+  one, "Stash + Pull" is offered; when both branches have new commits, Rebase or Merge (both with `--autostash` when
+  there are uncommitted changes). Nothing that can leave conflict markers happens without a click. A merge or rebase
+  stopped on a conflict offers Abort; otherwise the branch line says it is in progress, and the "…" menu has Continue
+  and Abort. Stashed changes that do not apply cleanly are reported (git calls that a success) and stay in the stash.
+  `--autostash` does not restore what was staged as staged. Files the pull changed are reloaded (or reported as changed
+  on disk when they have unsaved edits). The setting `pull.rebase` is not read: the question is asked each time.
+- **Submodules:** after a pull, only the submodules the new commits changed or added are offered for
+  `submodule update --init --recursive`; one left uninitialized on purpose, or holding the user's own work, is not
+  nagged about. The "…" button has update (all) and sync.
+- **The branch name is the branch switcher** (a drop-down: local branches, remote ones without a local branch, new
+  branch). **Why:** it is where the eye looks for the branch, and the button rows are full. A switch that git refuses
+  (changes would be overwritten) is left as git says it, in the console.
+- **git never opens an editor** (`GIT_EDITOR=:`): its default messages are kept.
 - **Git console** (like Git GUI's output window): every git command started from the editor (stage, unstage, discard,
   untrack, commit, push, pull) is shown as typed in a shell, with git's output and whether it succeeded. It opens by
   itself for push and pull and when a command fails (instead of message boxes); the Console button opens it any time.

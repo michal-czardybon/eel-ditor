@@ -15,7 +15,15 @@ public sealed record GitStatus(string Root, string Branch, IReadOnlyDictionary<s
     public int Ahead { get; init; }
     public int Behind { get; init; }
     public bool HasUpstream { get; init; }
+
+    /// <summary>A merge or rebase that stopped (on a conflict) and waits to be continued or aborted.</summary>
+    public GitOperation InProgress { get; init; }
 }
+
+public enum GitOperation { None, Merge, Rebase }
+
+/// <summary>How the upstream branch's commits are brought into the current branch.</summary>
+public enum GitPullMode { FastForward, Merge, Rebase }
 
 /// <summary>One line of <c>git status --porcelain</c>: X = index (staged), Y = work tree (unstaged).</summary>
 public sealed record GitEntry(string FullPath, string RelativePath, char Index, char WorkTree, string? OriginalPath = null)
@@ -215,7 +223,10 @@ public static class GitService
             files[full] = Letter(x, y);
             list.Add(new GitEntry(full, rel, x, y, original));
         }
-        return new GitStatus(root, branch, files) { Entries = list, Ahead = ahead, Behind = behind, HasUpstream = upstream };
+        return new GitStatus(root, branch, files)
+        {
+            Entries = list, Ahead = ahead, Behind = behind, HasUpstream = upstream, InProgress = OperationInProgress(root),
+        };
     }
 
     private static string Letter(char x, char y)
@@ -261,11 +272,83 @@ public static class GitService
 
     public static Task<Result> PushAsync(string root, CancellationToken ct = default) => RunLogged(root, ["push"], ct);
 
+    /// <summary>Downloads the new commits of the current branch's remote; the files do not change.</summary>
+    public static Task<Result> FetchAsync(string root, CancellationToken ct = default) => RunLogged(root, ["fetch"], ct);
+
     /// <summary>
-    /// Pull that never merges: only a fast-forward (<c>--ff-only</c>). When the local branch and the remote one both
-    /// have new commits, nothing changes and git says so; no merge commit, no conflicts in the files.
+    /// The second half of a pull (after <see cref="FetchAsync"/>): the upstream branch is taken by a fast-forward, a merge
+    /// or a rebase. <paramref name="autostash"/>: uncommitted changes to tracked files are stashed before and applied after.
     /// </summary>
-    public static Task<Result> PullAsync(string root, CancellationToken ct = default) => RunLogged(root, ["pull", "--ff-only"], ct);
+    public static Task<Result> IntegrateUpstreamAsync(string root, GitPullMode mode, bool autostash)
+    {
+        List<string> args = mode switch
+        {
+            GitPullMode.FastForward => ["merge", "--ff-only"],
+            GitPullMode.Merge => ["merge", "--no-edit"],
+            _ => ["rebase"],
+        };
+        if (autostash) args.Add("--autostash");
+        args.Add("@{u}");
+        return RunLogged(root, args);
+    }
+
+    /// <summary>The paths changed between two commits; "HEAD...@{u}": what the upstream branch brings.</summary>
+    public static async Task<IReadOnlyList<string>> ChangedPathsAsync(string root, string range, CancellationToken ct = default)
+    {
+        var r = await Run(root, ["diff", "--name-only", "--no-renames", "-z", range, "--"], ct).ConfigureAwait(false);
+        return r.ExitCode == 0 ? Encoding.UTF8.GetString(r.Output).Split('\0', StringSplitOptions.RemoveEmptyEntries) : [];
+    }
+
+    /// <summary>Whether a merge or a rebase waits to be finished (read from the repository's own files).</summary>
+    public static GitOperation OperationInProgress(string root)
+    {
+        string git = Path.Combine(root, ".git");
+        try
+        {
+            // A worktree or a submodule: ".git" is a file naming the real directory.
+            if (File.Exists(git) && File.ReadAllText(git).Trim() is var link && link.StartsWith("gitdir:", StringComparison.Ordinal))
+                git = Path.GetFullPath(link["gitdir:".Length..].Trim(), root);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return GitOperation.None; }
+        if (Directory.Exists(Path.Combine(git, "rebase-merge")) || Directory.Exists(Path.Combine(git, "rebase-apply"))) return GitOperation.Rebase;
+        return File.Exists(Path.Combine(git, "MERGE_HEAD")) ? GitOperation.Merge : GitOperation.None;
+    }
+
+    public static Task<Result> AbortAsync(string root, GitOperation operation) =>
+        RunLogged(root, [operation == GitOperation.Rebase ? "rebase" : "merge", "--abort"]);
+
+    /// <summary>Goes on after the conflicts are resolved and staged (a merge: its commit, with git's message).</summary>
+    public static Task<Result> ContinueAsync(string root, GitOperation operation) =>
+        RunLogged(root, operation == GitOperation.Rebase ? ["rebase", "--continue"] : ["commit", "--no-edit"]);
+
+    public static bool HasSubmodules(string root) => File.Exists(Path.Combine(root, ".gitmodules"));
+
+    /// <summary>The paths of the repository's submodules with git's mark: '-' not initialized, '+' at another commit.</summary>
+    public static async Task<IReadOnlyList<(string Path, char Mark)>> SubmodulesAsync(string root, CancellationToken ct = default)
+    {
+        if (!HasSubmodules(root)) return [];
+        var r = await Run(root, ["submodule", "status"], ct).ConfigureAwait(false);
+        if (r.ExitCode != 0) return [];
+        var list = new List<(string, char)>();
+        foreach (var line in Encoding.UTF8.GetString(r.Output).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            // "<mark><hash> <path> (<describe>)"; the part in parentheses is missing when not initialized.
+            int space = line.IndexOf(' ', 1);
+            if (space < 0) continue;
+            string path = line[(space + 1)..].TrimEnd('\r');
+            int describe = line[0] == '-' ? -1 : path.LastIndexOf(" (", StringComparison.Ordinal);
+            list.Add((describe > 0 ? path[..describe] : path, line[0]));
+        }
+        return list;
+    }
+
+    /// <summary><c>git submodule update --init --recursive</c>, of all submodules or of the given ones.</summary>
+    public static Task<Result> UpdateSubmodulesAsync(string root, IReadOnlyList<string>? paths = null) =>
+        RunLogged(root, paths is null ? ["submodule", "update", "--init", "--recursive"]
+            : ["submodule", "update", "--init", "--recursive", "--", .. paths]);
+
+    /// <summary>Takes the submodules' addresses from .gitmodules again (after they changed there).</summary>
+    public static Task<Result> SyncSubmodulesAsync(string root) => RunLogged(root, ["submodule", "sync", "--recursive"]);
 
     /// <summary>The current branch's short name; null when HEAD is detached (or git fails).</summary>
     public static async Task<string?> CurrentBranchAsync(string root, CancellationToken ct = default)
@@ -616,6 +699,7 @@ public static class GitService
         psi.Environment["GIT_OPTIONAL_LOCKS"] = "0"; // status must not take the index lock
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0"; // never wait for a password on a hidden console (push)
         psi.Environment["LC_ALL"] = "C";
+        psi.Environment["GIT_EDITOR"] = ":"; // keep git's own message; no editor may open from a hidden process
 
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("git");
         try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception) { }

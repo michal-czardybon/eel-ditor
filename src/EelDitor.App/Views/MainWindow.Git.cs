@@ -57,6 +57,8 @@ public partial class MainWindow
         panel.CommitRequested += message => _ = CommitAsync(message);
         panel.PushRequested += () => _ = PushAsync();
         panel.PullRequested += () => _ = PullAsync();
+        panel.BranchMenuRequested += anchor => _ = ShowBranchMenuAsync(anchor);
+        panel.MoreMenuRequested += anchor => { if (panel.Root is { } root) BuildGitMoreMenu(root).ShowAt(anchor); };
         panel.LogRequested += () => { if (panel.Root is { } root) ShowGitLog(root); };
         panel.ConsoleRequested += ShowGitConsole;
         // Static events: this window stops listening when it closes.
@@ -201,23 +203,205 @@ public partial class MainWindow
         await RefreshGitAsync(root);
     }
 
-    /// <summary>
-    /// Pull without merging (fast-forward only), so it never leaves conflicts in the files: when both sides have new
-    /// commits, git changes nothing and the console says what to do. Files changed by the pull are reloaded (or, when
-    /// they have unsaved changes, reported as changed on disk).
-    /// </summary>
+    private bool _pulling;
+
+    private bool HasUnsavedIn(string root) =>
+        _files.Documents.Any(d => d.IsDirty && d.FilePath is { } path && RepositoryComparer.Equals(root, GitService.FindRoot(path)));
+
     private async Task PullAsync()
     {
-        if (_gitPanel?.Root is not { } root) return;
-        if (_files.Documents.Any(d => d.IsDirty && d.FilePath is { } path && RepositoryComparer.Equals(root, GitService.FindRoot(path)))
-            && await Dialogs.Ask(this, "git pull", Loc.T("Git.UnsavedBeforePull"), Loc.T("Git.Pull"), Loc.T("Button.Cancel")) != 0)
-            return;
-        _gitPanel.SetInfo(root, Loc.T("Git.Pulling"));
+        if (_gitPanel?.Root is not { } root || _pulling) return;
+        _pulling = true;
+        try { await PullAsync(root); }
+        finally { _pulling = false; }
+    }
+
+    /// <summary>
+    /// Fetch, then take the new commits. A fast-forward that touches no uncommitted change happens at once; anything
+    /// more (stashing local changes, a merge or a rebase of diverged branches) is asked about first.
+    /// </summary>
+    private async Task PullAsync(string root)
+    {
+        void Info(string key) => _gitPanel!.SetInfo(root, Loc.T(key));
+        Info("Git.Pulling");
         ShowGitConsole();
-        var r = await GitService.PullAsync(root);
-        _gitPanel.SetInfo(root, Loc.T(r.ExitCode == 0 ? "Git.Pulled" : "Git.Failed"));
+        if ((await GitService.FetchAsync(root)).ExitCode != 0) { Info("Git.Failed"); return; }
+        var status = await GitService.StatusAsync(root);
+        if (status is null) { Info("Git.Failed"); return; }
+        if (status.InProgress != GitOperation.None) { Info("Git.PullInProgress"); await RefreshGitAsync(root); return; }
+        if (await GitService.ResolveCommitAsync(root, "@{u}") is null) { Info("Git.PullNoUpstream"); await RefreshGitAsync(root); return; }
+        if (status.Behind == 0) { Info("Git.PullUpToDate"); await RefreshGitAsync(root); return; }
+
+        // Uncommitted changes of tracked files (a submodule's state does not stand in the way of git).
+        var submodules = (await GitService.SubmodulesAsync(root)).Select(s => s.Path).ToHashSet(StringComparer.Ordinal);
+        var local = status.Entries.Where(e => !e.IsUntracked && !submodules.Contains(e.RelativePath))
+            .Select(e => e.RelativePath).ToList();
+        var overlap = local.Intersect(await GitService.ChangedPathsAsync(root, "HEAD...@{u}"), StringComparer.Ordinal).ToList();
+
+        var mode = GitPullMode.FastForward;
+        bool autostash = overlap.Count > 0;
+        var question = new List<string>();
+        if (status.Ahead > 0)
+        {
+            autostash = local.Count > 0;
+            question.Add(Loc.T("Git.PullDiverged", status.Ahead, status.Behind));
+            if (autostash) question.Add(Loc.T("Git.PullAutostash"));
+        }
+        else if (autostash) question.Add(Loc.T("Git.PullStash", FileList(overlap)));
+        if (HasUnsavedIn(root)) question.Add(Loc.T("Git.UnsavedBeforePull"));
+
+        if (question.Count > 0)
+        {
+            string[] buttons = status.Ahead > 0 ? ["Rebase", "Merge", Loc.T("Button.Cancel")]
+                : [autostash ? "Stash + Pull" : Loc.T("Git.Pull"), Loc.T("Button.Cancel")];
+            int choice = await Dialogs.Ask(this, "git pull", string.Join(Environment.NewLine + Environment.NewLine, question), buttons);
+            if (choice < 0 || choice == buttons.Length - 1) { Info("Git.PullCancelled"); await RefreshGitAsync(root); return; }
+            if (status.Ahead > 0) mode = choice == 0 ? GitPullMode.Rebase : GitPullMode.Merge;
+        }
+
+        string? before = await GitService.ResolveCommitAsync(root, "HEAD");
+        var result = await GitService.IntegrateUpstreamAsync(root, mode, autostash);
+        await AfterFilesChangedByGitAsync(root);
+        var after = await GitService.StatusAsync(root);
+
+        if (after is { InProgress: not GitOperation.None })
+        {
+            ShowGitConsole();
+            Info("Git.PullConflicts");
+            if (await Dialogs.Ask(this, "git pull", Loc.T("Git.PullConflictsAsk"), Loc.T("Git.PullResolve"), "Abort") == 1)
+            {
+                await GitService.AbortAsync(root, after.InProgress);
+                await AfterFilesChangedByGitAsync(root);
+                Info("Git.PullAborted");
+            }
+            return;
+        }
+        if (result.ExitCode != 0) { Info("Git.Failed"); return; }
+        if (after?.Entries.Any(e => e.IsConflict) == true)
+        {
+            // git reports success: the commits arrived, only the stashed changes did not apply cleanly.
+            ShowGitConsole();
+            Info("Git.PullConflicts");
+            await Dialogs.Info(this, "git pull", Loc.T("Git.PullStashConflicts"));
+            return;
+        }
+        Info("Git.Pulled");
+        await OfferSubmoduleUpdateAsync(root, before);
+    }
+
+    private static string FileList(IReadOnlyList<string> paths) =>
+        string.Join(Environment.NewLine, paths.Take(10)) + (paths.Count > 10 ? Environment.NewLine + "…" : "");
+
+    private async Task AfterFilesChangedByGitAsync(string root)
+    {
         PollFilesOnDisk();
         await RefreshGitAsync(root);
+        await RefreshHeadDiffAsync(root);
+    }
+
+    /// <summary>
+    /// After a pull moved HEAD from <paramref name="before"/>: submodules the new commits changed (or added) are not
+    /// where the repository now expects them. Updating them is offered; others are left alone.
+    /// </summary>
+    private async Task OfferSubmoduleUpdateAsync(string root, string? before)
+    {
+        if (before is null || !GitService.HasSubmodules(root)) return;
+        var changed = (await GitService.ChangedPathsAsync(root, before + "..HEAD")).ToHashSet(StringComparer.Ordinal);
+        var stale = (await GitService.SubmodulesAsync(root)).Where(s => s.Mark is '-' or '+' && changed.Contains(s.Path))
+            .Select(s => s.Path).ToList();
+        if (stale.Count == 0) return;
+        if (await Dialogs.Ask(this, "git submodule", Loc.T("Git.SubmodulesChanged", FileList(stale)),
+                Loc.T("Git.SubmodulesUpdate"), Loc.T("Button.Cancel")) != 0) return;
+        ShowGitConsole();
+        await GitService.UpdateSubmodulesAsync(root, stale);
+        await AfterFilesChangedByGitAsync(root);
+    }
+
+    // ---------------------------------------------------------------- branches and the "…" menu
+
+    private static MenuItem GitMenuItem(string text, Func<Task> action)
+    {
+        // A TextBlock: an underscore in a branch name is not an access key.
+        var item = new MenuItem { Header = new TextBlock { Text = text } };
+        item.Click += (_, _) => _ = action();
+        return item;
+    }
+
+    private async Task ShowBranchMenuAsync(Control anchor)
+    {
+        if (_gitPanel?.Root is not { } root) return;
+        var menu = await BuildBranchMenuAsync(root);
+        if (RepositoryComparer.Equals(_gitPanel?.Root, root)) menu.ShowAt(anchor);
+    }
+
+    /// <summary>The local branches (the current one ticked), the remote ones that have no local branch, and a new one.</summary>
+    internal async Task<MenuFlyout> BuildBranchMenuAsync(string root)
+    {
+        var refs = await GitService.RefsAsync(root);
+        string? current = await GitService.CurrentBranchAsync(root);
+        var menu = new MenuFlyout();
+        var local = refs.Where(r => r.Kind == GitRefKind.Branch).Select(r => r.Name).ToList();
+        foreach (string name in local)
+        {
+            var item = GitMenuItem(name, () => SwitchBranchAsync(root, () => GitService.SwitchAsync(root, name)));
+            if (name == current) { item.Icon = new TextBlock { Text = "✓" }; item.IsEnabled = false; }
+            menu.Items.Add(item);
+        }
+        // "origin/feature" is checked out as "feature", tracking it.
+        var remote = refs.Where(r => r.Kind == GitRefKind.Remote && !local.Contains(r.Name[(r.Name.IndexOf('/') + 1)..]))
+            .Select(r => r.Name).ToList();
+        if (remote.Count > 0)
+        {
+            var sub = new MenuItem { Header = Loc.T("Git.RemoteBranches") };
+            foreach (string name in remote)
+                sub.Items.Add(GitMenuItem(name, () => SwitchBranchAsync(root, () => GitService.SwitchTrackingAsync(root, name))));
+            menu.Items.Add(sub);
+        }
+        menu.Items.Add(new Separator());
+        menu.Items.Add(GitMenuItem(Loc.T("Git.NewBranch"), async () =>
+        {
+            string? name = (await Dialogs.Input(this, "git switch -c", Loc.T("Git.NewBranchPrompt")))?.Trim();
+            if (!string.IsNullOrEmpty(name))
+                await SwitchBranchAsync(root, () => GitService.CreateBranchAsync(root, name, "HEAD", switchTo: true));
+        }));
+        return menu;
+    }
+
+    private async Task SwitchBranchAsync(string root, Func<Task<GitService.Result>> command)
+    {
+        if (await RunRepositoryCommandAsync(this, root, "switch", command)) _gitPanel?.SetInfo(root, Loc.T("Git.Switched"));
+        else _gitPanel?.SetInfo(root, Loc.T("Git.Failed"));
+    }
+
+    /// <summary>Commands without a button: finishing a stopped merge or rebase, and the submodules.</summary>
+    internal MenuFlyout BuildGitMoreMenu(string root)
+    {
+        var menu = new MenuFlyout();
+        var operation = GitService.OperationInProgress(root);
+        if (operation != GitOperation.None)
+        {
+            string name = operation == GitOperation.Rebase ? "rebase" : "merge";
+            menu.Items.Add(GitMenuItem(Loc.T("Git.ContinueOperation", name),
+                () => RunRepositoryCommandAsync(this, root, name, () => GitService.ContinueAsync(root, operation))));
+            menu.Items.Add(GitMenuItem(Loc.T("Git.AbortOperation", name),
+                () => RunRepositoryCommandAsync(this, root, name, () => GitService.AbortAsync(root, operation))));
+            menu.Items.Add(new Separator());
+        }
+        bool submodules = GitService.HasSubmodules(root);
+        var update = GitMenuItem(Loc.T("Git.SubmodulesUpdateAll"), () =>
+        {
+            ShowGitConsole();
+            return RunRepositoryCommandAsync(this, root, "submodule update", () => GitService.UpdateSubmodulesAsync(root));
+        });
+        var sync = GitMenuItem(Loc.T("Git.SubmodulesSync"), () =>
+        {
+            ShowGitConsole();
+            return RunRepositoryCommandAsync(this, root, "submodule sync", () => GitService.SyncSubmodulesAsync(root));
+        });
+        update.IsEnabled = sync.IsEnabled = submodules;
+        menu.Items.Add(update);
+        menu.Items.Add(sync);
+        return menu;
     }
 
     // ---------------------------------------------------------------- git console
@@ -250,14 +434,14 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// A hint under a failed command: a pull only fast-forwards, so diverged branches need the user's decision; a
+    /// A hint under a failed command: the usual reason a pull's second step changes nothing; a
     /// revert or cherry-pick that stopped on a conflict waits for it to be resolved, continued or aborted.
     /// </summary>
     private static string? GitNote(GitService.Command command)
     {
         if (command.Result is not { ExitCode: not 0 }) return null;
         string line = command.CommandLine;
-        if (line.StartsWith("git pull", StringComparison.Ordinal)) return Loc.T("Git.PullHint");
+        if (line.EndsWith(" @{u}", StringComparison.Ordinal)) return Loc.T("Git.PullHint");
         if (line.StartsWith("git revert ", StringComparison.Ordinal)) return Loc.T("Git.SequenceHint", "revert");
         if (line.StartsWith("git cherry-pick ", StringComparison.Ordinal)) return Loc.T("Git.SequenceHint", "cherry-pick");
         return null;

@@ -4,6 +4,9 @@
 
 - **NEW:** Binary files open in a hex view, as in a hex editor (View → Hex view, Ctrl+Shift+E, shows any file this way): offsets, 16 bytes a row and their characters. Typing overwrites (Insert switches to inserting), Tab moves between the two columns. Copy and paste as hex or text, find bytes or text, go to an offset, undo and redo; the status bar reads the bytes at the caret as numbers. Files up to 256 MB.
 - **NEW:** Open files can be listed by *Recent*: in the order the files were opened, the last opened at the top.
+- **NEW:** Git tab: click the branch name to switch to another branch (also a remote one) or to create a new one.
+- **CHANGED:** Pull no longer stops at a fast-forward. A safe fast-forward happens at once; when it would touch uncommitted changes it offers to stash them, and when both sides have new commits it offers Rebase or Merge. Conflicts can be aborted, or resolved and continued from the new "…" button.
+- **NEW:** Submodules: after a pull that changed them you are asked whether to update them; the "…" button has update (--init --recursive) and sync.
 
 ## 0.6.0
 
