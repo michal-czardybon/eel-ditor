@@ -72,16 +72,16 @@ public partial class MainWindow
 
     private readonly List<(ToggleButton Button, FileListMode Mode)> _fileListModeButtons = [];
 
-    /// <summary>The buttons of the list modes (Folders, Name, Date).</summary>
+    /// <summary>The buttons of the list modes (Folders, Name, Date, Recent).</summary>
     internal StackPanel FileListModes { get; } = new();
 
     /// <summary>
-    /// The buttons above the open files, a mini toolbar like the Git tab's: grouped by folder, or one list by name or
-    /// by modification time.
+    /// The buttons above the open files, a mini toolbar like the Git tab's: grouped by folder, or one list by name, by
+    /// modification time or by order of opening.
     /// </summary>
     private void SetupFileListModes()
     {
-        foreach (var (mode, label) in new[] { (FileListMode.Folders, "Panel.ByFolder"), (FileListMode.Name, "Panel.ByName"), (FileListMode.Modified, "Panel.ByDate") })
+        foreach (var (mode, label) in new[] { (FileListMode.Folders, "Panel.ByFolder"), (FileListMode.Name, "Panel.ByName"), (FileListMode.Modified, "Panel.ByDate"), (FileListMode.Opened, "Panel.ByRecent") })
         {
             var b = new ToggleButton { Content = Loc.T(label), Focusable = false };
             ToolTip.SetTip(b, Loc.T(label + "Tip"));

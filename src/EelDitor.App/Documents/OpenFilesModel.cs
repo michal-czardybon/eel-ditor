@@ -60,6 +60,8 @@ public enum FileListMode
     Name,
     /// <summary>One flat list, the most recently modified (on disk) first.</summary>
     Modified,
+    /// <summary>One flat list in the order of opening, the last opened first (activating a file does not move it).</summary>
+    Opened,
 }
 
 /// <summary>
@@ -82,7 +84,7 @@ public sealed partial class OpenFilesModel : ObservableObject
 
     private readonly List<EditorDocument> _flat = [];
 
-    /// <summary>Grouped by folder, or a flat list by name or by modification time.</summary>
+    /// <summary>Grouped by folder, or a flat list by name, by modification time or by order of opening.</summary>
     public FileListMode Mode
     {
         get => _mode;
@@ -169,10 +171,15 @@ public sealed partial class OpenFilesModel : ObservableObject
         {
             // Pinned files first, as in the groups; files without a name (new) after the others.
             var ordered = filtered.OrderByDescending(d => d.Pinned);
-            ordered = Mode == FileListMode.Name
-                ? ordered.ThenBy(d => d.FileName, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.DirectoryPath, StringComparer.OrdinalIgnoreCase)
-                : ordered.ThenByDescending(d => d.FilePath is null ? DateTime.MinValue : d.LastWriteTimeUtc)
-                    .ThenBy(d => d.FileName, StringComparer.OrdinalIgnoreCase);
+            ordered = Mode switch
+            {
+                FileListMode.Name => ordered.ThenBy(d => d.FileName, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(d => d.DirectoryPath, StringComparer.OrdinalIgnoreCase),
+                // The documents are kept (and saved in the session) in the order they were opened.
+                FileListMode.Opened => ordered.ThenByDescending(d => _documents.IndexOf(d)),
+                _ => ordered.ThenByDescending(d => d.FilePath is null ? DateTime.MinValue : d.LastWriteTimeUtc)
+                    .ThenBy(d => d.FileName, StringComparer.OrdinalIgnoreCase),
+            };
             _flat.AddRange(ordered);
             Groups.Clear();
             TopItems.Clear();

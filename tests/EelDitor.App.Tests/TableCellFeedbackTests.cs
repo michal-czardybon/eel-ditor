@@ -626,6 +626,16 @@ public class TableCellFeedbackTests
         Assert.Equal(new object[] { b, c, a }, model.TopItems);                // newest first
         model.Filter = "b.md";
         Assert.Equal(new object[] { b }, model.TopItems);
+
+        model.Filter = "";
+        model.Mode = FileListMode.Opened;
+        Assert.Equal(new object[] { c, a, b }, model.TopItems);                // last opened first
+        model.Active = b;
+        model.Rebuild();
+        Assert.Equal(new object[] { c, a, b }, model.TopItems);                // using a file does not move it
+        a.Pinned = true;
+        model.Rebuild();
+        Assert.Equal([a, c, b], model.VisualOrder());
     }
 
     [AvaloniaFact]
@@ -634,8 +644,8 @@ public class TableCellFeedbackTests
         var (w, _) = Open("x\n", name: "a.txt");
         w.SetFileListMode(FileListMode.Modified);
         var buttons = w.FileListModes.Children.OfType<Avalonia.Controls.Primitives.ToggleButton>().ToList();
-        Assert.Equal(3, buttons.Count);
-        Assert.Equal([false, false, true], buttons.Select(x => x.IsChecked == true));
+        Assert.Equal(4, buttons.Count);
+        Assert.Equal([false, false, true, false], buttons.Select(x => x.IsChecked == true));
         w.Close();
         Assert.Equal("Modified", SettingsStore.Load().FileListMode);
     }

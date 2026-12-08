@@ -528,6 +528,8 @@
   "Panel.ByNameTip": "Jedin spisok, po abecedě imen fajlov",
   "Panel.ByDate": "Data",
   "Panel.ByDateTip": "Jedin spisok, najprvo fajly nedavno izměnjene (zapisane na disk)",
+  "Panel.ByRecent": "Nedavne",
+  "Panel.ByRecentTip": "Jedin spisok po poredku otvorjenja fajlov, poslědnji otvorjeny na vrhu (prěključanje medžu fajlami jego ne měnja)",
   "Menu.Edit.PastePlain": "Vstavi kako prosty tekst",
   "Menu.Edit.PastePlainTip": "Vstavjaje toliko tekst, bez stilov, spiskov i tabel iz Worda",
   "Menu.Edit.SpecialChar": "Vstavi specialny znak…",

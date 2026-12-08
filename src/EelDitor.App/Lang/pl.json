@@ -528,6 +528,8 @@
   "Panel.ByNameTip": "Jedna lista, alfabetycznie według nazwy pliku",
   "Panel.ByDate": "Data",
   "Panel.ByDateTip": "Jedna lista, najpierw ostatnio zmienione pliki (data zapisu na dysku)",
+  "Panel.ByRecent": "Ostatnie",
+  "Panel.ByRecentTip": "Jedna lista w kolejności otwierania plików, ostatnio otwarty u góry (przełączanie między plikami jej nie zmienia)",
   "Menu.Edit.PastePlain": "Wklej jako zwykły tekst",
   "Menu.Edit.PastePlainTip": "Wkleja sam tekst, bez formatowania, list i tabel z Worda",
   "Menu.Edit.SpecialChar": "Wstaw znak specjalny…",

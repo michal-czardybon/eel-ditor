@@ -162,9 +162,12 @@ test builds away from the running app's folder.
 - The sidebar has tabs: Open files, Git, Map (document map). The first is named "Open files", not "Files", so it is
   not mistaken for a browser of the disk. Paths (also in the Git tab) are shortened by whole leading folders.
 - "Display as ›" in the file context menu replaces a global Language menu.
-- **How the files are listed**: three buttons under the filter, joined into one low bar like the Git tab's actions (`ButtonBar`): *Folders* (the groups above,
-  the default), *Name* (one flat list, alphabetical) and *Date* (one flat list, the most recently modified on disk
-  first; it re-sorts after a save or reload). Pinned files stay first in every mode; the choice is remembered.
+- **How the files are listed**: four buttons under the filter, joined into one low bar like the Git tab's actions (`ButtonBar`): *Folders* (the groups above,
+  the default), *Name* (one flat list, alphabetical), *Date* (one flat list, the most recently modified on disk
+  first; it re-sorts after a save or reload) and *Recent* (one flat list in the order of opening, the last opened
+  first). *Recent* is not the order of use: a list that moves under the mouse when a file is clicked is hard to use,
+  and Ctrl+Tab already follows the order of use. Opening a file that is already open does not move it. Pinned files
+  stay first in every mode; the choice is remembered.
 - **Map** (document map): a line of the document has different heights in the map (one thin line) and in the editor
   (wrapped paragraphs, tables as grids), so the frame and the clicks are mapped line by line through both views'
   heights. The map scrolls with the editor like a scrollbar (the frame at its top at the start of the document, at its

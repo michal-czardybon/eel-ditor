@@ -528,6 +528,8 @@
   "Panel.ByNameTip": "One list, alphabetically by file name",
   "Panel.ByDate": "Date",
   "Panel.ByDateTip": "One list, the most recently modified files first (saved on disk)",
+  "Panel.ByRecent": "Recent",
+  "Panel.ByRecentTip": "One list in the order the files were opened, the last opened at the top (switching between files does not change it)",
   "Menu.Edit.PastePlain": "Paste as plain text",
   "Menu.Edit.PastePlainTip": "Pastes the text only, without the formatting, lists and tables from Word",
   "Menu.Edit.SpecialChar": "Insert special character…",
