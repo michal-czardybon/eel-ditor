@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.7.2
+
+- **CHANGED:** The toolbar no longer shows the line-break convention of the current file ("Current file: …"). Converting a file is in Edit → Line breaks at edit.
+
 ## 0.7.1
 
 - **NEW:** Repository log: *Refresh* (F5) reads the branches and commits again, and *Pull* gets the new commits from the server, as in the Git tab.

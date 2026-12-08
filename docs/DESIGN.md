@@ -547,14 +547,13 @@ diff-friendly mode.
     sentence. The toolbar has the short names; the full ones ("Disabled (one line per paragraph)", "Break after each
     sentence") are in the tooltip and in Edit → Line breaks at edit. The default is Disabled. Word wrap (View) is on by
     default, so one-line paragraphs and wide tables fit the window.
-  - "Current file:" — a drop-down button with the file's actual convention in short words ("One line per paragraph ▾",
-    "Sentence per line ▾"), detected by `ParagraphWrap.Detect` (the way at least 60 % of the telling paragraphs
-    follow; otherwise "Mixed"). When it differs from the setting, a ⚠ sign is shown.
-  - Its menu holds the actions: "Use for new text: …" and "Convert to one line per paragraph / 80 / 100 / 120 columns /
-    sentence per line" (not to the convention the file already has). Converting to a width or to sentences splits long
-    lines; converting to one line per paragraph joins the lines of each paragraph (an explicit command, so allowed).
-    URLs are never cut and no word changes; a "Show word diff" button proves it. When there is nothing to convert,
-    nothing changes and only the status bar says so (no "split 0 lines" notice).
+  - Nothing on the toolbar about the open file (user's decision: too much information). A "Current file:" drop-down
+    with the detected convention and a ⚠ when it differed from the setting was removed.
+  - Converting is in Edit → Line breaks at edit: "Convert to one line per paragraph / 80 / 100 / 120 columns /
+    sentence per line". Converting to a width or to sentences splits long lines; converting to one line per paragraph
+    joins the lines of each paragraph (an explicit command, so allowed). URLs are never cut and no word changes; a
+    "Show word diff" button proves it. When there is nothing to convert, nothing changes and only the status bar says
+    so (no "split 0 lines" notice).
   - The status bar shows "Longest line: N" for Markdown files. Detection runs 600 ms after typing stops.
 - **Long lines are read with the editor's word wrap** (View → Word wrap), which wraps paragraphs on screen and draws
   tables as grids. A **soft "hybrid" wrap** (breaks at 120 kept in the buffer with an invisible marker, joined on save)
@@ -910,7 +909,7 @@ device-independent pixels along that axis.
 | Single `~x~` as strikethrough (GitHub) | rejected | `~x~` is subscript (Pandoc, markdown-it); strikethrough is `~~x~~` |
 | Soft "hybrid" wrap with marker characters | dropped | word wrap does the job; see §7 |
 | Hanging indent for wrapped list items | not possible directly | Avalonia ignores `Indent`; a workaround would insert virtual indent elements at the break points found by a first layout (relayout until stable) — fragile, not done |
-| A warning bar for long lines | removed | one line per paragraph is a valid style; the toolbar shows the file's convention |
+| A warning bar for long lines | removed | one line per paragraph is a valid style |
 | Auto-aligning tables in the source on save | rejected | only as the explicit "Format table" command |
 | Memory-mapped multi-GB files | out of scope | target is up to a few hundred MB |
 | libgit2 | rejected | native dependency; git CLI is enough |

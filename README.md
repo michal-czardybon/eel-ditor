@@ -33,7 +33,7 @@ The reasons behind these principles and the decisions made along the way are in 
 
 ## Line-break conventions
 
-Eel works well with long lines, and has the word-by-word diff to compare them. This is a pure way to write paragraphs of natural text without thinking when to break, or how to reflow when some lines get longer or shorter after edits. However, other modes are also possible. Eel can work with breaks after 80/100/120 columns or breaking after each sentence. When you open a file, the existing convention is auto-detected and the editor informs you about it on the toolbar. You can choose whether to make edits using the same convention, or another one. And whenever you want to enforce the currently chosen convention, select the text and press Alt+Q.
+Eel works well with long lines, and has the word-by-word diff to compare them. This is a pure way to write paragraphs of natural text without thinking when to break, or how to reflow when some lines get longer or shorter after edits. However, other modes are also possible. Eel can work with breaks after 80/100/120 columns or breaking after each sentence. You choose on the toolbar how new text is broken; existing text is left as it is, and Edit → Line breaks at edit converts it when you ask. And whenever you want to enforce the currently chosen convention, select the text and press Alt+Q.
 
 Editing tables in the line wrapping mode may be a bit problematic. Thus, you need to first double click a cell to enter edit mode.
 

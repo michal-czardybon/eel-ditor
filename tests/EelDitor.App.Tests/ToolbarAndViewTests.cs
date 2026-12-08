@@ -255,12 +255,15 @@ public class ToolbarAndViewTests
     }
 
     [AvaloniaFact]
-    public void VeryLongLines_CanBeWrapped_FromTheStatusBar()
+    public void VeryLongLines_AreReportedInTheStatusBar_AndConvertedFromTheEditMenu()
     {
         string paragraph = string.Join(' ', Enumerable.Repeat("słowo", 300));
         var (w, doc) = Open("long.md", "# Tytuł\n\n" + paragraph + "\n");
         Assert.False(w.InfoBar.IsVisible);
-        Assert.True(w.FileConventionButton!.IsVisible);
+        // The toolbar has the setting for new text only; converting the file is in the Edit menu.
+        var edit = w.MainMenu.Items.OfType<MenuItem>().Single(i => (string?)i.Header == Loc.T("Menu.Edit"));
+        var breaks = edit.Items.OfType<MenuItem>().Single(i => (string?)i.Header == Loc.T("Wrap.Menu"));
+        Assert.Contains(Loc.T("Wrap.Split80"), breaks.Items.OfType<MenuItem>().Select(i => i.Header?.ToString()));
         Assert.Equal(Loc.T("Status.Longest", 1799.ToString("N0")), w.StatusLongest.Text);
         w.RunCommand("wrap.split80");
         Assert.All(doc.Document.Lines, l => Assert.True(l.Length <= 80));

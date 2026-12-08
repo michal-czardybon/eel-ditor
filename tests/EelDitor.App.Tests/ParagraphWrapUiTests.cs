@@ -122,12 +122,8 @@ public class ParagraphWrapUiTests
         string para = string.Join(' ', Enumerable.Range(1, 150).Select(i => $"Zdanie numer {i}."));
         var (w, doc) = Open("long.md", "# T\n\n" + para + "\n", WrapMode.OneLine);
         Assert.False(w.InfoBar.IsVisible); // long lines are no reason for a warning
-        Assert.Equal(Loc.T("Wrap.ShortOneLine"), w.FileConventionShown.Text);
-        Assert.False(w.FileConventionShown.Warning);         // the same as the setting
         w.RunCommand("wrap.splitSentences");
         Assert.Equal(152, doc.Document.LineCount - 1);
-        Assert.Equal(Loc.T("Wrap.ShortSentences"), w.FileConventionShown.Text);
-        Assert.True(w.FileConventionShown.Warning);          // now it differs from the setting (one line)
         Assert.Contains("Zdanie numer 1.\nZdanie numer 2.\n", doc.Document.Text);
 
         // The notice offers the word diff, which shows that only line breaks changed.

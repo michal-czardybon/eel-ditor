@@ -457,11 +457,11 @@ public partial class MainWindow
         Add("wrap.120", "Wrap.Short120", () => SetParagraphWrap(Core.Text.WrapMode.Width120), null, null, () => _settings.ParagraphWrap == Core.Text.WrapMode.Width120);
         Add("wrap.sentences", "Wrap.OptionSentences", () => SetParagraphWrap(Core.Text.WrapMode.Sentences), null, null, () => _settings.ParagraphWrap == Core.Text.WrapMode.Sentences, tooltipKey: "Wrap.SentencesTip");
         // Splitting the long lines of the whole file (from the status bar's "In the file: …").
-        Add("wrap.joinLines", "Wrap.Join", () => { if (_active is not null) WrapLongLines(_active, Core.Text.WrapMode.OneLine); }, null, () => _active is not null && !Editor.IsReadOnly);
-        Add("wrap.split80", "Wrap.Split80", () => { if (_active is not null) WrapLongLines(_active, Core.Text.WrapMode.Width80); }, null, () => _active is not null && !Editor.IsReadOnly);
-        Add("wrap.split100", "Wrap.Split100", () => { if (_active is not null) WrapLongLines(_active, Core.Text.WrapMode.Width100); }, null, () => _active is not null && !Editor.IsReadOnly);
-        Add("wrap.split120", "Wrap.Split120", () => { if (_active is not null) WrapLongLines(_active, Core.Text.WrapMode.Width120); }, null, () => _active is not null && !Editor.IsReadOnly);
-        Add("wrap.splitSentences", "Wrap.SplitSentences", () => { if (_active is not null) WrapLongLines(_active, Core.Text.WrapMode.Sentences); }, null, () => _active is not null && !Editor.IsReadOnly);
+        Add("wrap.joinLines", "Wrap.Join", () => { if (_active is not null) WrapLongLines(_active, Core.Text.WrapMode.OneLine); }, null, () => CanEditMain);
+        Add("wrap.split80", "Wrap.Split80", () => { if (_active is not null) WrapLongLines(_active, Core.Text.WrapMode.Width80); }, null, () => CanEditMain);
+        Add("wrap.split100", "Wrap.Split100", () => { if (_active is not null) WrapLongLines(_active, Core.Text.WrapMode.Width100); }, null, () => CanEditMain);
+        Add("wrap.split120", "Wrap.Split120", () => { if (_active is not null) WrapLongLines(_active, Core.Text.WrapMode.Width120); }, null, () => CanEditMain);
+        Add("wrap.splitSentences", "Wrap.SplitSentences", () => { if (_active is not null) WrapLongLines(_active, Core.Text.WrapMode.Sentences); }, null, () => CanEditMain);
         Add("wrap.reflow", "Wrap.Reflow", ReflowParagraphs, ["Alt+Q"], () => _active is not null && !Editor.IsReadOnly, tooltipKey: "Wrap.ReflowTip");
         // In the word view too: there the change at the caret goes back (only it, not its whole line).
         Add("diff.revert", "Diff.RevertChange", () => _diffView?.RevertCurrentChange(), null,
@@ -592,7 +592,8 @@ public partial class MainWindow
             Sub("Convert.Menu", [.. StyleConversion.Convertible.SelectMany(f => StyleConversion.Convertible.Where(t => t != f).Select(t => (object)Item($"edit.convert.{f}{t}")))]),
             Sub("Menu.Edit.Indentation", Item("edit.indentToSpaces"), Item("edit.indentToTabs")),
             Sub("Menu.Edit.Eol", Item("edit.eolCrLf"), Item("edit.eolLf"), Item("edit.eolCr")),
-            Sub("Wrap.Menu", Item("wrap.oneLine"), Item("wrap.80"), Item("wrap.100"), Item("wrap.120"), Item("wrap.sentences"), Sep(), Item("wrap.reflow")),
+            Sub("Wrap.Menu", Item("wrap.oneLine"), Item("wrap.80"), Item("wrap.100"), Item("wrap.120"), Item("wrap.sentences"), Sep(), Item("wrap.reflow"), Sep(),
+                Item("wrap.joinLines"), Item("wrap.split80"), Item("wrap.split100"), Item("wrap.split120"), Item("wrap.splitSentences")),
             Sub("Cyrillic.Menu",
                 Sub("Cyrillic.ToCyrillicMenu", Item("edit.toCyr.ru"), Item("edit.toCyr.uk"), Item("edit.toCyr.sr"), Item("edit.toCyr.isv"),
                     Item("edit.toCyrillicA"), Item("edit.toCyrillicB")),
@@ -750,7 +751,6 @@ public partial class MainWindow
     private void RefreshToolbarStates()
     {
         if (_wrapCombo is not null) _wrapCombo.IsEnabled = _diffView is null;
-        if (_fileConvention is not null) _fileConvention.IsEnabled = CanEditMain;
         foreach (var (button, cmd) in _toolButtons)
             button.IsEnabled = CanUseTool(cmd);
         foreach (var (button, cmd) in _toggleButtons)

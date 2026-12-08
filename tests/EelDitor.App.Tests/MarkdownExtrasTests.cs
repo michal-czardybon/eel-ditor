@@ -77,18 +77,16 @@ public class MarkdownExtrasTests
     [AvaloniaTheory]
     [InlineData("# T\n\nPierwsze zdanie jest tu. Drugie zdanie jest tam, a trzecie też jest gdzieś tutaj obok nich wszystkich razem i jeszcze dalej, aż do końca.\n", WrapMode.OneLine)]
     [InlineData("# T\n\nPierwsze zdanie.\nDrugie zdanie, dłuższe.\nTrzecie.\n\nKolejne.\nI jeszcze.\n", WrapMode.Sentences)]
-    public void Toolbar_ShowsTheSetting_AndTheFilesConvention_WarningWhenTheyDiffer(string text, WrapMode convention)
+    public void Toolbar_ShowsTheSettingForNewText_WhateverTheFileFollows(string text, WrapMode convention)
     {
         var (w, _) = Open(text, paragraphs: WrapMode.Width80);
         Assert.False(w.InfoBar.IsVisible);
         Assert.Equal(1, w.ParagraphCombo!.SelectedIndex);   // 80 columns
-        Assert.Equal(MainWindow.ParagraphModeLabel(convention), w.FileConventionShown.Text);
-        Assert.True(w.FileConventionShown.Warning);
 
-        // Choosing the file's convention in the combo box: no warning.
+        // Choosing another one.
         w.ParagraphCombo.SelectedIndex = convention == WrapMode.OneLine ? 0 : 4;
         Dispatcher.UIThread.RunJobs();
-        Assert.False(w.FileConventionShown.Warning);
+        Assert.Equal(convention == WrapMode.OneLine ? 0 : 4, w.ParagraphCombo.SelectedIndex);
         Assert.True(w.StatusLongest.IsVisible);
         w.Close();
     }
