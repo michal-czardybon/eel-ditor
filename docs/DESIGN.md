@@ -620,8 +620,10 @@ diff-friendly mode.
   Open this version, Compare with working copy. Two commits selected (Ctrl+click) list the files that differ
   between the oldest and the newest of them, and Show changes compares those two versions. "Load more" goes 100
   commits further back.
-  The whole window is in the editor's font: hashes, dates and counts are of fixed length and line up in columns,
-  and the log looks like the rest of the editor (plain text, no proportional UI font). The details are separate
+  The lists and details are in the editor's font: hashes, dates and counts are of fixed length and line up in
+  columns. The filters, buttons and menus use the interface font (asked for: the whole window had been in the
+  editor's font, which was too much for controls). When the filters need a second row, both date fields (with
+  Clear) move there together. The details are separate
   fields (label dimmed, value selectable so a hash can be copied), a rule, then the message as plain text, not one
   block of text. Colours only where they carry meaning: hashes amber (as `git log` prints them), dates dimmed, the
   size `+added -removed` green/red (`--shortstat` against the first parent, so a merge counts what it brought in,
@@ -638,6 +640,10 @@ diff-friendly mode.
   Ctrl+0, the A− / A+ buttons at the right edge of the filter bar, apart from the filters as a display option;
   kept in the settings); the filter bar keeps the window's, and the columns follow. The title bar names the folder,
   then the current branch.
+  **Refresh** (F5) and **Pull** at the right of the filter bar, before A− / A+ (asked for: the log stays open while
+  work goes on elsewhere, and new commits from the server are looked at in the log). Refresh reads the branches and
+  commits again, keeping the selected commit, and the Git tab's status too; Pull is the Git tab's, with its questions
+  over the log. Other repository commands stay in the Git tab.
   **Filters** above the list, done by git (so they search the whole history, not the loaded page): which commits
   first (all branches, or one branch or tag; the current branch is listed under its name with a blue "HEAD" label,
   as in the list of commits, and chosen by default; it was a separate "Current branch" item, so the branch appeared

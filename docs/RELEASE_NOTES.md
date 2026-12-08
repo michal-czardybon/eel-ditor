@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.7.1
+
+- **NEW:** Repository log: *Refresh* (F5) reads the branches and commits again, and *Pull* gets the new commits from the server, as in the Git tab.
+- **CHANGED:** Repository log: the filters, buttons and menus use the interface font; only the lists and details use the editor's. When the filters take two rows, both date fields move to the second one together.
+- **FIXED:** Mistakes in the Interslavic texts of the interface were corrected.
+
 ## 0.7.0
 
 - **NEW:** Binary files open in a hex view, as in a hex editor (View → Hex view, Ctrl+Shift+E, shows any file this way): offsets, 16 bytes a row and their characters. Typing overwrites (Insert switches to inserting), Tab moves between the two columns. Copy and paste as hex or text, find bytes or text, go to an offset, undo and redo; the status bar reads the bytes at the caret as numbers. Files up to 256 MB.

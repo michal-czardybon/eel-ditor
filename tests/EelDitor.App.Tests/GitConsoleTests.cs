@@ -404,6 +404,53 @@ public class GitConsoleTests
     }
 
     [AvaloniaFact]
+    public async Task TheLog_RefreshesWithF5AndItsButton_AndPulls_AskingOverTheLog()
+    {
+        if (!GitService.IsAvailable) return;
+        var (mine, theirs) = await TwoClones();
+        var w = Open(Path.Combine(mine, "a.txt"));
+        Until(() => Panel(w).Root is not null);
+        w.RunCommand("git.repoLog");
+        var log = Assert.Single(w.OwnedWindows.OfType<GitLogWindow>());
+        Until(() => log.Commits.Count == 1, () => "log");
+        Button LogButton(string text) => log.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == text);
+
+        // Commits made outside the log appear on Refresh, or on F5.
+        File.WriteAllText(Path.Combine(mine, "c.txt"), "mine\n");
+        await Git(mine, "add", "c.txt");
+        await Git(mine, "commit", "-q", "-m", "mine");
+        LogButton(Loc.T("Git.LogRefresh")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Until(() => log.Commits.Count == 2, () => "refresh: " + log.Commits.Count);
+        File.WriteAllText(Path.Combine(mine, "d.txt"), "mine\n");
+        await Git(mine, "add", "d.txt");
+        await Git(mine, "commit", "-q", "-m", "mine again");
+        log.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.F5 });
+        Until(() => log.Commits.Count == 3, () => "F5: " + log.Commits.Count);
+
+        // Pull of diverged branches: the question opens over the log, and the merged commits are listed.
+        await Push(theirs, "b.txt", "theirs\n");
+        var owners = new List<WindowBase?>();
+        void Opened(Window dialog) => Dispatcher.UIThread.Post(() =>
+        {
+            owners.Add(dialog.Owner);
+            dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Merge")
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        });
+        Dialogs.DialogOpened += Opened;
+        try
+        {
+            LogButton(Loc.T("Git.Pull")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Until(() => log.Commits.Any(c => c.Subject == "change b.txt"), () => Info(w) + w.GitConsole?.Text);
+        }
+        finally { Dialogs.DialogOpened -= Opened; }
+        Assert.Same(log, Assert.Single(owners));
+        Assert.True(File.Exists(Path.Combine(mine, "b.txt")));
+        Assert.Equal(Loc.T("Git.Pulled"), Info(w));
+        log.Close();
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Pull_OverUncommittedChanges_OffersToStashThem()
     {
         if (!GitService.IsAvailable) return;

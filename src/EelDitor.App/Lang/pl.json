@@ -606,6 +606,8 @@
   "Git.LogDateTip": "Kliknij, aby przełączyć.\nData autora: kiedy zmiana została napisana.\nData commita: kiedy powstał ten commit; po rebase, cherry-picku lub amend jest późniejsza niż data autora.",
   "Git.LogFontSmaller": "Zmniejsz czcionkę logu (Ctrl+minus, Ctrl+kółko myszy; Ctrl+0: rozmiar domyślny)",
   "Git.LogFontLarger": "Powiększ czcionkę logu (Ctrl+plus, Ctrl+kółko myszy; Ctrl+0: rozmiar domyślny)",
+  "Git.LogRefresh": "Odśwież",
+  "Git.LogRefreshTip": "Odczytaj ponownie gałęzie i commity z repozytorium (F5)",
   "Git.LogSearch": "Szukaj…",
   "Git.LogPath": "Ścieżka: plik lub katalog",
   "Git.LogSince": "Od dnia",

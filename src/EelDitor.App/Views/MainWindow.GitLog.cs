@@ -66,6 +66,9 @@ public partial class MainWindow
         return r.ExitCode == 0;
     }
 
+    /// <summary>The Git tab's status of a repository read again (Refresh in the repository log).</summary>
+    internal Task RefreshRepositoryAsync(string root) => RefreshGitAsync(root);
+
     /// <summary>The file of a commit against the working copy (opened if needed, editable).</summary>
     internal async Task CompareWithWorkingCopyAsync(string root, GitCommit commit, GitCommitFile file)
     {

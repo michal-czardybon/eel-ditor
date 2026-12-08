@@ -60,6 +60,8 @@ internal sealed class GitLogWindow : Window
     private readonly CalendarDatePicker _since = new() { Width = 130, Margin = new Thickness(0, 0, 4, 4), Watermark = Loc.T("Git.LogSince") };
     private readonly CalendarDatePicker _until = new() { Width = 130, Margin = new Thickness(0, 0, 6, 4), Watermark = Loc.T("Git.LogUntil") };
     private readonly Button _clear = new() { Content = Loc.T("Git.LogClear"), Margin = new Thickness(0, 0, 0, 4) };
+    private readonly Button _refresh = new() { Content = Loc.T("Git.LogRefresh"), Margin = new Thickness(12, 0, 4, 4) };
+    private readonly Button _pull = new() { Content = Loc.T("Git.Pull"), Margin = new Thickness(0, 0, 0, 4) };
     private readonly Button _smaller = new() { Content = "A−", Margin = new Thickness(12, 0, 4, 4) };
     private readonly Button _larger = new() { Content = "A+", Margin = new Thickness(0, 0, 0, 4) };
     private bool _settingFilters;
@@ -87,11 +89,11 @@ internal sealed class GitLogWindow : Window
         _textSize = Math.Clamp(_settings?.GitLogFontSize ?? DefaultTextSize, MinTextSize, MaxTextSize);
         _commitDate = _settings?.GitLogCommitDate == true;
         _query = new GitLogQuery(Path: path);
-        // The editor's font everywhere: hashes, dates and counts line up, and the log looks like the rest of the editor.
+        // The editor's font for what the log shows (lists and details): hashes, dates and counts line up. The filters,
+        // buttons and menus keep the interface's.
         _font = main?.Editor.FontFamily ?? new FontFamily(AppSettings.DefaultFontFamily);
         ComputeColumns();
         _commitColumns = "0," + _textColumns;
-        FontFamily = _font;
         Title = Loc.T("Git.LogTitle", root);
         Width = 1050;
         Height = 680;
@@ -140,10 +142,15 @@ internal sealed class GitLogWindow : Window
             .Res(BackgroundProperty, "BorderSubtleBrush");
         Grid.SetRow(splitter, 1);
         Grid.SetRow(bottom, 2);
-        // The lists and details in their own font size; the filter bar keeps the window's.
+        // The lists and details in their own font and size; the filter bar and the button keep the window's.
         Content = _content = new Grid { RowDefinitions = new RowDefinitions("3*,5,3*"), Margin = new Thickness(8), Children = { top, splitter, bottom } };
+        Avalonia.Controls.Documents.TextElement.SetFontFamily(_content, _font);
         Avalonia.Controls.Documents.TextElement.SetFontSize(_content, _textSize);
-        filters[!FontSizeProperty] = this[!FontSizeProperty];
+        foreach (var control in new Control[] { filters, _loadMore })
+        {
+            control[!FontFamilyProperty] = this[!FontFamilyProperty];
+            control[!FontSizeProperty] = this[!FontSizeProperty];
+        }
         AddHandler(PointerWheelChangedEvent, (_, e) =>
         {
             if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.Delta.Y == 0) return;
@@ -154,9 +161,19 @@ internal sealed class GitLogWindow : Window
         _larger.Click += (_, _) => SetTextSize(_textSize + 1);
         ToolTip.SetTip(_smaller, Loc.T("Git.LogFontSmaller"));
         ToolTip.SetTip(_larger, Loc.T("Git.LogFontLarger"));
+        _refresh.Click += (_, _) => _ = RefreshAsync();
+        _pull.Click += (_, _) => _ = PullAsync();
+        ToolTip.SetTip(_refresh, Loc.T("Git.LogRefreshTip"));
+        ToolTip.SetTip(_pull, Loc.T("Git.PullTip"));
+        _pull.IsVisible = main is not null;
 
         _files.ContextMenu = FileMenu();
         _commits.ContextMenu = CommitMenu();
+        foreach (var menu in new[] { _files.ContextMenu, _commits.ContextMenu })
+        {
+            menu[!FontFamilyProperty] = this[!FontFamilyProperty];
+            menu[!FontSizeProperty] = this[!FontSizeProperty];
+        }
         _commits.KeyDown += (_, e) =>
         {
             if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Control) { _ = CopyHashesAsync(); e.Handled = true; }
@@ -181,6 +198,7 @@ internal sealed class GitLogWindow : Window
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { Close(); e.Handled = true; }
+            else if (e.Key == Key.F5 && e.KeyModifiers == KeyModifiers.None) { _ = RefreshAsync(); e.Handled = true; }
             else if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.OemPlus or Key.Add) { SetTextSize(_textSize + 1); e.Handled = true; }
             else if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.OemMinus or Key.Subtract) { SetTextSize(_textSize - 1); e.Handled = true; }
             else if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.D0 or Key.NumPad0) { SetTextSize(DefaultTextSize); e.Handled = true; }
@@ -477,6 +495,26 @@ internal sealed class GitLogWindow : Window
         CommandsDone?.Invoke();
     }
 
+    /// <summary>
+    /// Refresh (F5): the branches and commits read from the repository again, for changes made outside the log (a commit
+    /// in the Git tab, git in a console); the Git tab's status of the repository too.
+    /// </summary>
+    internal async Task RefreshAsync()
+    {
+        if (_main is { } main) await main.RefreshRepositoryAsync(Root);
+        await AfterCommandAsync();
+    }
+
+    /// <summary>Pull, as in the Git tab, with its questions over the log; then the log is listed again.</summary>
+    internal async Task PullAsync()
+    {
+        if (_main is not { } main) return;
+        _pull.IsEnabled = false;
+        try { await main.PullAsync(this, Root); }
+        finally { _pull.IsEnabled = true; }
+        await AfterCommandAsync();
+    }
+
     /// <summary>Raised when a command from the commit menu has finished and the log is listed again (tests).</summary>
     internal event Action? CommandsDone;
 
@@ -656,10 +694,12 @@ internal sealed class GitLogWindow : Window
             _settingFilters = false;
             _ = ApplyFiltersAsync();
         };
-        // The filters, and at the right edge how the log is shown (its font size).
-        var view = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Children = { _smaller, _larger } };
+        // The filters, and at the right edge the repository commands and how the log is shown (its font size).
+        var view = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Children = { _refresh, _pull, _smaller, _larger } };
         DockPanel.SetDock(view, Dock.Right);
-        var filters = new WrapPanel { Children = { _branch, _search, _field, _path, _since, _until, _clear } };
+        // The two ends of the range of days (and Clear) wrap together, never one of them alone.
+        var dates = new StackPanel { Orientation = Orientation.Horizontal, Children = { _since, _until, _clear } };
+        var filters = new WrapPanel { Children = { _branch, _search, _field, _path, dates } };
         var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 2), Children = { view, filters } };
         // Fluent gives text boxes, combo boxes, date pickers and buttons different minimum heights and paddings;
         // one height and centred text make the bar one even row.
@@ -690,7 +730,9 @@ internal sealed class GitLogWindow : Window
 
     internal const double FilterHeight = 28;
 
-    internal IEnumerable<Control> FilterControls => [_branch, _search, _field, _path, _since, _until, _clear, _smaller, _larger];
+    /// <summary>The controls of the bar that are shown (Pull only with the main window).</summary>
+    internal IEnumerable<Control> FilterControls =>
+        new Control[] { _branch, _search, _field, _path, _since, _until, _clear, _refresh, _pull, _smaller, _larger }.Where(c => c.IsVisible);
 
     internal ComboBox BranchBox => _branch;
 

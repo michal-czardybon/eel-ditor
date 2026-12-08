@@ -283,11 +283,14 @@ public partial class MainWindow
     private bool HasUnsavedIn(string root) =>
         _files.Documents.Any(d => d.IsDirty && d.FilePath is { } path && RepositoryComparer.Equals(root, GitService.FindRoot(path)));
 
-    private async Task PullAsync()
+    private Task PullAsync() => _gitPanel?.Root is { } root ? PullAsync(this, root) : Task.CompletedTask;
+
+    /// <summary>Pull of a repository, asked for in <paramref name="owner"/> (the main window or the repository log), which owns its questions.</summary>
+    internal async Task PullAsync(Window owner, string root)
     {
-        if (_gitPanel?.Root is not { } root || _pulling) return;
+        if (_pulling) return;
         _pulling = true;
-        try { await PullAsync(root); }
+        try { await PullCoreAsync(owner, root); }
         finally { _pulling = false; }
     }
 
@@ -295,9 +298,9 @@ public partial class MainWindow
     /// Fetch, then take the new commits. A fast-forward that touches no uncommitted change happens at once; anything
     /// more (stashing local changes, a merge or a rebase of diverged branches) is asked about first.
     /// </summary>
-    private async Task PullAsync(string root)
+    private async Task PullCoreAsync(Window owner, string root)
     {
-        void Info(string key) => _gitPanel!.SetInfo(root, Loc.T(key));
+        void Info(string key) => _gitPanel?.SetInfo(root, Loc.T(key));
         Info("Git.Pulling");
         ShowGitConsole();
         if ((await GitService.FetchAsync(root)).ExitCode != 0) { Info("Git.Failed"); return; }
@@ -329,32 +332,33 @@ public partial class MainWindow
         {
             string[] buttons = status.Ahead > 0 ? ["Rebase", "Merge", Loc.T("Button.Cancel")]
                 : [autostash ? "Stash + Pull" : Loc.T("Git.Pull"), Loc.T("Button.Cancel")];
-            int choice = await Dialogs.Ask(this, "git pull", string.Join(Environment.NewLine + Environment.NewLine, question), buttons);
+            int choice = await Dialogs.Ask(owner, "git pull", string.Join(Environment.NewLine + Environment.NewLine, question), buttons);
             if (choice < 0 || choice == buttons.Length - 1) { Info("Git.PullCancelled"); await RefreshGitAsync(root); return; }
             if (status.Ahead > 0) mode = choice == 0 ? GitPullMode.Rebase : GitPullMode.Merge;
         }
 
         string? before = await GitService.ResolveCommitAsync(root, "HEAD");
         var result = await GitService.IntegrateUpstreamAsync(root, mode, autostash);
-        if (!await FinishIntegrationAsync(root, "git pull", result)) return;
+        if (!await FinishIntegrationAsync(root, "git pull", result, owner)) return;
         Info("Git.Pulled");
-        await OfferSubmoduleUpdateAsync(root, before);
+        await OfferSubmoduleUpdateAsync(root, before, owner);
     }
 
     /// <summary>
     /// After a command that brings commits in (pull, merge): reloads what it changed and deals with conflicts. True
     /// when everything went through.
     /// </summary>
-    private async Task<bool> FinishIntegrationAsync(string root, string title, GitService.Result result)
+    private async Task<bool> FinishIntegrationAsync(string root, string title, GitService.Result result, Window? owner = null)
     {
-        void Info(string key) => _gitPanel!.SetInfo(root, Loc.T(key));
+        owner ??= this;
+        void Info(string key) => _gitPanel?.SetInfo(root, Loc.T(key));
         await AfterFilesChangedByGitAsync(root);
         var after = await GitService.StatusAsync(root);
         if (after is { InProgress: not GitOperation.None })
         {
             ShowGitConsole();
             Info("Git.PullConflicts");
-            if (await Dialogs.Ask(this, title, Loc.T("Git.PullConflictsAsk"), Loc.T("Git.PullResolve"), "Abort") == 1)
+            if (await Dialogs.Ask(owner, title, Loc.T("Git.PullConflictsAsk"), Loc.T("Git.PullResolve"), "Abort") == 1)
             {
                 await GitService.AbortAsync(root, after.InProgress);
                 await AfterFilesChangedByGitAsync(root);
@@ -368,7 +372,7 @@ public partial class MainWindow
             // git reports success: the commits arrived, only the stashed changes did not apply cleanly.
             ShowGitConsole();
             Info("Git.PullConflicts");
-            await Dialogs.Info(this, title, Loc.T("Git.PullStashConflicts"));
+            await Dialogs.Info(owner, title, Loc.T("Git.PullStashConflicts"));
             return false;
         }
         return true;
@@ -388,14 +392,14 @@ public partial class MainWindow
     /// After a pull moved HEAD from <paramref name="before"/>: submodules the new commits changed (or added) are not
     /// where the repository now expects them. Updating them is offered; others are left alone.
     /// </summary>
-    private async Task OfferSubmoduleUpdateAsync(string root, string? before)
+    private async Task OfferSubmoduleUpdateAsync(string root, string? before, Window? owner = null)
     {
         if (before is null || !GitService.HasSubmodules(root)) return;
         var changed = (await GitService.ChangedPathsAsync(root, before + "..HEAD")).ToHashSet(StringComparer.Ordinal);
         var stale = (await GitService.SubmodulesAsync(root)).Where(s => s.Mark is '-' or '+' && changed.Contains(s.Path))
             .Select(s => s.Path).ToList();
         if (stale.Count == 0) return;
-        if (await Dialogs.Ask(this, "git submodule", Loc.T("Git.SubmodulesChanged", FileList(stale)),
+        if (await Dialogs.Ask(owner ?? this, "git submodule", Loc.T("Git.SubmodulesChanged", FileList(stale)),
                 Loc.T("Git.SubmodulesUpdate"), Loc.T("Button.Cancel")) != 0) return;
         ShowGitConsole();
         await GitService.UpdateSubmodulesAsync(root, stale);

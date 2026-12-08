@@ -606,6 +606,8 @@
   "Git.LogDateTip": "Click to switch.\nAuthor date: when the change was written.\nCommit date: when this commit was made; after a rebase, cherry-pick or amend it is later than the author date.",
   "Git.LogFontSmaller": "Smaller log font (Ctrl+minus, Ctrl+mouse wheel; Ctrl+0: default size)",
   "Git.LogFontLarger": "Larger log font (Ctrl+plus, Ctrl+mouse wheel; Ctrl+0: default size)",
+  "Git.LogRefresh": "Refresh",
+  "Git.LogRefreshTip": "Read the branches and commits from the repository again (F5)",
   "Git.LogSearch": "Search…",
   "Git.LogPath": "Path: file or folder",
   "Git.LogSince": "From",

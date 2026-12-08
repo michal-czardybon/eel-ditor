@@ -78,6 +78,7 @@ Enter
 escape
 fast-forward
 fetch
+force
 Gajeva
 Geometrične
 git
@@ -87,6 +88,8 @@ Hard
 hash
 hasha
 hashu
+hex
+hex-redaktoru
 in
 Instalator
 instalatorom

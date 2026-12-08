@@ -310,6 +310,32 @@ public class NavigationConfidentialGitTests
     }
 
     [AvaloniaFact]
+    public async Task TheLogsDates_WrapToTheSecondRowTogether()
+    {
+        if (!GitService.IsAvailable) return;
+        string repo = await RepoAsync();
+        var log = new GitLogWindow(repo) { Width = 1600, Height = 600 };
+        log.Show();
+        Assert.True(Until(() => log.BranchBox.SelectedItem is not null));
+        var dates = log.FilterControls.OfType<CalendarDatePicker>().ToList();
+        double Top(Control c) => c.TranslatePoint(default, log)!.Value.Y;
+        bool wrapped = false;
+        for (int width = 1600; width >= log.MinWidth; width -= 20)
+        {
+            log.Width = width;
+            Settle();
+            log.UpdateLayout();
+            Assert.Equal(Top(dates[0]), Top(dates[1]), 0.5);
+            // Once anything is on a second row, the dates are.
+            bool twoRows = log.FilterControls.Any(c => Top(c) > Top(log.BranchBox) + 1);
+            if (twoRows) Assert.True(Top(dates[0]) > Top(log.BranchBox) + 1, $"width {width}: the dates stayed on the first row");
+            wrapped |= twoRows;
+        }
+        Assert.True(wrapped);
+        log.Close();
+    }
+
+    [AvaloniaFact]
     public async Task TheCommitMenu_CopiesAHash_CreatesABranch_Reverts_AndResets_ReloadingTheOpenFile()
     {
         if (!GitService.IsAvailable) return;
@@ -426,12 +452,14 @@ public class NavigationConfidentialGitTests
         Assert.Equal([Loc.T("Git.LogInMessage"), Loc.T("Git.LogInAuthor"), Loc.T("Git.LogInHash")], field.Items.OfType<string>());
         double gap = controls[1].Bounds.Left - controls[0].Bounds.Right, next = controls[2].Bounds.Left - controls[1].Bounds.Right;
         Assert.True(gap >= 3 * next, $"{gap} vs {next}");
-        // A− / A+ (how the log is shown) at the right edge, after the filters.
+        // Refresh, then A− / A+ (how the log is shown) at the right edge, after the filters ("Clear" last of them).
         var larger = controls[^1];
         var bar = (Control)larger.GetVisualParent()!.GetVisualParent()!;
         double X(Control c, double x) => c.TranslatePoint(new Point(x, 0), bar)!.Value.X;
         Assert.Equal(bar.Bounds.Width, X(larger, larger.Bounds.Width), 1);
-        Assert.True(X(controls[^2], 0) - X(controls[^3], controls[^3].Bounds.Width) > 200);
+        int clear = controls.FindIndex(c => c is Button { Content: string text } && text == Loc.T("Git.LogClear"));
+        Assert.Equal(Loc.T("Git.LogRefresh"), ((Button)controls[clear + 1]).Content);
+        Assert.True(X(controls[clear + 1], 0) - X(controls[clear], controls[clear].Bounds.Width) > 200);
         log.Close();
     }
 
@@ -457,6 +485,11 @@ public class NavigationConfidentialGitTests
         Assert.Equal(log.Commits[0].Hash, Assert.Single(log.CommitList.SelectedItems!.OfType<GitCommit>()).Hash);  // still selected
         Assert.Equal(log.FontSize, log.FilterControls.OfType<TextBox>().First().FontSize);         // the filters keep theirs
         Assert.Equal(size + 2, w.Settings.GitLogFontSize);
+        // The editor's font for the lists; the filters, buttons and menus in the interface's.
+        Assert.Equal(w.Editor.FontFamily, Hash().FontFamily);
+        Assert.NotEqual(w.Editor.FontFamily, log.FontFamily);
+        Assert.All(log.FilterControls.OfType<Avalonia.Controls.Primitives.TemplatedControl>(), c => Assert.Equal(log.FontFamily, c.FontFamily));
+        Assert.Equal(log.FontFamily, log.CommitList.ContextMenu!.FontFamily);
 
         Ctrl(Key.OemMinus);
         Settle();
