@@ -237,6 +237,7 @@ public partial class MainWindow
 
     private async Task GoToLineAsync()
     {
+        if (ActiveHex is not null) { await HexGoToAsync(); return; }
         var input = await Dialogs.Input(this, Loc.T("Menu.Search.GotoLine"), Loc.T("GotoLine.Prompt", Editor.Document.LineCount), Editor.TextArea.Caret.Line.ToString());
         if (input is null) return;
         var parts = input.Split(':', ',');

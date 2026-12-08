@@ -101,6 +101,12 @@ public partial class MainWindow
 
     private async Task PasteAsync()
     {
+        if (ActiveHex is { } hex)
+        {
+            if (Clipboard is { } hexClipboard && await hexClipboard.TryGetTextAsync() is { Length: > 0 } pasted && !hex.Paste(pasted))
+                SetStatusMessage(Loc.T("Hex.NotHex"));
+            return;
+        }
         if (RefuseInSecondaryPane()) return;
         if (_diffView is { } diff)
         {

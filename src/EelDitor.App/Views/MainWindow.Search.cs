@@ -372,6 +372,7 @@ public partial class MainWindow
 
     private void FindNext(bool forward)
     {
+        if (ActiveHex is not null) { HexFindNext(forward); return; }
         if (_lastSearch is null) { ShowFindBar(replace: false); return; }
         if (!Find(_lastSearch, forward)) SetStatusMessage(Loc.T("Find.NotFound", _lastSearch.Pattern));
         if (_findBar is { IsVisible: true }) UpdateFindBar(incremental: false);

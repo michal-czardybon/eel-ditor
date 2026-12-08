@@ -123,6 +123,7 @@ public partial class MainWindow
     internal void OpenSecondaryPane(EditorDocument doc)
     {
         if (_secondaryEditor is not null && ReferenceEquals(doc, _secondaryDocument)) return;
+        if (doc.IsHex) { SetStatusMessage(Loc.T("Hex.NoSecondary")); return; }
         CloseDiff();
         SetPreviewVisible(false);
         if (_secondaryEditor is null)

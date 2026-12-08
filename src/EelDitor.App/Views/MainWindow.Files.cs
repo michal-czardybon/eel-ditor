@@ -81,14 +81,19 @@ public partial class MainWindow
 
         LoadedText loaded;
         string hash;
+        byte[]? binary;
         try
         {
             // Read and decode off the UI thread so large files never freeze the window.
-            (loaded, hash) = await Task.Run(async () =>
+            (loaded, hash, binary) = await Task.Run(async () =>
             {
                 var bytes = await File.ReadAllBytesAsync(full);
-                var decoded = TextFile.Decode(bytes, encoding);
-                return (decoded, Convert.ToHexString(SHA1.HashData(bytes)));
+                // A binary file is shown as its bytes: there is no text to decode.
+                bool asBytes = encoding is null && bytes.LongLength <= HexSizeLimit && TextFile.LooksBinary(bytes);
+                var decoded = asBytes
+                    ? new LoadedText { Text = "", Encoding = TextEncoding.Utf8, Eol = EolStats.Analyze(""), LooksBinary = true, FileSize = bytes.LongLength }
+                    : TextFile.Decode(bytes, encoding);
+                return (decoded, Convert.ToHexString(SHA1.HashData(bytes)), asBytes ? bytes : null);
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -123,6 +128,7 @@ public partial class MainWindow
             LastWriteTimeUtc = info.LastWriteTimeUtc,
             LastKnownHash = hash,
         };
+        if (binary is not null) doc.SetBytes(new Core.Files.ByteBuffer(binary));
         doc.PropertyChanged += OnDocumentPropertyChanged;
         WatchDirtyState(doc);
         _files.Add(doc);
@@ -147,6 +153,29 @@ public partial class MainWindow
     {
         if (doc.FilePath is null) return;
         if (!File.Exists(doc.FilePath)) { doc.DiskState = DiskState.Deleted; return; }
+        if (doc.Bytes is { } buffer)
+        {
+            try
+            {
+                var bytes = await File.ReadAllBytesAsync(doc.FilePath);
+                buffer.Reload(bytes);
+                doc.LastKnownHash = Convert.ToHexString(SHA1.HashData(bytes));
+                doc.FileSize = bytes.LongLength;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                SetStatusMessage(Loc.T("Error.Open", doc.FilePath, ex.Message));
+                return;
+            }
+            doc.LastWriteTimeUtc = File.GetLastWriteTimeUtc(doc.FilePath);
+            ResortByDate();
+            doc.DiskState = DiskState.Normal;
+            doc.MarkSaved();
+            doc.RaiseDirtyChanged();
+            if (ReferenceEquals(doc, _active)) { UpdateStatus(); UpdateInfoBar(); UpdateTitle(); }
+            RequestGitRefresh(doc);
+            return;
+        }
         LoadedText loaded;
         string hash;
         try
@@ -208,6 +237,7 @@ public partial class MainWindow
             path = file?.TryGetLocalPath();
             if (path is null) return false;
         }
+        if (doc.IsHex) return await SaveBytesAsync(doc, path);
 
         var encoding = doc.Encoding;
         string text = doc.Document.Text;
@@ -542,6 +572,7 @@ public partial class MainWindow
         {
             _active.CaretOffset = Editor.CaretOffset;
             _active.VerticalOffset = Editor.VerticalOffset;
+            RememberHexPosition(_active);
         }
         var session = new Session
         {

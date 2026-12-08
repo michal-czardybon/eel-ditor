@@ -104,9 +104,7 @@ public static class TextFile
             catch (EncoderFallbackException) { lossy = true; }
         }
 
-        bool binary = !encoding.IsUnicode || encoding.CodePage == TextEncoding.Utf8CodePage
-            ? span[..Math.Min(span.Length, 8192)].IndexOf((byte)0) >= 0
-            : false;
+        bool binary = HasBinaryContent(span, encoding);
 
         return new LoadedText
         {
@@ -117,6 +115,20 @@ public static class TextFile
             LooksBinary = binary,
             FileSize = bytes.LongLength,
         };
+    }
+
+    private static bool HasBinaryContent(ReadOnlySpan<byte> body, TextEncoding encoding) =>
+        (!encoding.IsUnicode || encoding.CodePage == TextEncoding.Utf8CodePage)
+        && body[..Math.Min(body.Length, 8192)].IndexOf((byte)0) >= 0;
+
+    /// <summary>The same answer as <see cref="LoadedText.LooksBinary"/>, without decoding the whole file.</summary>
+    public static bool LooksBinary(byte[] bytes)
+    {
+        TextEncoding.EnsureInitialized();
+        var bom = DetectBom(bytes);
+        // Without a NUL near the start nothing looks binary: no need to detect the encoding.
+        if (bytes.AsSpan(0, Math.Min(bytes.Length, 8196)).IndexOf((byte)0) < 0) return false;
+        return HasBinaryContent(bytes.AsSpan(bom?.Preamble.Length ?? 0), bom ?? DetectWithoutBom(bytes));
     }
 
     public static TextEncoding? DetectBom(ReadOnlySpan<byte> b)
@@ -213,9 +225,12 @@ public static class TextFile
     /// Writes the file atomically (temp file + replace) and keeps the original file's attributes.
     /// Returns the new last write time.
     /// </summary>
-    public static async Task<DateTime> SaveAsync(string path, string text, TextEncoding encoding, CancellationToken ct = default)
+    public static Task<DateTime> SaveAsync(string path, string text, TextEncoding encoding, CancellationToken ct = default) =>
+        SaveBytesAsync(path, Encode(text, encoding), ct);
+
+    /// <summary>The same atomic write for bytes (the hex view).</summary>
+    public static async Task<DateTime> SaveBytesAsync(string path, byte[] bytes, CancellationToken ct = default)
     {
-        byte[] bytes = Encode(text, encoding);
         string fullPath = Path.GetFullPath(path);
         string dir = Path.GetDirectoryName(fullPath)!;
         Directory.CreateDirectory(dir);

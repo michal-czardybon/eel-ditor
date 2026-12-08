@@ -1,5 +1,9 @@
 # Release notes
 
+## Unreleased
+
+- **NEW:** Binary files open in a hex view, as in a hex editor (View → Hex view, Ctrl+Shift+E, shows any file this way): offsets, 16 bytes a row and their characters. Typing overwrites (Insert switches to inserting), Tab moves between the two columns. Copy and paste as hex or text, find bytes or text, go to an offset, undo and redo; the status bar reads the bytes at the caret as numbers. Files up to 256 MB.
+
 ## 0.6.0
 
 - **NEW:** An image dragged onto a document is inserted where it is dropped: `![name](path)` in Markdown, `<img>` in HTML, its path in other text and source code (before, it was opened as a binary file).

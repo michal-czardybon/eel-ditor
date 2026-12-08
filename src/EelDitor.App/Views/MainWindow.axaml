@@ -39,12 +39,15 @@
           <TextBlock x:Name="StatusHeading" Classes="status" IsVisible="False" />
           <Border x:Name="StatusHeadingSep" Classes="statusSep" IsVisible="False" />
           <TextBlock x:Name="StatusPosition" Classes="status" />
-          <Border Classes="statusSep" />
-          <Button x:Name="StatusEol" Classes="status" />
-          <Border Classes="statusSep" />
-          <Button x:Name="StatusEncoding" Classes="status" />
-          <Border Classes="statusSep" />
-          <Button x:Name="StatusIndent" Classes="status" />
+          <!-- What only a text file has (hidden for a file shown in hex). -->
+          <StackPanel x:Name="StatusTextFile" Orientation="Horizontal">
+            <Border Classes="statusSep" />
+            <Button x:Name="StatusEol" Classes="status" />
+            <Border Classes="statusSep" />
+            <Button x:Name="StatusEncoding" Classes="status" />
+            <Border Classes="statusSep" />
+            <Button x:Name="StatusIndent" Classes="status" />
+          </StackPanel>
           <Border Classes="statusSep" />
           <TextBlock x:Name="StatusInsert" Classes="status" Width="32" TextAlignment="Center" />
         </StackPanel>

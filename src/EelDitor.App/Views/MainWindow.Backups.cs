@@ -118,7 +118,9 @@ public partial class MainWindow
     /// </summary>
     private EditorDocument ApplyBackup(EditorDocument doc, Backup backup)
     {
+        if (backup.Header.Binary) return ApplyBinaryBackup(doc, backup);
         if (doc.IsDirty) return RestoreUntitled(backup);
+        if (doc.IsHex) ConvertView(doc, toHex: false);
         var header = backup.Header;
         _backups?.Adopt(doc, header.Id);
         if (doc.Document.Text != backup.Text) doc.Document.Replace(0, doc.Document.TextLength, backup.Text);
@@ -135,6 +137,25 @@ public partial class MainWindow
         if (!doc.IsDirty)
         {
             // The file on disk already holds exactly this: the backup goes, the document is tracked as usual.
+            _backups?.Forget(doc);
+            _backups?.Track(doc);
+        }
+        return doc;
+    }
+
+    /// <summary>The same for a file edited in the hex view. A file with changes of its own keeps them.</summary>
+    private EditorDocument ApplyBinaryBackup(EditorDocument doc, Backup backup)
+    {
+        var header = backup.Header;
+        if (doc.IsDirty || !doc.IsHex && !ConvertView(doc, toHex: true)) return doc;
+        byte[] data = Convert.FromBase64String(backup.Text);
+        _backups?.Adopt(doc, header.Id);
+        if (header.Syntax is not null) doc.SyntaxOverride = header.Syntax;
+        if (!doc.Bytes!.Span.SequenceEqual(data)) doc.Bytes.Replace(0, doc.Bytes.Length, data);
+        if (header.ChangedOnDisk || header.BaseHash is not null && header.BaseHash != doc.LastKnownHash)
+            doc.DiskState = DiskState.ChangedOnDisk;
+        if (!doc.IsDirty)
+        {
             _backups?.Forget(doc);
             _backups?.Track(doc);
         }
@@ -168,7 +189,7 @@ public partial class MainWindow
     private EditorDocument RestoreMissingFile(Backup backup, string path)
     {
         var header = backup.Header;
-        var textDocument = new TextDocument(backup.Text) { FileName = Path.GetFullPath(path) };
+        var textDocument = new TextDocument(header.Binary ? "" : backup.Text) { FileName = Path.GetFullPath(path) };
         var doc = new EditorDocument(textDocument, path)
         {
             Encoding = header.Encoding,
@@ -179,6 +200,11 @@ public partial class MainWindow
             DiskState = DiskState.Deleted,
             MetadataDirty = true,
         };
+        if (header.Binary)
+        {
+            doc.LooksBinary = header.Syntax is null;
+            doc.SetBytes(new ByteBuffer(Convert.FromBase64String(backup.Text)));
+        }
         _backups?.Adopt(doc, header.Id);
         AddRestoredDocument(doc);
         _monitor.Watch(doc.FilePath!);

@@ -133,6 +133,23 @@ test builds away from the running app's folder.
 
 ---
 
+## 3a. Binary files (hex view)
+
+- **A document is text or bytes, never both.** A binary file (a NUL in its first 8 KB, not UTF-16/32: the same test
+  that used to show a warning bar) is not decoded at all: it opens in the hex view. *Hex view* (Ctrl+Shift+E, also
+  "Display as") shows any file this way. Switching **reads the file again**, after asking about unsaved changes, so
+  there is never a silent conversion between text and bytes (principle 1). A binary file shown as text on request
+  keeps the warning bar.
+- **Like HxD:** 16 bytes a row with offsets and the characters of the system's ANSI code page; **overwrite is the
+  default**, Insert switches to inserting, Delete and Backspace shorten the file. One typed byte (two digits) is one
+  undo step. Paste takes hex digits in the hex column and text in the character column.
+- **The whole file is in memory** (`ByteBuffer`), up to 256 MB: huge files are out of scope, as for text.
+- **Unsaved bytes are backed up** like unsaved text (Base64 in the same backup file).
+- **Text features are off** (Markdown, line commands, compare and blame, secondary pane, export): showing bytes as
+  text would mislead. The Git tab, history and saving work as for any file.
+- Not done (until asked): Replace, marking changed bytes, comparing two binary files, a full data inspector
+  (big-endian, floats, dates), choosing the character column's code page.
+
 ## 4. Open-files panel (instead of tabs)
 
 - Files grouped by directory; nested directories are nested in the tree. Group names are shortened from the left by

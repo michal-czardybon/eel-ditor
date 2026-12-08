@@ -658,5 +658,17 @@
   "Git.UnsavedBeforePull": "Niektóre pliki z tego repozytorium mają niezapisane zmiany. Jeśli pull je zmieni, edytor pokaże, że zmieniły się na dysku. Kontynuować?",
   "Git.PullHint": "Pull tylko przewija gałąź do przodu (--ff-only). Gdy lokalnie i na serwerze są różne nowe commity, nic się nie zmienia: połącz je w terminalu (np. git pull --rebase) i rozwiąż ewentualne konflikty. Gdy git pisze, że nadpisałby lokalne zmiany, najpierw zrób commit tych plików.",
   "Git.UnsavedBeforeCommand": "Niektóre pliki z tego repozytorium mają niezapisane zmiany. Jeśli git {0} je zmieni, edytor pokaże, że zmieniły się na dysku. Kontynuować?",
-  "Git.SequenceHint": "Git zatrzymał się na konflikcie: popraw zaznaczone fragmenty w plikach, zrób git add, a potem w terminalu git {0} --continue. git {0} --abort przywraca stan sprzed polecenia. Gdy git pisze, że nadpisałby lokalne zmiany, najpierw zrób commit tych plików."
+  "Git.SequenceHint": "Git zatrzymał się na konflikcie: popraw zaznaczone fragmenty w plikach, zrób git add, a potem w terminalu git {0} --continue. git {0} --abort przywraca stan sprzed polecenia. Gdy git pisze, że nadpisałby lokalne zmiany, najpierw zrób commit tych plików.",
+  "Menu.View.Hex": "Widok szesnastkowy",
+  "Menu.View.HexTip": "Pokazuje bajty pliku, jak w edytorze szesnastkowym. Pliki binarne otwierają się w ten sposób.",
+  "Hex.Size": "Rozmiar: {0} B",
+  "Hex.Position": "Pozycja: {0}h ({1})   Zaznaczono: {2}",
+  "Hex.FindPrompt": "Bajty szesnastkowo (DE AD BE EF) albo tekst (w cudzysłowie, jeśli wygląda jak liczba szesnastkowa):",
+  "Hex.GotoPrompt": "Pozycja (0x1F, 1Fh lub dziesiętnie; +10 i -10 od kursora). Długość pliku: {0}h",
+  "Hex.NotHex": "W schowku nie ma cyfr szesnastkowych. Naciśnij Tab, aby wkleić go jako tekst.",
+  "Hex.NoCompare": "Pliku binarnego nie można tutaj porównać.",
+  "Hex.NoSecondary": "Pliku w widoku szesnastkowym nie można pokazać w drugim panelu.",
+  "Hex.TooLarge": "Widok szesnastkowy obsługuje pliki do {0} MB.",
+  "Hex.SaveFirst": "Najpierw zapisz plik.",
+  "Info.ShowHex": "Pokaż szesnastkowo"
 }

@@ -71,7 +71,8 @@ public partial class MainWindow
     private bool CanCut => _diffView is { } diff ? !diff.ActiveEditor.IsReadOnly && diff.ActiveEditor.SelectionLength > 0
         : CanEditMain && CellEditor is null && (Editor.SelectionLength > 0 || SelectedCellBlock() is not null
             || _markdown is { TablesAsGrid: true, GridSelection.HasSelection: false, CurrentCell: not null });
-    private bool CanCopy => _diffView is { } diff ? diff.ActiveEditor.Document.TextLength > 0
+    private bool CanCopy => ActiveHex is { Buffer: { } bytes } ? bytes.Length > 0
+        : _diffView is { } diff ? diff.ActiveEditor.Document.TextLength > 0
         : _active is not null && (CellEditor is { } cell ? cell.SelectionLength > 0 : Editor.Document.TextLength > 0);
 
     private bool CanDeleteTableRow()
@@ -85,6 +86,7 @@ public partial class MainWindow
 
     private bool CanUndoOrRedo(bool redo)
     {
+        if (ActiveHex is { Buffer: { } bytes }) return redo ? bytes.CanRedo : bytes.CanUndo;
         if (_diffView is { } diff) return redo ? diff.CanRedo : diff.CanUndo;
         return CanEditMain && (redo
             ? Editor.CanRedo && CellEditor?.CanUndo != true
@@ -93,7 +95,12 @@ public partial class MainWindow
 
     private void UndoOrRedo(bool redo)
     {
-        if (_diffView is { } diff)
+        if (ActiveHex is { } hex)
+        {
+            if (redo) hex.Redo();
+            else hex.Undo();
+        }
+        else if (_diffView is { } diff)
         {
             if (redo) diff.Redo();
             else diff.Undo();
@@ -118,6 +125,11 @@ public partial class MainWindow
 
     private void Add(string id, string labelKey, Action execute, string[]? gestures = null, Func<bool>? canExecute = null, Func<bool>? isChecked = null, string? tooltipKey = null)
     {
+        if (!AllowedInHex(id))
+        {
+            var inner = canExecute;
+            canExecute = () => _active is not { IsHex: true } && (inner?.Invoke() ?? true);
+        }
         var cmd = new AppCommand
         {
             Id = id,
@@ -144,6 +156,11 @@ public partial class MainWindow
     /// <summary>Copies the selection; in Markdown with its styles closed (no lone markers in the clipboard).</summary>
     private async Task CopyAsync()
     {
+        if (ActiveHex is { } hex)
+        {
+            if (hex.CopyText() is { } copied && Clipboard is { } hexClipboard) await hexClipboard.SetTextAsync(copied);
+            return;
+        }
         if (_diffView is { } diff)
         {
             diff.ActiveEditor.Copy();
@@ -183,6 +200,12 @@ public partial class MainWindow
     private async Task CutAsync()
     {
         if (RefuseInSecondaryPane()) return;
+        if (ActiveHex is { SelectionLength: > 0 } hex)
+        {
+            await CopyAsync();
+            hex.Cut();
+            return;
+        }
         if (_diffView is { } diff)
         {
             if (CanCut) diff.ActiveEditor.Cut();
@@ -308,13 +331,17 @@ public partial class MainWindow
         Add("edit.undo", "Menu.Edit.Undo", () => UndoOrRedo(false), ["Ctrl+Z"], () => CanUndoOrRedo(false));
         Add("edit.redo", "Menu.Edit.Redo", () => UndoOrRedo(true), ["Ctrl+Y", "Ctrl+Shift+Z"], () => CanUndoOrRedo(true));
         // Windows also uses Ctrl+Insert, Shift+Delete and Shift+Insert for copy, cut and paste.
-        Add("edit.cut", "Menu.Edit.Cut", () => _ = CutAsync(), ["Ctrl+X", "Shift+Delete"], () => _diffView is not null ? CanCut : CanEditMain && CellEditor is null);
+        Add("edit.cut", "Menu.Edit.Cut", () => _ = CutAsync(), ["Ctrl+X", "Shift+Delete"], () => ActiveHex is { } hex ? hex.SelectionLength > 0 : _diffView is not null ? CanCut : CanEditMain && CellEditor is null);
         Add("edit.copy", "Menu.Edit.Copy", () => _ = CopyAsync(), ["Ctrl+C", "Ctrl+Insert"], () => CanCopy);
         Add("edit.paste", "Menu.Edit.Paste", () => _ = PasteAsync(), ["Ctrl+V", "Shift+Insert"],
-            () => _diffView is { } diff ? !diff.ActiveEditor.IsReadOnly : CanEditMain);
+            () => ActiveHex is not null || (_diffView is { } diff ? !diff.ActiveEditor.IsReadOnly : CanEditMain));
         Add("edit.pastePlain", "Menu.Edit.PastePlain", () => _ = PasteTextAsync(), null,
             () => _diffView is { } diff ? !diff.ActiveEditor.IsReadOnly : CanEditMain, tooltipKey: "Menu.Edit.PastePlainTip");
-        Add("edit.selectAll", "Menu.Edit.SelectAll", () => (_diffView?.ActiveEditor ?? CellEditor ?? Editor).SelectAll(), ["Ctrl+A"]);
+        Add("edit.selectAll", "Menu.Edit.SelectAll", () =>
+        {
+            if (ActiveHex is { } hex) hex.SelectAll();
+            else (_diffView?.ActiveEditor ?? CellEditor ?? Editor).SelectAll();
+        }, ["Ctrl+A"]);
         Add("edit.specialChar", "Menu.Edit.SpecialChar", ShowSpecialCharacters, null, () => !Editor.IsReadOnly && _diffView is null, tooltipKey: "Menu.Edit.SpecialCharTip");
         Add("edit.duplicate", "Menu.Edit.Duplicate", DuplicateLines, ["Ctrl+D"]);
         Add("edit.deleteLine", "Menu.Edit.DeleteLine", DeleteLines, ["Ctrl+Shift+L", "Ctrl+L"]);
@@ -353,7 +380,7 @@ public partial class MainWindow
         }
 
         // Search
-        Add("search.find", "Menu.Search.Find", () => ShowFindBar(replace: false), ["Ctrl+F"], () => _active is not null || _diffView is not null);
+        Add("search.find", "Menu.Search.Find", () => { if (ActiveHex is not null) _ = HexFindAsync(); else ShowFindBar(replace: false); }, ["Ctrl+F"], () => _active is not null || _diffView is not null);
         Add("search.replace", "Menu.Search.Replace", () => ShowFindBar(replace: true), ["Ctrl+H"], () => CanReplaceInSearchEditor);
         Add("search.findInFiles", "Menu.Search.FindInFiles", () => ShowFilesDialog(), ["Ctrl+Shift+F"]);
         Add("search.replaceInFiles", "Menu.Search.ReplaceInFiles", () => ShowFilesDialog(), ["Ctrl+Shift+H"]);
@@ -375,6 +402,12 @@ public partial class MainWindow
         Add("search.clearBookmarks", "Menu.Search.ClearBookmarks", ClearBookmarks);
 
         // View
+        Add("view.hex", "Menu.View.Hex", () =>
+        {
+            if (_active is { } doc)
+                _ = SwitchViewAsync(doc, !doc.IsHex ? EditorDocument.HexSyntax : doc.LooksBinary ? EditorDocument.PlainTextSyntax : null);
+        }, ["Ctrl+Shift+E"], () => _active is { FilePath: not null, DiskState: not DiskState.Deleted }, () => _active?.IsHex == true,
+            tooltipKey: "Menu.View.HexTip");
         Add("view.wrap", "Menu.View.WordWrap", ToggleWordWrap, ["Alt+Z"], () => CanToggleWrap,
             isChecked: () => CanToggleWrap && (_active is { IsLarge: false } && _markdown is not { Csv: not null } ? Editor.WordWrap : _settings.WordWrap), tooltipKey: "Menu.View.WordWrapTip");
         Add("view.whitespace", "Menu.View.ShowWhitespace", () => SetWhitespace(!ShowsSpaces, ShowsEndOfLine), null, () => true, () => ShowsSpaces);
@@ -577,7 +610,7 @@ public partial class MainWindow
             Sub("Menu.Search.Bookmarks", Item("search.bookmark"), Item("search.nextBookmark"), Item("search.prevBookmark"), Item("search.clearBookmarks"))));
 
         MainMenu.Items.Add(Sub("Menu.View",
-            Item("view.wrap"), Item("md.raw"), Sep(),
+            Item("view.wrap"), Item("md.raw"), Item("view.hex"), Sep(),
             Item("view.whitespace"), Item("view.eol"), Item("view.allChars"), Sep(),
             Item("view.lineNumbers"), Item("view.currentLine"), Sep(),
             Item("view.sidebar"), Item("view.filesPanel"), Item("view.gitPanel"), Item("view.map"), Item("view.preview"),
@@ -642,6 +675,7 @@ public partial class MainWindow
         menu.Items.Add(Choice(Loc.T("Syntax.PlainText"), EditorDocument.PlainTextSyntax));
         menu.Items.Add(Choice("Markdown", EditorDocument.MarkdownSyntax));
         menu.Items.Add(Choice("CSV", EditorDocument.CsvSyntax));
+        menu.Items.Add(Choice("Hex", EditorDocument.HexSyntax));
         menu.Items.Add(new Separator());
         var languages = _textMateRegistry.GetAvailableLanguages()
             .Where(l => l.Aliases is { Count: > 0 } && l.Id != "markdown")

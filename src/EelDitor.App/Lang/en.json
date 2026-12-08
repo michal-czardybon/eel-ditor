@@ -658,5 +658,17 @@
   "Git.UnsavedBeforePull": "Some files of this repository have unsaved changes. If the pull changes them, the editor will show that they changed on disk. Continue?",
   "Git.PullHint": "Pull only fast-forwards the branch (--ff-only). When the local and the remote branch both have new commits, nothing changes: join them in a terminal (e.g. git pull --rebase) and resolve any conflicts. When git says it would overwrite local changes, commit those files first.",
   "Git.UnsavedBeforeCommand": "Some files of this repository have unsaved changes. If git {0} changes them, the editor will show that they changed on disk. Continue?",
-  "Git.SequenceHint": "Git stopped at a conflict: fix the marked parts of the files, git add them, then run git {0} --continue in a terminal. git {0} --abort goes back to how it was before the command. When git says it would overwrite local changes, commit those files first."
+  "Git.SequenceHint": "Git stopped at a conflict: fix the marked parts of the files, git add them, then run git {0} --continue in a terminal. git {0} --abort goes back to how it was before the command. When git says it would overwrite local changes, commit those files first.",
+  "Menu.View.Hex": "Hex view",
+  "Menu.View.HexTip": "Shows the bytes of the file, as in a hex editor. Binary files open this way.",
+  "Hex.Size": "Size: {0} bytes",
+  "Hex.Position": "Offset: {0}h ({1})   Selected: {2}",
+  "Hex.FindPrompt": "Bytes in hex (DE AD BE EF) or a text (put it in quotes if it looks like hex):",
+  "Hex.GotoPrompt": "Offset (0x1F, 1Fh or decimal; +10 and -10 from the caret). File length: {0}h",
+  "Hex.NotHex": "The clipboard does not hold hex digits. Press Tab to paste it as text.",
+  "Hex.NoCompare": "A binary file cannot be compared here.",
+  "Hex.NoSecondary": "A file in the hex view cannot be shown in the secondary pane.",
+  "Hex.TooLarge": "The hex view is for files up to {0} MB.",
+  "Hex.SaveFirst": "Save the file first.",
+  "Info.ShowHex": "Show as hex"
 }

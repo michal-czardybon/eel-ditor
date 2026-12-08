@@ -317,6 +317,7 @@ public partial class MainWindow
             var shown = _files.FindByPath(e.FullPath) ?? await OpenToCompareAsync(e.FullPath);
             if (!Current()) return;
             if (shown is not null) Activate(shown);
+            if (shown is { IsHex: true }) { CloseDiff(); SetStatusMessage(Loc.T("Hex.NoCompare")); return; }
             OpenDiff($"HEAD: {rel}", DiffView.ReadOnlyDocument(head), false, $"{Loc.T("Git.Index")}: {rel}", DiffView.ReadOnlyDocument(index), false, e.FullPath);
             _headComparison = new(root, rel, null, e.OriginalPath);
             RefreshCommandStates();
@@ -330,6 +331,7 @@ public partial class MainWindow
         if (open is not null)
         {
             Activate(open);
+            if (open.IsHex) { CloseDiff(); SetStatusMessage(Loc.T("Hex.NoCompare")); return; }
             OpenDiff($"{Loc.T("Git.Index")}: {rel}", baseBytes is null ? "" : DecodeFor(open, baseBytes),
                 Loc.T("Diff.Working", open.FileName), open.Document, true, e.FullPath);
             _headComparison = new(root, rel, open, e.OriginalPath, baseRevision);

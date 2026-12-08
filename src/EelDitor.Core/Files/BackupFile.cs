@@ -33,6 +33,9 @@ public sealed class BackupHeader
     public bool ChangedOnDisk { get; set; }
 
     public string? Syntax { get; set; }
+
+    /// <summary>A document edited in the hex view: the text of the backup is its bytes in Base64.</summary>
+    public bool Binary { get; set; }
     public string? RevisionPath { get; set; }
     public int CaretOffset { get; set; }
     public DateTime SavedUtc { get; set; }

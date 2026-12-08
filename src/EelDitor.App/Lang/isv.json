@@ -658,5 +658,17 @@
   "Git.UnsavedBeforePull": "Někoje fajly iz togo repozitorija imajut nezapisane izměny. Ako pull je izměni, redaktor pokaže, že se izměnili na disku. Prodolžiti?",
   "Git.PullHint": "Pull toliko prěmotyvaje větku naprěd (--ff-only). Kogda lokalno i na serveru sut različne nove commity, ničto se ne izměnjaje: slij je v terminalu (np. git pull --rebase) i rěši eventualne konflikty. Kogda git piše, že by zaměnil lokalne izměny, najprvo stvori commit tyh fajlov.",
   "Git.UnsavedBeforeCommand": "Někoje fajly iz togo repozitorija imajut nezapisane izměny. Ako git {0} je izměni, redaktor pokaže, že se izměnili na disku. Prodolžiti?",
-  "Git.SequenceHint": "Git se zadržal na konfliktu: popravi označene časti v fajlah, izpolni git add, potom v terminalu git {0} --continue. git {0} --abort vrati vse, kako bylo pred komandoju. Kogda git piše, že by zaměnil lokalne izměny, najprvo stvori commit tyh fajlov."
+  "Git.SequenceHint": "Git se zadržal na konfliktu: popravi označene časti v fajlah, izpolni git add, potom v terminalu git {0} --continue. git {0} --abort vrati vse, kako bylo pred komandoju. Kogda git piše, že by zaměnil lokalne izměny, najprvo stvori commit tyh fajlov.",
+  "Menu.View.Hex": "Pogled v šestnadsetkovom zapisu",
+  "Menu.View.HexTip": "Pokazyvaje bajty fajla, kako v šestnadsetkovom redaktoru. Binarne fajly se otvarjajut tako.",
+  "Hex.Size": "Veličina: {0} bajtov",
+  "Hex.Position": "Pozicija: {0}h ({1})   Označeno: {2}",
+  "Hex.FindPrompt": "Bajty v šestnadsetkovom zapisu (DE AD BE EF) ili tekst (v znakah citovanja, ako izgleda kako šestnadsetkovo čislo):",
+  "Hex.GotoPrompt": "Pozicija (0x1F, 1Fh ili decimalno; +10 i -10 od kursora). Dlžina fajla: {0}h",
+  "Hex.NotHex": "V buferu nema šestnadsetkovyh cifr. Natiskni Tab, aby vstaviti jego kako tekst.",
+  "Hex.NoCompare": "Binarny fajl tut ne možno sravniti.",
+  "Hex.NoSecondary": "Fajl v šestnadsetkovom pogledu ne možno pokazati v dodatnom pogledu.",
+  "Hex.TooLarge": "Šestnadsetkovy pogled jest dlja fajlov do {0} MB.",
+  "Hex.SaveFirst": "Najprvo zapiši fajl.",
+  "Info.ShowHex": "Pokaži v šestnadsetkovom zapisu"
 }

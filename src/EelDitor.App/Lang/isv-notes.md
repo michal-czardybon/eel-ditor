@@ -4,6 +4,8 @@ Checked with the isv-translator dictionary (`analyze` on every word). Words not 
 
 | word | mark | note |
 |---|---|---|
+| šestnadsetkovy | (&) | hexadecimal: from *šestnadset* [1583] + *-kovy*; cf. pl *szesnastkowy*, cs *šestnáctkový*; no dictionary entry |
+| bufer, binarny, decimalno | (?!) | international words (clipboard, binary, in decimal) |
 | disk | (?!) | loanword; not in the dictionary (only *kompakt-disk*) |
 | panel | (?!) | loanword (Panel rezultatov) |
 | tabulator | (?!) | loanword |

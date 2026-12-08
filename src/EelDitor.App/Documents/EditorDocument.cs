@@ -32,6 +32,30 @@ public sealed partial class EditorDocument : ObservableObject
 
     public TextDocument Document { get; }
 
+    /// <summary>
+    /// The bytes of a document shown in the hex view; null for a text document. While set, <see cref="Document"/> is
+    /// empty and unused.
+    /// </summary>
+    public Core.Files.ByteBuffer? Bytes { get; private set; }
+
+    public bool IsHex => Bytes is not null;
+
+    /// <summary>Shows the document as bytes (a buffer) or as text again (null).</summary>
+    internal void SetBytes(Core.Files.ByteBuffer? bytes)
+    {
+        if (Bytes is not null) Bytes.Changed -= OnBytesChanged;
+        Bytes = bytes;
+        if (Bytes is not null) Bytes.Changed += OnBytesChanged;
+        OnPropertyChanged(nameof(IsHex));
+        OnBytesChanged();
+    }
+
+    private void OnBytesChanged()
+    {
+        OnPropertyChanged(nameof(IsDirty));
+        OnPropertyChanged(nameof(Title));
+    }
+
     public int UntitledNumber { get; }
 
     [ObservableProperty]
@@ -51,7 +75,7 @@ public sealed partial class EditorDocument : ObservableObject
     private bool _metadataDirty;
 
     /// <summary>Unsaved text changes, or an encoding/EOL conversion not yet written.</summary>
-    public bool IsDirty => !Document.UndoStack.IsOriginalFile || MetadataDirty;
+    public bool IsDirty => (Bytes?.IsModified ?? !Document.UndoStack.IsOriginalFile) || MetadataDirty;
 
     [ObservableProperty]
     private TextEncoding _encoding = TextEncoding.Utf8;
@@ -137,17 +161,21 @@ public sealed partial class EditorDocument : ObservableObject
     public const string PlainTextSyntax = "plaintext";
     public const string MarkdownSyntax = "markdown";
     public const string CsvSyntax = "csv";
+    public const string HexSyntax = "hex";
+
+    /// <summary>The view the file should have: asked for ("Display as"), or a file that looks binary.</summary>
+    internal bool WantsHex => SyntaxOverride == HexSyntax || SyntaxOverride is null && LooksBinary;
 
     // A Git revision opened as a copy still uses the original filename to pick its syntax.
     internal string? RevisionPath { get; init; }
     internal string? SyntaxPath => FilePath ?? RevisionPath;
 
-    public bool IsMarkdown => SyntaxOverride is { } o
+    public bool IsMarkdown => IsHex ? false : SyntaxOverride is { } o
         ? o == MarkdownSyntax
         : SyntaxPath is not { } path || IsMarkdownPath(path);
 
     /// <summary>A CSV or TSV file (by its extension, or "Display as CSV"): shown as a table.</summary>
-    public bool IsCsv => SyntaxOverride is { } o ? o == CsvSyntax : SyntaxPath is { } path && IsCsvPath(path);
+    public bool IsCsv => !IsHex && SyntaxOverride is { } o ? o == CsvSyntax : !IsHex && SyntaxPath is { } path && IsCsvPath(path);
 
     internal static bool IsCsvPath(string? path) =>
         Path.GetExtension(path)?.ToLowerInvariant() is ".csv" or ".tsv" or ".tab";
@@ -205,7 +233,7 @@ public sealed partial class EditorDocument : ObservableObject
     /// </summary>
     public void ClearDirtyIfSameAsDisk()
     {
-        if (Document.UndoStack.IsOriginalFile || MetadataDirty || FilePath is null || LastKnownHash is null
+        if (IsHex || Document.UndoStack.IsOriginalFile || MetadataDirty || FilePath is null || LastKnownHash is null
             || IsLarge || Document.TextLength > 4 * 1024 * 1024) return;
         try
         {
@@ -221,6 +249,7 @@ public sealed partial class EditorDocument : ObservableObject
 
     public void MarkSaved()
     {
+        Bytes?.MarkSaved();
         Document.UndoStack.MarkAsOriginalFile();
         MetadataDirty = false;
         OnPropertyChanged(nameof(IsDirty));
@@ -230,4 +259,7 @@ public sealed partial class EditorDocument : ObservableObject
     partial void OnDiskStateChanged(DiskState value) => OnPropertyChanged(nameof(Title));
 
     public void RaiseTitleChanged() => OnPropertyChanged(nameof(Title));
+
+    /// <summary>After the bytes were marked as saved (the buffer raises nothing for that).</summary>
+    internal void RaiseDirtyChanged() => OnBytesChanged();
 }

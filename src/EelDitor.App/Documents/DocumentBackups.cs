@@ -143,12 +143,14 @@ internal sealed class DocumentBackups : IDisposable
         bool created = doc.BackupId is null;
         doc.BackupId ??= BackupFile.NewId();
         header.Id = doc.BackupId;
-        var snapshot = doc.Document.CreateSnapshot();
+        // Taken here, on the UI thread; turned into the backup's text in the background.
+        var bytes = doc.Bytes?.ToArray();
+        var snapshot = bytes is null ? doc.Document.CreateSnapshot() : null;
         state.Written = written;
         state.WriteFailed = false;
         Enqueue(() =>
         {
-            try { BackupFile.Write(_directory, header, snapshot.Text); }
+            try { BackupFile.Write(_directory, header, snapshot?.Text ?? Convert.ToBase64String(bytes!)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
             {
                 state.WriteFailed = true;
@@ -183,7 +185,7 @@ internal sealed class DocumentBackups : IDisposable
             if (!state.WriteFailed && state.Written == written && File.Exists(BackupFile.PathOf(_directory, doc.BackupId))) continue;
             try
             {
-                BackupFile.Write(_directory, header, doc.Document.Text);
+                BackupFile.Write(_directory, header, doc.Bytes is { } buffer ? Convert.ToBase64String(buffer.Span) : doc.Document.Text);
                 state.Written = written;
                 state.WriteFailed = false;
             }
@@ -247,11 +249,12 @@ internal sealed class DocumentBackups : IDisposable
             BaseHash = doc.LastKnownHash,
             ChangedOnDisk = doc.DiskState == DiskState.ChangedOnDisk,
             Syntax = doc.SyntaxOverride,
+            Binary = doc.IsHex,
             RevisionPath = doc.RevisionPath,
         };
         // Everything but the time and the caret decides whether the backup is out of date.
         string key = string.Join("|", header.Path, header.CodePage, header.Bom, header.Eol, header.MetadataDirty,
-            header.BaseHash, header.ChangedOnDisk, header.Syntax);
+            header.BaseHash, header.ChangedOnDisk, header.Syntax, doc.Bytes?.Version);
         header.CaretOffset = doc.CaretOffset;
         header.SavedUtc = DateTime.UtcNow;
         return (header, new WrittenState(doc.Document.Version, key));

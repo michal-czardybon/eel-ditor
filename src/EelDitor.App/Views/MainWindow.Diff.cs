@@ -43,6 +43,8 @@ public partial class MainWindow
 
     internal void OpenDiff(string leftTitle, TextDocument left, bool leftEditable, string rightTitle, TextDocument right, bool rightEditable, string? path, bool onDisk = false)
     {
+        // Bytes are not compared as text.
+        if (path is not null && _files.FindByPath(path) is { IsHex: true }) { SetStatusMessage(Loc.T("Hex.NoCompare")); return; }
         CloseSecondaryPane();
         SetPreviewVisible(false);
         CloseDiff();
@@ -122,6 +124,7 @@ public partial class MainWindow
     internal async Task CompareWithHeadAsync(EditorDocument doc)
     {
         if (doc.FilePath is null) return;
+        if (doc.IsHex) { SetStatusMessage(Loc.T("Hex.NoCompare")); return; }
         if (!await GitService.AvailableAsync()) { await Dialogs.Info(this, AppInfo.Name, Loc.T("Git.NotAvailable")); return; }
         string? root = GitService.FindRoot(doc.FilePath);
         if (root is null) { await Dialogs.Info(this, AppInfo.Name, Loc.T("Git.NotInRepo", doc.FileName)); return; }
@@ -163,6 +166,7 @@ public partial class MainWindow
     private async Task CompareWithDiskAsync(EditorDocument doc)
     {
         if (doc.FilePath is null || !File.Exists(doc.FilePath)) return;
+        if (doc.IsHex) { SetStatusMessage(Loc.T("Hex.NoCompare")); return; }
         var bytes = await File.ReadAllBytesAsync(doc.FilePath);
         Activate(doc);
         OpenDiff(Loc.T("Diff.OnDisk", doc.FileName), DecodeFor(doc, bytes), Loc.T("Diff.Editor", doc.FileName), doc.Document, true, doc.FilePath, onDisk: true);

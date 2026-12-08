@@ -428,6 +428,7 @@ public partial class MainWindow : Window
         _documentMap?.ApplyPalette(p);
         SchedulePreview();
         _searchHighlighter?.SetBrush(p.SearchHighlight);
+        StyleHexView();
     }
 
     // ---------------------------------------------------------------- activation
@@ -448,11 +449,12 @@ public partial class MainWindow : Window
             _active.VerticalOffset = Editor.VerticalOffset;
             _active.HorizontalOffset = Editor.HorizontalOffset;
             var tv = Editor.TextArea.TextView;
-            if (tv.GetDocumentLineByVisualTop(tv.VerticalOffset) is { } topLine)
+            if (!_active.IsHex && tv.GetDocumentLineByVisualTop(tv.VerticalOffset) is { } topLine)
             {
                 _active.TopLine = topLine.LineNumber;
                 _active.TopLineOffset = tv.VerticalOffset - tv.GetVisualTopByDocumentLine(topLine.LineNumber);
             }
+            RememberHexPosition(_active);
         }
 
         _markdown?.Dispose();
@@ -464,6 +466,7 @@ public partial class MainWindow : Window
         {
             Editor.Document = _emptyDocument;
             Editor.IsReadOnly = true;
+            UpdateHexView();
             OnActiveDocumentChangedForSearch();
             RefreshCommandStates();
             UpdateTitle();
@@ -477,11 +480,14 @@ public partial class MainWindow : Window
         ApplySyntax(doc);
         ApplyCyrillicView(doc);
         ApplyWordWrap();
-        int caret = Math.Clamp(doc.CaretOffset, 0, doc.Document.TextLength);
-        int anchor = Math.Clamp(doc.SelectionAnchor, 0, doc.Document.TextLength);
-        Editor.CaretOffset = caret;
-        if (anchor != caret) Editor.TextArea.Selection = AvaloniaEdit.Editing.Selection.Create(Editor.TextArea, anchor, caret);
-        RestoreScroll(doc, attempts: 4);
+        if (!doc.IsHex)
+        {
+            int caret = Math.Clamp(doc.CaretOffset, 0, doc.Document.TextLength);
+            int anchor = Math.Clamp(doc.SelectionAnchor, 0, doc.Document.TextLength);
+            Editor.CaretOffset = caret;
+            if (anchor != caret) Editor.TextArea.Selection = AvaloniaEdit.Editing.Selection.Create(Editor.TextArea, anchor, caret);
+            RestoreScroll(doc, attempts: 4);
+        }
 
         SyncTreeSelection();
         UpdateTitle();
@@ -495,7 +501,7 @@ public partial class MainWindow : Window
         UpdateTableTools();
         UpdateConfidentialWatch();
         UpdateConfidentialCover();
-        if (BlameOn) _ = RefreshBlameAsync();
+        if (BlameOn && !doc.IsHex) _ = RefreshBlameAsync();
     }
 
     /// <summary>
@@ -616,6 +622,14 @@ public partial class MainWindow : Window
 
     private void ApplySyntax(EditorDocument doc)
     {
+        SyncViewMode(doc);
+        UpdateHexView();
+        if (doc.IsHex)
+        {
+            _textMate.SetGrammar(null);
+            doc.SyntaxName = "Hex";
+            return;
+        }
         // Large files open without highlighting; choosing "Display as" explicitly turns it on anyway.
         if (doc.IsMarkdown && (!doc.IsLarge || doc.SyntaxOverride == EditorDocument.MarkdownSyntax))
         {
@@ -666,9 +680,21 @@ public partial class MainWindow : Window
     /// <summary>"Display as" for a document: a TextMate language id, plain text, Markdown, or null (by extension).</summary>
     private void SetSyntax(EditorDocument doc, string? syntax)
     {
+        // Between bytes and text the file is read again (unsaved changes are asked about).
+        if ((syntax == EditorDocument.HexSyntax || syntax is null && doc.LooksBinary) != doc.IsHex)
+        {
+            _ = SwitchViewAsync(doc, syntax);
+            return;
+        }
         Activate(doc);
         CloseCellEditor();
         doc.SyntaxOverride = syntax;
+        RefreshView(doc);
+    }
+
+    /// <summary>Applies a document's changed view (syntax, hex or text) everywhere.</summary>
+    private void RefreshView(EditorDocument doc)
+    {
         doc.SyntaxName = "";
         _markdown?.Dispose();
         _markdown = null;
@@ -677,6 +703,8 @@ public partial class MainWindow : Window
         if (ReferenceEquals(doc, _secondaryDocument)) RefreshSecondarySyntax();
         SchedulePreview();
         UpdateStatus();
+        UpdateInfoBar();
+        UpdateTableTools();
         RefreshCommandStates();
         ScheduleSessionSave();
     }
@@ -872,6 +900,14 @@ public partial class MainWindow : Window
 
     private void UpdateStatus()
     {
+        if (_active is { IsHex: true })
+        {
+            UpdateHexStatus();
+            UpdateParagraphTools();
+            StatusLongest.IsVisible = StatusLongestSep.IsVisible = false;
+            return;
+        }
+        StatusTextFile.IsVisible = true;
         UpdateCaretStatus();
         UpdateLengthStatus();
         if (_active is null)
@@ -894,6 +930,12 @@ public partial class MainWindow : Window
 
     private void UpdateLengthStatus()
     {
+        if (_active is { IsHex: true })
+        {
+            UpdateHexStatus();
+            UpdateTitle();
+            return;
+        }
         var d = Editor.Document;
         StatusLength.Text = Loc.T("Status.Length", d.TextLength.ToString("N0"), d.LineCount.ToString("N0"));
         if (_active is not null) UpdateTitle();
@@ -901,6 +943,11 @@ public partial class MainWindow : Window
 
     private void UpdateCaretStatus()
     {
+        if (_active is { IsHex: true })
+        {
+            UpdateHexStatus();
+            return;
+        }
         var area = Editor.TextArea;
         var caret = area.Caret;
         int selChars = 0, selLines = 0;
@@ -962,9 +1009,16 @@ public partial class MainWindow : Window
             Button(Loc.T("Info.KeepMine"), () => { d.DiskState = DiskState.Normal; d.MetadataDirty = true; UpdateInfoBar(); });
             Button(Loc.T("Menu.File.Close"), () => _ = CloseDocumentAsync(d, force: true));
         }
+        else if (d.IsHex)
+        {
+            // The remaining notices are about text (decoding, line endings, CSV rows): bytes have none of that.
+            InfoBar.IsVisible = false;
+            return;
+        }
         else if (d.LooksBinary)
         {
             InfoBarText.Text = Loc.T("Info.Binary");
+            Button(Loc.T("Info.ShowHex"), () => _ = SwitchViewAsync(d, EditorDocument.HexSyntax));
             Button(Loc.T("Info.Dismiss"), () => { d.LooksBinary = false; UpdateInfoBar(); });
         }
         else if (d.IsLossyDecode)
