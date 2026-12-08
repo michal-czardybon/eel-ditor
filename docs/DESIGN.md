@@ -730,6 +730,10 @@ diff-friendly mode.
   then Polish. A test checks that keys and `{0}` placeholders match Polish. Interslavic notes are in `Lang/isv-notes.md`.
   `isv-Cyrl.json` is generated from `isv.json` (`py tools/make_isv_cyrl.py`; official Cyrillic alphabet, git terms, key
   names and Markdown syntax stay Latin): edit `isv.json` only, then regenerate.
+  `IsvCheckTests` runs `isv.py check` of the isv-translator skill on `isv.json` and on the website translation, with
+  the accepted words in `tools/isv-allow.txt` (instructions alone did not stop mistakes). Skipped without the skill.
+  One word per concept: *redok* line, *red* table row, *větka* branch, *commit*, *aktualny* current, *odstraniti*
+  delete; standard orthography only (no etymological letters).
   Interslavic UI rules (user's decisions): buttons and menu items are imperatives (*Anuluj*, *Kopiuj*, *Vstavi*),
   never infinitives (infinitive only in yes/no questions); *Kopijuj* (dictionary *kopijovati*, not *kopiruj*); *Izsěči* for Cut; *iz diska*
   (from the disk, not *s diska*); *vo vsih* before *vs-*; verbal nouns of the imperfective for ongoing actions

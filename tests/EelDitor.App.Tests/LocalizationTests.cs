@@ -56,7 +56,7 @@ public class LocalizationTests
             Assert.DoesNotContain(" s diska", text);
             Assert.DoesNotContain("v vs", text);
             Assert.DoesNotContain("apk", text);   // katalog, not papka
-            Assert.DoesNotContain("robel", text); // prostranne klaviše
+            Assert.DoesNotContain("robel", text); // prostranny znak, not probel
             Assert.DoesNotContain("pročitaj", text.Replace("Izberi", "")); // iznova včitaj
             Assert.DoesNotContain("odstranjenje togda", text);
             // Menu and button labels are imperatives, not infinitives.

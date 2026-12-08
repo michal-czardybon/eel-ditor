@@ -10,7 +10,7 @@ Checked with the isv-translator dictionary (`analyze` on every word). Words not 
 | panel | (?!) | loanword (Panel rezultatov) |
 | tabulator | (?!) | loanword |
 | repozitorij | (?!) | loanword |
-| prostranna klaviša | | [11611] en *spacebar*, pl *spacja (klawisz)*; used for the space character too (*prostranne klaviše*, user's decision); found by `lookup pl spacja` |
+| prostranny znak | | the space character (pl. *prostranne znaky*, user's decision); *prostranna klaviša* [11611] is the spacebar; *prazdne znaky* for whitespace |
 | zakladka | (&) | bookmark: pl *zakładka*, cs *záložka*, ru/uk *закладка* |
 | katalog | | folder/directory: [33415] en *catalogue*, pl *katalog* (user's decision; *papka* is not used) |
 | podkatalog | (&) | pod- + katalog |

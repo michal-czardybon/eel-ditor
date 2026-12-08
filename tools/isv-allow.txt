@@ -1,0 +1,156 @@
+# Accepted findings of `isv.py check` (isv-translator skill) for Lang/isv.json and the website (IsvCheckTests).
+# A bare word is accepted wherever it is unknown or looks misspelled: a loanword, a name, a git term.
+# `[rule] text` accepts one correct phrase.
+# Add a line only for a word or phrase that is right. A mistake is fixed in the translation, not listed here.
+
+# Letters of the alphabet tooltips, escapes and units
+dž
+g
+h
+j
+ji
+lj
+n
+nj
+r
+Rd
+t
+x
+y
+è
+ë
+ć
+č
+đ
+ę
+ě
+š
+šč
+ž
+ʹ
+ʺ
+ʼ
+г
+дж
+ы
+ь
+ђ
+є
+ї
+ј
+љ
+њ
+ћ
+џ
+ґ
+
+# Command-line options
+--abort
+--amend
+--autostash
+--cached
+--continue
+--force-with-lease
+--init
+--prune
+--recursive
+--set-upstream
+--staged
+--word-diff
+
+# Words
+add
+amend
+and
+Blame
+callback
+Checkout
+cherry-pick
+Ctrl
+decimalno
+detached
+diakritičnymi
+drop
+e-mail
+Eel-ditor
+Emoji
+Enter
+escape
+fast-forward
+fetch
+Gajeva
+Geometrične
+git
+gita
+gitu
+Hard
+hash
+hasha
+hashu
+in
+Instalator
+instalatorom
+is
+izhodnogo
+izhodnom
+Izhodny
+kontekstno
+kontekstnogo
+kontekstnom
+Live
+log
+loga
+logu
+Markdown
+matter
+Mixed
+Normalizuje
+pikselov
+Podkatalogy
+polupustyh
+pop
+prěskrolovany
+prěskrolovati
+rebase
+Reset
+restartu
+restore
+revert
+rm
+roaming
+root
+sesija
+Sistemna
+Soft
+stash
+stasha
+stashev
+submodule
+submodulov
+submoduly
+sync
+tabulator
+tabulatora
+tabulatorov
+tabulatory
+terminalu
+tildy
+update
+upstream
+vaulta
+www
+šestnadsetkovo
+šestnadsetkovom
+Šestnadsetkovy
+šestnadsetkovyh
+
+# Correct phrases: a contrast with "ne", or a case that belongs to another word of the sentence
+[agreement] podobne bukvam
+[agreement] podredženym elementu
+[agreement] zapisyvane bajt
+[joined] Ne vsaky
+[joined] ne cěly
+[joined] ne otvorjene
+[joined] ne prvu
+[joined] se na
+[preposition] s nedavno koristanymi znakami
