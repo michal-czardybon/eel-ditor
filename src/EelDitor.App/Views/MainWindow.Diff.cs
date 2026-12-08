@@ -74,6 +74,7 @@ public partial class MainWindow
         _diskComparison = onDisk;
         view.CurrentLineChanged += RefreshToolbarStates;
         UpdateDocumentHeader();
+        SetAsideSelection();
         Editor.IsVisible = false;
         EditorHost.Children.Add(view);
 
@@ -94,6 +95,29 @@ public partial class MainWindow
     /// <summary>The document map shows what the comparison shows (the working side or the word view), with its changes.</summary>
     private void FollowDiffInMap(DiffView view) => _documentMap?.Follow(view.VisibleEditor, view.ChangedLines);
 
+    private (TextDocument Document, ITextSourceVersion Version, AvaloniaEdit.Editing.Selection Selection, int Caret)? _selectionAside;
+
+    /// <summary>
+    /// A hidden editor must keep no selection: AvaloniaEdit draws it from visual lines without checking that they
+    /// exist, and a hidden editor never builds them again. The renderer threw and the program closed.
+    /// </summary>
+    private void SetAsideSelection()
+    {
+        _selectionAside = Editor.SelectionLength > 0 ? (Editor.Document, Editor.Document.Version, Editor.TextArea.Selection, Editor.CaretOffset) : null;
+        Editor.TextArea.ClearSelection();
+    }
+
+    /// <summary>The selection comes back with the editor, unless the text changed meanwhile.</summary>
+    private void RestoreSelection()
+    {
+        if (_selectionAside is { } aside && ReferenceEquals(aside.Document, Editor.Document) && aside.Version == Editor.Document.Version)
+        {
+            Editor.TextArea.Selection = aside.Selection;
+            Editor.CaretOffset = aside.Caret;
+        }
+        _selectionAside = null;
+    }
+
     internal void CloseDiff()
     {
         if (_diffView is null) return;
@@ -113,6 +137,7 @@ public partial class MainWindow
         UpdateDiffTools();
         Editor.IsVisible = true;
         if (sameDoc) Editor.CaretOffset = Math.Min(caret, Editor.Document.TextLength);
+        RestoreSelection();
         Editor.TextArea.Caret.BringCaretToView();
         Editor.Focus();
         RefreshCommandStates();

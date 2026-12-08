@@ -179,6 +179,8 @@ public sealed partial class DiffView : Grid
             int newLine = value ? (block >= 0 ? _diff.Blocks[block].NewStart : CaretNewLine()) : NewLineOfWordsOffset(_words.CaretOffset);
             bool onChange = value && block >= 0;
             _wordMode = value;
+            // The editors about to be hidden keep no selection: drawing it there crashed (see SetAsideSelection).
+            foreach (var hidden in value ? new[] { _left, _right } : [_words]) hidden.TextArea.ClearSelection();
             _left.IsVisible = _right.IsVisible = _splitter.IsVisible = !value;
             _words.IsVisible = value;
             if (value) ComputeWords();
