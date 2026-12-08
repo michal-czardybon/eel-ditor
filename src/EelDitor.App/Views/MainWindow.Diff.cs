@@ -169,7 +169,8 @@ public partial class MainWindow
         if (doc.IsHex) { SetStatusMessage(Loc.T("Hex.NoCompare")); return; }
         var bytes = await File.ReadAllBytesAsync(doc.FilePath);
         Activate(doc);
-        OpenDiff(Loc.T("Diff.OnDisk", doc.FileName), DecodeFor(doc, bytes), Loc.T("Diff.Editor", doc.FileName), doc.Document, true, doc.FilePath, onDisk: true);
+        OpenDiff(Loc.T("Diff.OnDisk", doc.FileName, DiskTime(doc.FilePath)), DecodeFor(doc, bytes),
+            Loc.T(doc.IsDirty ? "Diff.EditorUnsaved" : "Diff.Editor", doc.FileName), doc.Document, true, doc.FilePath, onDisk: true);
     }
 
     private async Task CompareWithFileAsync()

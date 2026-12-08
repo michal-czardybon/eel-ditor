@@ -149,6 +149,19 @@ public sealed partial class EditorDocument : ObservableObject
     /// <summary>Hash of the bytes we last read or wrote, to ignore our own writes in the file watcher.</summary>
     public string? LastKnownHash { get; set; }
 
+    /// <summary>
+    /// The file's text the unsaved changes started from (as opened, saved or reloaded): the common base of a three-way
+    /// merge when the file changes on disk. Null when not known (a restored backup of a file that changed meanwhile).
+    /// A snapshot of the document shares its storage, so it costs little.
+    /// </summary>
+    internal AvaloniaEdit.Document.ITextSource? BaseText { get; set; }
+
+    /// <summary>The text and base from before the last merge, to notice that it was undone.</summary>
+    internal (string Mine, string Base)? MergeUndo { get; set; }
+
+    /// <summary>A merge left conflict markers in the text.</summary>
+    internal bool MergeConflicts { get; set; }
+
     /// <summary>The backup of the unsaved changes (<see cref="DocumentBackups"/>); null while there is none.</summary>
     public string? BackupId { get; internal set; }
 

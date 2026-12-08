@@ -73,6 +73,9 @@ public partial class MainWindow
         doc.SetBytes(toHex ? new ByteBuffer(bytes) : null);
         doc.Document.Text = loaded?.Text ?? "";
         doc.Document.UndoStack.ClearAll();
+        doc.BaseText = loaded is null ? null : doc.Document.CreateSnapshot();
+        doc.MergeUndo = null;
+        doc.MergeConflicts = false;
         if (loaded is not null)
         {
             doc.Encoding = loaded.Encoding;

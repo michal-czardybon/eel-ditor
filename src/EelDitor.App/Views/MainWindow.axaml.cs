@@ -998,10 +998,20 @@ public partial class MainWindow : Window
 
         if (d.DiskState == DiskState.ChangedOnDisk)
         {
-            InfoBarText.Text = Loc.T("Info.ChangedOnDisk");
+            // Whether a merge is simple or ends in conflicts is said before the button is pressed.
+            bool mergeable = CanMerge(d);
+            int? conflicts = mergeable ? PreviewMerge(d) : null;
+            InfoBarText.Text = conflicts switch
+            {
+                0 => Loc.T("Info.ChangedMergeClean"),
+                > 0 => "⚠ " + Loc.T("Info.ChangedMergeConflicts", conflicts),
+                _ => Loc.T("Info.ChangedOnDisk"),
+            };
             Button(Loc.T("Info.Reload"), () => _ = ReloadAsync(d, null));
+            if (mergeable)
+                Button(conflicts > 0 ? "⚠ " + Loc.T("Info.MergeConflicts") : Loc.T("Info.Merge"), () => _ = MergeWithDiskAsync(d), Loc.T("Info.MergeTip"));
             Button(Loc.T("Info.Compare"), () => _ = CompareWithDiskAsync(d));
-            Button(Loc.T("Info.KeepMine"), () => { d.DiskState = DiskState.Normal; d.MetadataDirty = true; UpdateInfoBar(); });
+            Button(Loc.T("Info.KeepMine"), () => KeepMine(d));
         }
         else if (d.DiskState == DiskState.Deleted)
         {

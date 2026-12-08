@@ -129,6 +129,7 @@ public partial class MainWindow
             LastKnownHash = hash,
         };
         if (binary is not null) doc.SetBytes(new Core.Files.ByteBuffer(binary));
+        else doc.BaseText = textDocument.CreateSnapshot();
         doc.PropertyChanged += OnDocumentPropertyChanged;
         WatchDirtyState(doc);
         _files.Add(doc);
@@ -205,6 +206,9 @@ public partial class MainWindow
         ResortByDate();
         doc.FileSize = loaded.FileSize;
         doc.DiskState = DiskState.Normal;
+        doc.BaseText = doc.Document.CreateSnapshot();
+        doc.MergeUndo = null;
+        doc.MergeConflicts = false;
         doc.MarkSaved();
         if (ReferenceEquals(doc, _active))
         {
@@ -239,8 +243,10 @@ public partial class MainWindow
         }
         if (doc.IsHex) return await SaveBytesAsync(doc, path);
 
+        if (!await ConfirmSavingConflictsAsync(doc)) return false;
         var encoding = doc.Encoding;
         string text = doc.Document.Text;
+        var saved = doc.Document.CreateSnapshot();
         try
         {
             TextFile.Encode(text, encoding);
@@ -277,6 +283,8 @@ public partial class MainWindow
         _monitor.Watch(doc.FilePath);
         doc.Encoding = encoding;
         doc.DiskState = DiskState.Normal;
+        doc.BaseText = saved;
+        doc.MergeUndo = null;
         doc.MarkSaved();
         if (renamed)
         {

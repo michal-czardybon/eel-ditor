@@ -133,7 +133,10 @@ public partial class MainWindow
         doc.EolMixed = EolStats.Analyze(backup.Text).IsMixed;
         if (header.Syntax is not null) doc.SyntaxOverride = header.Syntax;
         if (header.ChangedOnDisk || header.BaseHash is not null && header.BaseHash != doc.LastKnownHash)
+        {
             doc.DiskState = DiskState.ChangedOnDisk;
+            doc.BaseText = null; // the file is no longer the one the backed-up changes were made to
+        }
         if (!doc.IsDirty)
         {
             // The file on disk already holds exactly this: the backup goes, the document is tracked as usual.

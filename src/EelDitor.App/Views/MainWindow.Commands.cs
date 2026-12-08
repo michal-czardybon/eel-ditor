@@ -477,11 +477,11 @@ public partial class MainWindow
             () => _diffView is { LeftEditable: true, WordMode: false, HasCurrentChange: true });
         Add("diff.copyAllRight", "Menu.Compare.CopyAllRight", () => _diffView?.CopyAll(toRight: true), null, () => _diffView is { RightEditable: true, HasChanges: true });
         Add("diff.copyAllLeft", "Menu.Compare.CopyAllLeft", () => _diffView?.CopyAll(toRight: false), null, () => _diffView is { LeftEditable: true, HasChanges: true });
-        Add("conflict.next", "Conflict.Next", () => GoToConflict(1), ["F8"], () => _conflicts.Count > 0 && InGitRepo);
-        Add("conflict.prev", "Conflict.Prev", () => GoToConflict(-1), ["Shift+F8"], () => _conflicts.Count > 0 && InGitRepo);
-        Add("conflict.current", "Conflict.AcceptCurrent", () => ResolveConflict(ConflictChoice.Current), null, () => _conflicts.Count > 0 && InGitRepo, tooltipKey: "Conflict.AcceptCurrentTip");
-        Add("conflict.incoming", "Conflict.AcceptIncoming", () => ResolveConflict(ConflictChoice.Incoming), null, () => _conflicts.Count > 0 && InGitRepo, tooltipKey: "Conflict.AcceptIncomingTip");
-        Add("conflict.both", "Conflict.AcceptBoth", () => ResolveConflict(ConflictChoice.Both), null, () => _conflicts.Count > 0 && InGitRepo);
+        Add("conflict.next", "Conflict.Next", () => GoToConflict(1), ["F8"], () => _conflicts.Count > 0);
+        Add("conflict.prev", "Conflict.Prev", () => GoToConflict(-1), ["Shift+F8"], () => _conflicts.Count > 0);
+        Add("conflict.current", "Conflict.AcceptCurrent", () => ResolveConflict(ConflictChoice.Current), null, () => _conflicts.Count > 0, tooltipKey: "Conflict.AcceptCurrentTip");
+        Add("conflict.incoming", "Conflict.AcceptIncoming", () => ResolveConflict(ConflictChoice.Incoming), null, () => _conflicts.Count > 0, tooltipKey: "Conflict.AcceptIncomingTip");
+        Add("conflict.both", "Conflict.AcceptBoth", () => ResolveConflict(ConflictChoice.Both), null, () => _conflicts.Count > 0);
         Add("git.log", "Menu.Compare.History", () => { if (_active is not null) _ = ShowHistoryAsync(_active); }, ["Ctrl+Shift+Y", "Ctrl+Alt+H"], () => InGitRepo);
         Add("git.repoLog", "Git.RepoLog", () => { if (_active?.FilePath is { } p && GitService.FindRoot(p) is { } root) ShowGitLog(root); }, null, () => InGitRepo);
         Add("git.fileRepoLog", "Git.FileRepoLog", () =>
@@ -743,7 +743,7 @@ public partial class MainWindow
     {
         foreach (var (item, cmd) in _checkableItems) item.IsChecked = cmd.IsChecked!();
         foreach (var (item, cmd) in _enablableItems) item.IsEnabled = cmd.CanExecute!();
-        if (_conflictsMenu is not null) _conflictsMenu.IsEnabled = InGitRepo;
+        if (_conflictsMenu is not null) _conflictsMenu.IsEnabled = InGitRepo || _conflicts.Count > 0;
         RefreshToolbarStates();
     }
 

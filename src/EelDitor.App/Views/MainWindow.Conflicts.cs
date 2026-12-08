@@ -46,8 +46,11 @@ public partial class MainWindow
     internal void ScanConflicts()
     {
         var doc = Editor.Document;
-        // Merge conflicts only happen in git repositories; elsewhere such lines are ordinary text.
-        if (_active is null || _active.IsLarge || doc is null || !InGitRepo) _conflicts = [];
+        NoticeUndoneMerge();
+        // The "changed on disk" bar says whether a merge would conflict: that follows the edits.
+        if (_active?.DiskState == DiskState.ChangedOnDisk) UpdateInfoBar();
+        // Conflicts come from git or from "Merge"; elsewhere such lines are ordinary text.
+        if (_active is null || _active.IsLarge || doc is null || !(InGitRepo || _active.MergeConflicts)) _conflicts = [];
         else
         {
             var lines = new string[doc.LineCount];

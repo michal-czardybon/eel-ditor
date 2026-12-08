@@ -701,6 +701,16 @@ diff-friendly mode.
   untrack, commit, push, pull) is shown as typed in a shell, with git's output and whether it succeeded. It opens by
   itself for push and pull and when a command fails (instead of message boxes); the Console button opens it any time.
   **Why:** a push that seemed to do nothing gave no feedback at all.
+- **A file changed on disk while edited: "Merge"** (next to reload / compare / keep mine) is a three-way merge of the
+  text the edits started from (`EditorDocument.BaseText`: as opened, saved or reloaded), the editor's text and the
+  file. **Why the base:** with two versions only, a line present in one could be added there or deleted in the other.
+  The bar says beforehand whether it merges cleanly or has conflicts; conflicts are announced again before they are
+  put in (`<<<<<<< your version` / `>>>>>>> on disk`, resolved with the conflict bar, also outside repositories), and
+  saving with markers left asks. The result is one undoable edit, never saved by itself; undoing it brings the
+  "changed on disk" bar back. By lines, with our own diff (no git, no temporary files). Not offered for binary files,
+  without unsaved changes (reload is the same), or when the base is unknown (a restored backup of a file that changed
+  meanwhile). In a comparison with the disk the editor stays on the right (as `git diff` and VS Code: left is the
+  reference, right is what you keep), and the headings say which is which and when the file was saved.
 - **Merge conflicts:** marker blocks highlighted, a bar to move between them and resolve (current / incoming / both),
   then offer `git add`. Git features are disabled outside a repository.
 - `GitService` runs git at below-normal priority, results cached per repository and refreshed after save, on
