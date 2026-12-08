@@ -97,10 +97,7 @@ public partial class MainWindow
 
     private (TextDocument Document, ITextSourceVersion Version, AvaloniaEdit.Editing.Selection Selection, int Caret)? _selectionAside;
 
-    /// <summary>
-    /// A hidden editor must keep no selection: AvaloniaEdit draws it from visual lines without checking that they
-    /// exist, and a hidden editor never builds them again. The renderer threw and the program closed.
-    /// </summary>
+    /// <summary>A hidden editor keeps no selection (<see cref="EelDitor.App.Editor.HiddenSelection"/>).</summary>
     private void SetAsideSelection()
     {
         _selectionAside = Editor.SelectionLength > 0 ? (Editor.Document, Editor.Document.Version, Editor.TextArea.Selection, Editor.CaretOffset) : null;

@@ -19,6 +19,7 @@ decision is made or changed, add it there with the reason.
   without asking, but closing one dirty file (Ctrl+W, `CloseDocumentAsync`) opens a modal save prompt that hangs the
   test. `SimulateCrashForTests()` leaves a window's backups for the next window to restore.
 - Tests must use `SettingsStore.UseDirectory(TestDirs.New())`.
-- Random-key explorer: `EELDITOR_EXPLORE=1`.
+- Random-key explorer: `EELDITOR_EXPLORE=1` (also `NavigationExplorer`: random walks between files and comparisons).
+- Renderer exceptions only show when a frame is drawn: `AvaloniaHeadlessPlatform.ForceRenderTimerTick()`.
 - Installer: `.\build-installer.ps1` (Inno Setup 6).
 - Python: run as `py`.

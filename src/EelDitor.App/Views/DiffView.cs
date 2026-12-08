@@ -176,10 +176,10 @@ public sealed partial class DiffView : Grid
             if (_wordMode == value) return;
             // The same place in the other mode: the current block's change, or the line the caret is on.
             int block = CurrentBlock;
-            int newLine = value ? (block >= 0 ? _diff.Blocks[block].NewStart : CaretNewLine()) : NewLineOfWordsOffset(_words.CaretOffset);
+            int newLine = value ? (block >= 0 ? _diff.Blocks[block].NewStart : CaretNewLine()) : NewLineOfWordsOffset(Math.Max(0, WordsCaret));
             bool onChange = value && block >= 0;
             _wordMode = value;
-            // The editors about to be hidden keep no selection: drawing it there crashed (see SetAsideSelection).
+            // The editors about to be hidden keep no selection: drawing it there crashed (see HiddenSelection).
             foreach (var hidden in value ? new[] { _left, _right } : [_words]) hidden.TextArea.ClearSelection();
             _left.IsVisible = _right.IsVisible = _splitter.IsVisible = !value;
             _words.IsVisible = value;
@@ -455,7 +455,7 @@ public sealed partial class DiffView : Grid
         if (_wordMode)
         {
             if (_wordDiff is not { Changes.Count: > 0 } w) return;
-            int caret = _words.CaretOffset;
+            int caret = Math.Max(0, WordsCaret);
             int index = direction > 0
                 ? Enumerable.Range(0, w.Changes.Count).FirstOrDefault(i => w.Changes[i] > caret, 0)
                 : Enumerable.Range(0, w.Changes.Count).LastOrDefault(i => w.Changes[i] < caret, w.Changes.Count - 1);
@@ -548,13 +548,22 @@ public sealed partial class DiffView : Grid
         return (start, end);
     }
 
+    /// <summary>
+    /// The word view's caret, or -1 while it is not in the text. AvaloniaEdit announces a caret move at the end of an
+    /// edit before it has moved the caret back into a text that became shorter; reading the offset then throws, in the
+    /// middle of the editor's own work, and everything after it was broken.
+    /// </summary>
+    private int WordsCaret =>
+        _words.Document is { } doc && _words.TextArea.Caret.Line <= doc.LineCount ? _words.CaretOffset : -1;
+
     /// <summary>The word view's change at the caret (or the one F7 went to, when the caret is still there), or -1.</summary>
     internal int CurrentWordChange
     {
         get
         {
             if (!_wordMode || _wordDiff is not { } w) return -1;
-            int caret = _words.CaretOffset;
+            int caret = WordsCaret;
+            if (caret < 0) return -1;
             if (_currentChange >= 0 && _currentChange < w.Changes.Count)
             {
                 var (s, e) = ChangeExtent(w, _currentChange);
@@ -754,6 +763,7 @@ public sealed partial class DiffView : Grid
         e.Options.AllowScrollBelowDocument = false;
         EditorScroll.KeepOnText(e);
         e.AttachedToVisualTree += (_, _) => MainWindow.ApplyLineNumberFont(e);
+        HiddenSelection.Refuse(e);
         return e;
     }
 

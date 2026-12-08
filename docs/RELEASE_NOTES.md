@@ -12,7 +12,8 @@
 - **CHANGED:** Pull no longer stops at a fast-forward. A safe fast-forward happens at once; when it would touch uncommitted changes it offers to stash them, and when both sides have new commits it offers Rebase or Merge. Conflicts can be aborted, or resolved and continued from the new "…" button.
 - **CHANGED:** The comparison with the file on disk says which side is which and when the file was saved.
 - **FIXED:** In Polish, the message after a pull was in Interslavic.
-- **FIXED:** The editor could close by itself when moving between comparisons in the Git tab after some text had been selected.
+- **FIXED:** The editor could close by itself when moving between comparisons in the Git tab after some text had been selected, or on Ctrl+Z in a comparison.
+- **FIXED:** Typing over a selection of several lines in the word-by-word comparison caused an error.
 
 ## 0.6.0
 

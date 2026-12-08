@@ -73,6 +73,7 @@ public partial class MainWindow : Window
         SetupPreview();
         SetupEditorContextMenu();
         SetupConflicts();
+        EelDitor.App.Editor.HiddenSelection.Refuse(Editor);
         SetupCellEditorDismiss();
         SetupBackups();
         ApplyThemeToEditor();

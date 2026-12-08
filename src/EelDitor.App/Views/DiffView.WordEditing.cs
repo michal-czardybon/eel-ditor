@@ -69,7 +69,7 @@ public sealed partial class DiffView
     /// <summary>Shows a word diff, keeping the word view (and its caret) when only the marks changed.</summary>
     private void ShowWords(WordDiffResult result)
     {
-        int caret = _words.CaretOffset;
+        int caret = Math.Max(0, WordsCaret);
         double offset = _words.VerticalOffset;
         bool sameText = _wordsDocument is not null && ReferenceEquals(_words.Document, _wordsDocument) && _wordsDocument.Text == result.Text;
         // The caret's place in the file, to find it again in the new word view.

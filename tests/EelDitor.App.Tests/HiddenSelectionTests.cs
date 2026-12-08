@@ -41,6 +41,50 @@ public class HiddenSelectionTests
         Assert.True(r.ExitCode == 0, r.Error);
     }
 
+    /// <summary>Undo gives the selection back to the editor the text was typed in, even when that one is hidden now.</summary>
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UndoInAComparison_DoesNotGiveAHiddenEditorASelection(bool typedInTheComparison)
+    {
+        SettingsStore.UseDirectory(TestDirs.New());
+        string dir = TestDirs.New();
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, "a.txt");
+        File.WriteAllText(path, string.Concat(Enumerable.Range(1, 100).Select(i => $"line {i}\n")));
+        var w = new MainWindow(new AppSettings(), [path]);
+        w.Show();
+        Until(() => w.StartupCompleted);
+        Frames();
+        if (!typedInTheComparison)
+        {
+            w.Editor.TextArea.Focus();
+            w.Editor.Select(10, 300);
+            w.KeyTextInput("x");
+            Frames();
+        }
+
+        w.RunCommand("diff.disk");
+        Until(() => w.CurrentDiffView is not null);
+        Frames();
+        var diff = w.CurrentDiffView!;
+        if (typedInTheComparison)
+        {
+            diff.RightEditor.TextArea.Focus();
+            diff.RightEditor.Select(10, 300);
+            w.KeyTextInput("x");
+            Frames();
+            diff.WordMode = true;                  // now the right side is the hidden one
+            Frames();
+        }
+        w.RunCommand("edit.undo");
+        Frames();
+
+        Assert.Equal(0, (typedInTheComparison ? diff.RightEditor : w.Editor).SelectionLength);
+        w.SimulateCrashForTests();
+        w.Close();
+    }
+
     [AvaloniaFact]
     public async Task SwitchingGitComparisons_WithSelections_DoesNotCrash()
     {
