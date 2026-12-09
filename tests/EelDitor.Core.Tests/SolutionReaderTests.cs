@@ -1,0 +1,214 @@
+using EelDitor.Core.Files;
+using EelDitor.Core.Git;
+
+namespace EelDitor.Core.Tests;
+
+/// <summary>Solutions and projects read as Solution Explorer shows them; the files of a dropped folder.</summary>
+public class SolutionReaderTests
+{
+    private static string NewDir()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "EelDitor.Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private static string Write(string dir, string relative, string text = "x")
+    {
+        string path = Path.Combine(dir, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    private static string Shape(SolutionNode node, string indent = "") =>
+        indent + node.Kind + " " + node.Name + "\n" + string.Concat(node.Children.Select(c => Shape(c, indent + "  ")));
+
+    [Fact]
+    public void AnSdkProject_HasTheFilesOfItsFolder_WithoutBinObjHiddenFoldersAndOtherProjects_ButWithLinkedFiles()
+    {
+        string dir = NewDir();
+        string project = Write(dir, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                <Compile Include="..\Shared\Common.cs" Link="Common.cs" />
+                <Compile Remove="Old.cs" />
+                <PackageReference Include="Something" Version="1.0" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write(dir, "App/Program.cs");
+        Write(dir, "App/Old.cs");
+        Write(dir, "App/Views/Main.cs");
+        Write(dir, "App/bin/Debug/App.dll");
+        Write(dir, "App/obj/project.assets.json");
+        Write(dir, "App/.vs/state");
+        Write(dir, "App/Tests/Tests.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        Write(dir, "App/Tests/UnitTest.cs");
+        Write(dir, "Shared/Common.cs");
+
+        var node = SolutionReader.Read(project);
+        Assert.Equal("""
+            Project App
+              Folder ..\Shared
+                File Common.cs
+              Folder Views
+                File Main.cs
+              File Program.cs
+
+            """.Replace("\r\n", "\n").Replace('\\', Path.DirectorySeparatorChar), Shape(node));
+        Assert.Equal(project, node.Path);
+    }
+
+    [Fact]
+    public void AnOldStyleProject_ListsItsFiles()
+    {
+        string dir = NewDir();
+        string project = Write(dir, "Old/Old.vcxproj", """
+            <?xml version="1.0" encoding="utf-8"?>
+            <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+              <ItemGroup Label="ProjectConfigurations">
+                <ProjectConfiguration Include="Debug|Win32" />
+              </ItemGroup>
+              <ItemGroup>
+                <ClCompile Include="src\main.cpp" />
+                <ClInclude Include="src\main.h;src\missing.h" />
+                <None Include="docs\*.md" />
+                <Text Include="$(SolutionDir)readme.txt" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write(dir, "Old/src/main.cpp");
+        Write(dir, "Old/src/main.h");
+        Write(dir, "Old/src/not-listed.cpp");
+        Write(dir, "Old/docs/a.md");
+        Write(dir, "Old/docs/b.md");
+
+        Assert.Equal("""
+            Project Old
+              Folder docs
+                File a.md
+                File b.md
+              Folder src
+                File main.cpp
+                File main.h
+
+            """.Replace("\r\n", "\n"), Shape(SolutionReader.Read(project)));
+    }
+
+    [Fact]
+    public void ASln_HasItsProjectsInTheirSolutionFolders_AndItsSolutionItems()
+    {
+        string dir = NewDir();
+        Write(dir, "src/Lib/Lib.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        Write(dir, "src/Lib/Lib.cs");
+        Write(dir, "README.md");
+        string sln = Write(dir, "All.sln", """
+            Microsoft Visual Studio Solution File, Format Version 12.00
+            Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Lib", "src\Lib\Lib.csproj", "{11111111-1111-1111-1111-111111111111}"
+            EndProject
+            Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Gone", "src\Gone\Gone.csproj", "{33333333-3333-3333-3333-333333333333}"
+            EndProject
+            Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Libraries", "Libraries", "{22222222-2222-2222-2222-222222222222}"
+            EndProject
+            Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{44444444-4444-4444-4444-444444444444}"
+            	ProjectSection(SolutionItems) = preProject
+            		README.md = README.md
+            	EndProjectSection
+            EndProject
+            Global
+            	GlobalSection(NestedProjects) = preSolution
+            		{11111111-1111-1111-1111-111111111111} = {22222222-2222-2222-2222-222222222222}
+            	EndGlobalSection
+            EndGlobal
+            """);
+
+        Assert.Equal("""
+            Solution All
+              SolutionFolder Libraries
+                Project Lib
+                  File Lib.cs
+              SolutionFolder Solution Items
+                File README.md
+              Project Gone
+
+            """.Replace("\r\n", "\n"), Shape(SolutionReader.Read(sln)));
+    }
+
+    [Fact]
+    public void ASlnx_HasItsFoldersProjectsAndFiles()
+    {
+        string dir = NewDir();
+        Write(dir, "src/App/App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        Write(dir, "src/App/Program.cs");
+        Write(dir, "Directory.Build.props");
+        string slnx = Write(dir, "All.slnx", """
+            <Solution>
+              <Folder Name="/Solution Items/">
+                <File Path="Directory.Build.props" />
+              </Folder>
+              <Folder Name="/src/" />
+              <Folder Name="/src/apps/">
+                <Project Path="src/App/App.csproj" />
+              </Folder>
+            </Solution>
+            """);
+
+        Assert.Equal("""
+            Solution All
+              SolutionFolder Solution Items
+                File Directory.Build.props
+              SolutionFolder src
+                SolutionFolder apps
+                  Project App
+                    File Program.cs
+
+            """.Replace("\r\n", "\n"), Shape(SolutionReader.Read(slnx)));
+    }
+
+    [Theory]
+    [InlineData("a.sln", true)]
+    [InlineData("a.SLNX", true)]
+    [InlineData("a.csproj", true)]
+    [InlineData("a.vcxproj", true)]
+    [InlineData("a.proj", false)]
+    [InlineData("a.txt", false)]
+    public void WhatCanBeReadAsASolution(string file, bool expected) => Assert.Equal(expected, SolutionReader.CanRead(file));
+
+    [Fact]
+    public async Task AFolder_OutsideGit_HasItsFilesWithSubfolders_WithoutHiddenFolders()
+    {
+        string dir = NewDir();
+        Write(dir, "a.txt");
+        Write(dir, "sub/deeper/b.md");
+        Write(dir, ".hidden/c.txt");
+        var files = await FolderFiles.ListAsync(dir);
+        Assert.Equal([Path.Combine(dir, "a.txt"), Path.Combine(dir, "sub", "deeper", "b.md")], files);
+    }
+
+    [Fact]
+    public async Task AFolder_InGit_LeavesOutWhatGitIgnores()
+    {
+        if (!GitService.IsAvailable) return;
+        string dir = NewDir();
+        Assert.Equal(0, (await GitService.Run(dir, ["init", "-q"], CancellationToken.None)).ExitCode);
+        Write(dir, ".gitignore", "bin/\n");
+        Write(dir, "src/a.cs");
+        Write(dir, "bin/a.dll");
+        var files = await FolderFiles.ListAsync(Path.Combine(dir));
+        Assert.Equal([Path.Combine(dir, ".gitignore"), Path.Combine(dir, "src", "a.cs")], files);
+        // A subfolder: only its own files.
+        Assert.Equal([Path.Combine(dir, "src", "a.cs")], await FolderFiles.ListAsync(Path.Combine(dir, "src")));
+    }
+
+    [Fact]
+    public void BinaryFiles_AreToldFromText()
+    {
+        string dir = NewDir();
+        string text = Write(dir, "a.txt", "zażółć\n");
+        string binary = Path.Combine(dir, "a.bin");
+        File.WriteAllBytes(binary, [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00]);
+        Assert.False(FolderFiles.IsBinary(text));
+        Assert.True(FolderFiles.IsBinary(binary));
+    }
+}

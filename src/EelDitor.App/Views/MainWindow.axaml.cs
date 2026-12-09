@@ -70,6 +70,7 @@ public partial class MainWindow : Window
         BuildToolbar();
         StartupTrace.Mark("  menus, toolbar");
         SetupSidebar();
+        if (RequestedSolution(args) is { } solution) SetupSolutionMode(solution);
         SetupPreview();
         SetupEditorContextMenu();
         SetupConflicts();
@@ -137,7 +138,7 @@ public partial class MainWindow : Window
             _gitOnlyStartup = RequestedGitRoot(args) is not null;
             if (!_gitOnlyStartup) await RestoreSessionAsync();
             await OpenLaunchTargetsAsync(args);
-            if (!_gitOnlyStartup && _files.Documents.Count == 0) NewDocument();
+            if (!_gitOnlyStartup && _solutionPath is null && _files.Documents.Count == 0) NewDocument();
             if (_files.Documents.Count == 0) Editor.IsReadOnly = true;
             if (!_gitOnlyStartup) Editor.Focus();
             _sessionRestored = true;
@@ -895,7 +896,9 @@ public partial class MainWindow : Window
     private void UpdateTitle()
     {
         string name = _active is null ? "" : (_active.FilePath ?? _active.FileName);
-        Title = _active is null ? AppInfo.Name : $"{AppInfo.Name} — {(_active.IsDirty ? "● " : "")}{name}";
+        // A solution window names its solution first: two windows of the program are told apart on the taskbar.
+        string app = _solutionPath is null ? AppInfo.Name : $"{Path.GetFileName(_solutionPath)} — {AppInfo.Name}";
+        Title = _active is null ? app : $"{app} — {(_active.IsDirty ? "● " : "")}{name}";
         UpdateDocumentHeader();
     }
 
@@ -1104,8 +1107,11 @@ public partial class MainWindow : Window
     {
         if (e.DataTransfer.TryGetFiles() is not { } items) return;
         e.Handled = true;
-        var paths = items.Select(i => i.TryGetLocalPath()).OfType<string>().Where(File.Exists).ToList();
+        var dropped = items.Select(i => i.TryGetLocalPath()).OfType<string>().ToList();
+        var paths = dropped.Where(File.Exists).ToList();
         foreach (var path in DropImages(paths, e.GetPosition(Editor))) await OpenFileByUserAsync(path);
+        // A folder: its files, with its subfolders.
+        foreach (var folder in dropped.Where(Directory.Exists)) await OpenFolderAsync(folder);
     }
 
     /// <summary>

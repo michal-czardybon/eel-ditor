@@ -62,6 +62,12 @@ polish.OpenWithVerb=Otwórz w Eel-ditor
 english.OpenWithVerb=Open with Eel-ditor
 polish.OpenGitVerb=Otwórz w Eel-ditor (Git)
 english.OpenGitVerb=Open in Eel-ditor (Git)
+polish.TaskSolutions=Otwieraj solucje i projekty Visual Studio w Eel-ditor (przeglądanie, bez budowania)
+english.TaskSolutions=Open Visual Studio solutions and projects in Eel-ditor (browsing, no building)
+polish.OpenSolutionVerb=Otwórz w Eel-ditor (solucja)
+english.OpenSolutionVerb=Open in Eel-ditor (solution)
+polish.SolutionType=Solucja lub projekt Visual Studio
+english.SolutionType=Visual Studio solution or project
 polish.Integration=Integracja z Eksploratorem:
 english.Integration=Explorer integration:
 
@@ -69,6 +75,7 @@ english.Integration=Explorer integration:
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "contextmenu"; Description: "{cm:TaskContextMenu}"; GroupDescription: "{cm:Integration}"
 Name: "openwith"; Description: "{cm:TaskOpenWith}"; GroupDescription: "{cm:Integration}"
+Name: "solutions"; Description: "{cm:TaskSolutions}"; GroupDescription: "{cm:Integration}"
 
 [Files]
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
@@ -177,6 +184,37 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; Val
 Root: HKA; Subkey: "Software\Classes\.sln\OpenWithList\{#AppExe}"; ValueType: none; Flags: uninsdeletekey; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".toml"; ValueData: ""; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\.toml\OpenWithList\{#AppExe}"; ValueType: none; Flags: uninsdeletekey; Tasks: openwith
+
+; Visual Studio solutions and projects: a window of their own with the solution's tree (--solution=). Offered in
+; "Open with" (the user can make it the default program) and as a command of their context menu.
+Root: HKA; Subkey: "Software\Classes\EelDitor.Solution"; ValueType: string; ValueName: ""; ValueData: "{cm:SolutionType}"; Flags: uninsdeletekey; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\EelDitor.Solution\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"",0"; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\EelDitor.Solution\shell\open"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "{#AppName}"; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\EelDitor.Solution\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""--solution=%1"""; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\.sln\OpenWithProgids"; ValueType: string; ValueName: "EelDitor.Solution"; ValueData: ""; Flags: uninsdeletevalue; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.sln\shell\EelDitorSolution"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenSolutionVerb}"; Flags: uninsdeletekey; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.sln\shell\EelDitorSolution"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExe}"",0"; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.sln\shell\EelDitorSolution\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""--solution=%1"""; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\.slnx\OpenWithProgids"; ValueType: string; ValueName: "EelDitor.Solution"; ValueData: ""; Flags: uninsdeletevalue; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.slnx\shell\EelDitorSolution"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenSolutionVerb}"; Flags: uninsdeletekey; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.slnx\shell\EelDitorSolution"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExe}"",0"; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.slnx\shell\EelDitorSolution\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""--solution=%1"""; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\.csproj\OpenWithProgids"; ValueType: string; ValueName: "EelDitor.Solution"; ValueData: ""; Flags: uninsdeletevalue; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.csproj\shell\EelDitorSolution"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenSolutionVerb}"; Flags: uninsdeletekey; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.csproj\shell\EelDitorSolution"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExe}"",0"; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.csproj\shell\EelDitorSolution\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""--solution=%1"""; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\.vbproj\OpenWithProgids"; ValueType: string; ValueName: "EelDitor.Solution"; ValueData: ""; Flags: uninsdeletevalue; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.vbproj\shell\EelDitorSolution"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenSolutionVerb}"; Flags: uninsdeletekey; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.vbproj\shell\EelDitorSolution"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExe}"",0"; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.vbproj\shell\EelDitorSolution\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""--solution=%1"""; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\.fsproj\OpenWithProgids"; ValueType: string; ValueName: "EelDitor.Solution"; ValueData: ""; Flags: uninsdeletevalue; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.fsproj\shell\EelDitorSolution"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenSolutionVerb}"; Flags: uninsdeletekey; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.fsproj\shell\EelDitorSolution"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExe}"",0"; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.fsproj\shell\EelDitorSolution\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""--solution=%1"""; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\.vcxproj\OpenWithProgids"; ValueType: string; ValueName: "EelDitor.Solution"; ValueData: ""; Flags: uninsdeletevalue; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.vcxproj\shell\EelDitorSolution"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenSolutionVerb}"; Flags: uninsdeletekey; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.vcxproj\shell\EelDitorSolution"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExe}"",0"; Tasks: solutions
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.vcxproj\shell\EelDitorSolution\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""--solution=%1"""; Tasks: solutions
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent

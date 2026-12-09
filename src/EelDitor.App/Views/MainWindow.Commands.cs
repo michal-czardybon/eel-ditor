@@ -312,6 +312,7 @@ public partial class MainWindow
         // File
         Add("file.new", "Menu.File.New", NewDocument, ["Ctrl+N"]);
         Add("file.open", "Menu.File.Open", () => _ = OpenFilesDialogAsync(), ["Ctrl+O"]);
+        Add("file.openSolution", "Menu.File.OpenSolution", () => _ = OpenSolutionDialogAsync(), null, tooltipKey: "Menu.File.OpenSolutionTip");
         Add("file.reload", "Menu.File.Reload", () => { if (_active is not null) _ = ReloadAsync(_active, null); }, ["F5"],
             () => _active is { FilePath: not null, DiskState: not DiskState.Deleted });
         Add("file.save", "Menu.File.Save", () => { _cellEditCheckpoint?.Invoke(); if (_active is not null) _ = SaveAsync(_active); }, ["Ctrl+S"], () => _active is not null);
@@ -495,7 +496,7 @@ public partial class MainWindow
         Add("settings.autoReload", "Menu.Settings.AutoReload", () => _settings.AutoReloadUnmodified = !_settings.AutoReloadUnmodified, null, () => true, () => _settings.AutoReloadUnmodified);
         Add("help.shortcuts", "Menu.Help.Shortcuts", ShowShortcuts, ["F1"]);
         Add("file.console", "Menu.File.Console", () => OpenConsole(_active?.DirectoryPath), null, () => _active?.FilePath is not null);
-        Add("view.filesPanel", "Menu.View.FilesPanel", () => ShowSideTab(FilesTab), ["Ctrl+Shift+E", "Ctrl+Alt+E"]);
+        Add("view.filesPanel", "Menu.View.FilesPanel", () => ShowSideTab(FilesListTab), ["Ctrl+Shift+E", "Ctrl+Alt+E"]);
         Add("view.gitPanel", "Menu.View.GitPanel", () => ShowSideTab(GitTab), ["Ctrl+Shift+G", "Ctrl+Alt+G"]);
         Add("view.map", "Menu.View.DocumentMap", () => ShowSideTab(MapTab), ["Ctrl+Shift+J", "Ctrl+Alt+M"]);
         Add("view.preview", "Menu.View.Preview", TogglePreview, ["Ctrl+Shift+V"], () => PreviewVisible || _active is not null,
@@ -575,7 +576,7 @@ public partial class MainWindow
         indentMenu.Items.Add(new MenuItem { Header = "…" });
 
         MainMenu.Items.Add(Sub("Menu.File",
-            Item("file.new"), Item("file.open"), _recentMenu, Item("file.reload"), Sep(),
+            Item("file.new"), Item("file.open"), Item("file.openSolution"), _recentMenu, Item("file.reload"), Sep(),
             Item("file.save"), Item("file.saveAs"), Item("file.saveAll"), Sep(),
             Item("file.exportPdf"), Item("file.exportHtml"), Item("file.print"), Sep(),
             Item("file.close"), Item("file.closeOthers"), Item("file.closeAll"), Sep(),

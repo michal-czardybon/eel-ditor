@@ -561,7 +561,8 @@ public partial class MainWindow
     private CancellationTokenSource? _sessionSaveDelay;
 
     /// <summary>The settings folder when the window was created: its session is read from and written to it only.</summary>
-    private readonly string _sessionDirectory = SettingsStore.Directory;
+    /// <summary>Where the session is kept: a solution window keeps its own (see <see cref="SetupSolutionMode"/>).</summary>
+    private string _sessionDirectory = SettingsStore.Directory;
     private bool _sessionRestored;
 
     /// <summary>True once the previous session and the command-line files have been opened.</summary>

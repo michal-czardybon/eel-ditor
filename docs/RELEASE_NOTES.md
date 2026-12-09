@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **NEW:** A folder dragged onto the window opens its files, with its subfolders: in a git repository the ones git does not ignore, elsewhere all outside hidden folders. Binary files are asked about: skip them or open them too (as bytes).
+- **NEW:** Visual Studio solutions and projects (.sln, .slnx, .csproj, .vcxproj …) open in a window of their own, with the solution's projects, folders and files in place of the open files (File → Open solution or project, or Explorer). For browsing and editing; nothing is built.
 - **FIXED:** A file opened from Explorer ("Open with") while the Git tab showed a comparison stayed hidden behind that comparison. A comparison the Git tab showed also came back by itself after it was closed or another file was opened, whenever the tab read the repository again (after a save, for example).
 
 ## 0.7.2

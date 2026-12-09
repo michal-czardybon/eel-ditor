@@ -55,6 +55,8 @@ The program runs in a single window: a further start (e.g. double-clicking a fil
 
 Use `EelDitor.exe "--git=C:\path\to\repo"` (or `eel-ditor --git=/path/to/repo` on Linux) to open the Git tab for a working tree. This opens no files. The repository picker also lists repositories containing open files.
 
+Use `EelDitor.exe "--solution=C:\path\to\All.sln"` to browse a Visual Studio solution or project (.sln, .slnx, .csproj, .vcxproj …) in a window of its own, with the solution's tree in place of the open files. Nothing is built. This window takes no files from other starts.
+
 ## Installer
 
 ```

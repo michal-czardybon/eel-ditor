@@ -33,6 +33,11 @@ internal static class SingleInstance
     public const string NewWindowSwitch = "--new-window";
     internal const string GitArgumentPrefix = "--git=";
 
+    /// <summary>A window of its own on a Visual Studio solution or project: it neither hands over nor takes files.</summary>
+    internal const string SolutionArgumentPrefix = "--solution=";
+
+    internal static bool IsSolutionStart(IEnumerable<string> args) => args.Any(a => a.StartsWith(SolutionArgumentPrefix, StringComparison.Ordinal));
+
     /// <summary>Sends the files to a running instance. True when it took them (this process should exit).</summary>
     public static bool TryHandOver(string[] args) => TryHandOver(args, PipeName);
 
@@ -41,7 +46,7 @@ internal static class SingleInstance
 
     internal static bool TryHandOver(string[] args, string pipeName, bool checkMutex = true)
     {
-        if (args.Contains(NewWindowSwitch)) return false;
+        if (args.Contains(NewWindowSwitch) || IsSolutionStart(args)) return false;
         if (checkMutex)
         {
             _instanceMutex ??= new Mutex(initiallyOwned: false, @"Local\" + pipeName, out _);

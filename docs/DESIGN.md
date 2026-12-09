@@ -198,6 +198,25 @@ test builds away from the running app's folder.
   while the text stayed put.
 - **Syntax by extension only**: a file without an extension is plain text (looked up by "", it got a grammar that
   coloured words such as "in" and "is").
+- **A dropped folder** (onto the window, anywhere) opens its files with its subfolders (asked for). Which files: in a
+  git repository the ones git does not ignore (`ls-files --cached --others --exclude-standard`), so bin, obj and
+  node_modules stay out wherever .gitignore says so; elsewhere every file outside hidden folders (.git, .vs, .idea,
+  .venv). Text files are told from binary ones by content (as a single file is), not by extension: a list of "text"
+  extensions would miss most source files. Binary files are asked about (skip them, open them too as bytes, or
+  cancel), with their names. Over 100 files is asked about; over 2000 is refused (a drive or home folder dropped by
+  mistake). The first file becomes active.
+- **A window for a Visual Studio solution or project** (`--solution=path`: Explorer's context menu and "Open with"
+  for .sln, .slnx, .csproj, .vbproj, .fsproj, .vcxproj; File → Open solution or project): Visual Studio's Solution
+  Explorer for browsing and editing, **without building** (user's decision). The sidebar's first tab is "Solution"
+  or "Project" in place of "Open files": solution folders, projects, folders, files; a click opens a file (a
+  project: its project file); open files bold, the active one coloured; a filter lists matching files. Ctrl+Tab
+  still switches among the open files. Projects: SDK-style ones take their folder's files as MSBuild's default globs
+  do (without bin, obj, hidden folders and folders of other projects; `Remove` honoured, linked `Include` files
+  added under their relative folder); older ones (.vcxproj, old .csproj) list their items. MSBuild properties are
+  not evaluated (an item with `$(…)` is left out): no MSBuild, no SDK needed. The window is a process of its own
+  that neither hands its files to the ordinary window nor takes files from other starts (they go to the ordinary
+  window), keeps its own session (`solutions/<hash>/session.json` in the settings folder) and names the solution
+  first in its title. It starts with no untitled document.
 
 ---
 

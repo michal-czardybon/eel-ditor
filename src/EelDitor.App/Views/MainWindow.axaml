@@ -110,6 +110,11 @@
             </TreeView>
           </Grid>
         </TabItem>
+        <!-- A window opened on a Visual Studio solution or project lists the solution here instead of the open files (hidden then).
+             After them, so that an ordinary window starts on the open files. -->
+        <TabItem Header="{loc:T Side.Solution}" x:Name="SolutionTab" IsVisible="False">
+          <Border x:Name="SolutionHost" />
+        </TabItem>
         <TabItem Header="{loc:T Side.Git}" x:Name="GitTab" ToolTip.Tip="{loc:T Side.GitTip}">
           <Border x:Name="GitHost" />
         </TabItem>

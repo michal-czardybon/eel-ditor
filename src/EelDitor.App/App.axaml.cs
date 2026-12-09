@@ -45,7 +45,9 @@ public partial class App : Application
             desktop.MainWindow = window;
             var stop = new CancellationTokenSource();
             desktop.Exit += (_, _) => stop.Cancel();
-            SingleInstance.Listen(files => Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = window.OpenFromOtherInstanceAsync(files)), stop.Token);
+            // A solution window takes no files from other starts: they go to the ordinary window.
+            if (!SingleInstance.IsSolutionStart(Program.StartupArgs))
+                SingleInstance.Listen(files => Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = window.OpenFromOtherInstanceAsync(files)), stop.Token);
         }
         base.OnFrameworkInitializationCompleted();
     }
