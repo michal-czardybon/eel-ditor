@@ -13,6 +13,7 @@
 - **CHANGED:** Next / previous change stops at the last and the first one instead of going round.
 - **CHANGED:** A submodule with only new files of its own is no longer listed as changed (as in TortoiseGit).
 - **FIXED:** A file opened from Explorer ("Open with") while the Git tab showed a comparison stayed hidden behind that comparison. A comparison the Git tab showed also came back by itself after it was closed or another file was opened, whenever the tab read the repository again (after a save, for example).
+- **FIXED:** A file from the last session or a restored backup was shown, the first time it was switched to, with everything from its start to the caret selected.
 
 ## 0.7.2
 

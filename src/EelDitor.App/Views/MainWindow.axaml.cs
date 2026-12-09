@@ -446,7 +446,7 @@ public partial class MainWindow : Window
         {
             _active.CaretOffset = Editor.CaretOffset;
             // The selection comes back too (a rectangular one as a plain range).
-            _active.SelectionAnchor = Editor.SelectionLength == 0 ? Editor.CaretOffset
+            _active.SelectionAnchor = Editor.SelectionLength == 0 ? null
                 : Editor.CaretOffset == Editor.SelectionStart ? Editor.SelectionStart + Editor.SelectionLength : Editor.SelectionStart;
             _active.VerticalOffset = Editor.VerticalOffset;
             _active.HorizontalOffset = Editor.HorizontalOffset;
@@ -485,7 +485,7 @@ public partial class MainWindow : Window
         if (!doc.IsHex)
         {
             int caret = Math.Clamp(doc.CaretOffset, 0, doc.Document.TextLength);
-            int anchor = Math.Clamp(doc.SelectionAnchor, 0, doc.Document.TextLength);
+            int anchor = Math.Clamp(doc.SelectionAnchor ?? caret, 0, doc.Document.TextLength);
             Editor.CaretOffset = caret;
             if (anchor != caret) Editor.TextArea.Selection = AvaloniaEdit.Editing.Selection.Create(Editor.TextArea, anchor, caret);
             RestoreScroll(doc, attempts: 4);

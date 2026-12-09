@@ -72,6 +72,34 @@ public class NotesBatchTests
         w.Close();
     }
 
+    [AvaloniaFact]
+    public void ADocumentFromTheLastSession_IsShownWithoutASelection()
+    {
+        // The session keeps only the caret: a document restored in the background was shown with everything
+        // from its start to the caret selected.
+        var (w1, docs) = Open(false, ("a.txt", "first file"), ("b.txt", "second file, longer"));
+        w1.Activate(docs[1]);
+        Settle();
+        w1.Editor.CaretOffset = 7;
+        w1.Activate(docs[0]);
+        var until = DateTime.UtcNow.AddMilliseconds(1600); // the session is saved after a second
+        while (DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(20); }
+        w1.Close();
+        Settle();
+
+        var w2 = new MainWindow(new AppSettings { WindowWidth = 900, WindowHeight = 600 }, []);
+        w2.Show();
+        var started = DateTime.UtcNow.AddSeconds(30);
+        while (!w2.StartupCompleted && DateTime.UtcNow < started) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+        Settle();
+        var b = ((OpenFilesModel)w2.DataContext!).Documents.Single(d => d.FilePath == docs[1].FilePath);
+        w2.Activate(b);
+        Settle();
+        Assert.Equal(7, w2.Editor.CaretOffset);
+        Assert.Equal(0, w2.Editor.SelectionLength);
+        w2.Close();
+    }
+
     private static void TypeInto(AvaloniaEdit.TextEditor editor, string text)
     {
         editor.TextArea.Focus();

@@ -86,7 +86,8 @@ public partial class MainWindow
             // Shown as text on purpose: it must not turn back into hex by itself.
             if (doc.SyntaxOverride is null && loaded.LooksBinary) doc.SyntaxOverride = EditorDocument.PlainTextSyntax;
         }
-        doc.CaretOffset = doc.SelectionAnchor = doc.TopLine = 0;
+        doc.CaretOffset = doc.TopLine = 0;
+        doc.SelectionAnchor = null;
         doc.VerticalOffset = doc.HorizontalOffset = 0;
         doc.LastKnownHash = Convert.ToHexString(SHA1.HashData(bytes));
         doc.LastWriteTimeUtc = File.GetLastWriteTimeUtc(path);
@@ -175,7 +176,8 @@ public partial class MainWindow
     private void RememberHexPosition(EditorDocument doc)
     {
         if (!doc.IsHex || _hex is null || !ReferenceEquals(_hex.Buffer, doc.Bytes)) return;
-        doc.CaretOffset = doc.SelectionAnchor = _hex.Caret;
+        doc.CaretOffset = _hex.Caret;
+        doc.SelectionAnchor = null;
         doc.TopLine = _hex.FirstVisibleRow;
     }
 
