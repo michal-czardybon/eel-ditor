@@ -269,6 +269,79 @@ public class GitConsoleTests
         w.Close();
     }
 
+    /// <summary>
+    /// A file sent by another start ("Open with" in Explorer) while the Git tab shows a comparison: the file is shown,
+    /// not the comparison of the other one. Also when the file is the compared one, or is open already.
+    /// </summary>
+    [AvaloniaTheory]
+    [InlineData("new in the repository", false)]
+    [InlineData("new outside", false)]
+    [InlineData("open already", false)]
+    [InlineData("the compared one", false)]
+    [InlineData("new in the repository", true)]
+    [InlineData("open already", true)]
+    public async Task AFileFromAnotherStart_IsShown_NotTheGitTabsComparison(string which, bool staged)
+    {
+        if (!GitService.IsAvailable) return;
+        string root = await Init(NewDir());
+        string path = Path.Combine(root, "a.txt"), other = Path.Combine(root, "other.txt");
+        File.WriteAllText(path, "one\n");
+        File.WriteAllText(other, "x\n");
+        await Git(root, "add", ".");
+        await Git(root, "commit", "-q", "-m", "init");
+        File.WriteAllText(path, "changed\n");
+        if (staged) await Git(root, "add", "a.txt");
+        string target = which switch
+        {
+            "new in the repository" => Path.Combine(root, "new.txt"),
+            "new outside" => Path.Combine(NewDir(), "outside.txt"),
+            "open already" => other,
+            _ => path,
+        };
+        if (!File.Exists(target)) File.WriteAllText(target, "target\n");
+
+        var w = Open(other);
+        Until(() => Rows(w, staged).Any(r => r.Name == "a.txt"));
+        Panel(w).SelectRows(staged, r => r.Name == "a.txt");
+        Until(() => w.CurrentDiffView is not null);
+
+        var opening = w.OpenFromOtherInstanceAsync([target]);
+        Until(() => opening.IsCompleted, () => "open");
+        // Whatever the Git tab does afterwards (it rescans when a file is opened) must not bring the comparison back.
+        var until = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(20); }
+        Assert.Null(w.CurrentDiffView);
+        Assert.Equal(target, ((OpenFilesModel)w.DataContext!).Active!.FilePath);
+        w.Close();
+    }
+
+    /// <summary>A rescan selects the same row again in the new list; that is not a click and shows nothing.</summary>
+    [AvaloniaFact]
+    public async Task AClosedComparison_StaysClosed_WhenTheGitTabRescans()
+    {
+        if (!GitService.IsAvailable) return;
+        string root = await Init(NewDir());
+        string path = Path.Combine(root, "a.txt");
+        File.WriteAllText(path, "one\n");
+        await Git(root, "add", ".");
+        await Git(root, "commit", "-q", "-m", "init");
+        File.WriteAllText(path, "changed\n");
+
+        var w = Open(path);
+        Until(() => Rows(w, staged: false).Any());
+        Panel(w).SelectRows(staged: false, r => r.Name == "a.txt");
+        Until(() => w.CurrentDiffView is not null);
+        w.RunCommand("diff.close");
+        Assert.Null(w.CurrentDiffView);
+        File.WriteAllText(Path.Combine(root, "b.txt"), "new\n");   // the rescan finds something new
+        Panel(w).RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.F5 });
+        Until(() => Rows(w, staged: false).Any(r => r.Name == "b.txt"));
+        var until = DateTime.UtcNow.AddSeconds(1);
+        while (DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(20); }
+        Assert.Null(w.CurrentDiffView);
+        w.Close();
+    }
+
     [AvaloniaFact]
     public async Task AStagedChange_MakesTheComparedFileTheActiveDocument()
     {

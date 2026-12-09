@@ -51,7 +51,25 @@ public partial class MainWindow
             SuggestedStartLocation = start,
         });
         foreach (var f in result)
-            if (f.TryGetLocalPath() is { } path) await OpenFileAsync(path);
+            if (f.TryGetLocalPath() is { } path) await OpenFileByUserAsync(path);
+    }
+
+    /// <summary>
+    /// A file the user asked for (Explorer's "Open with", File → Open, Recent, a drop, a link): it is shown to be edited.
+    /// A comparison shown over it ends (a later file was already shown without one, see <see cref="Activate"/>), a
+    /// comparison the Git tab is still reading gives way, and a file opened only to be compared becomes the user's own.
+    /// </summary>
+    internal async Task<EditorDocument?> OpenFileByUserAsync(string path)
+    {
+        ++_gitShowRequest;
+        string? full = null;
+        try { full = Path.GetFullPath(path); }
+        catch (Exception) { }
+        if (_diffView is not null && full is not null && _files.FindByPath(full) is { } existing && ReferenceEquals(existing, _active))
+            CloseDiff();
+        var doc = await OpenFileAsync(path);
+        if (doc is not null) doc.OpenedToCompare = false;
+        return doc;
     }
 
     public async Task<EditorDocument?> OpenFileAsync(string path, TextEncoding? encoding = null, bool activate = true)

@@ -613,6 +613,10 @@ diff-friendly mode.
   **Why:** two read-only snapshots left nothing to do but look, the toolbar did not say what was shown, and "with
   disk" compared whatever document happened to be active. **Open file** (and a double click) leaves the comparison
   and shows the file in the editor: selecting the row already shows the changes, so both used to end in the same view.
+  Only a click shows a row's changes: a rescan (after a save, a file opened, F5) gives the lists new rows, and the
+  list selected the equal row again, which brought back a comparison the user had left (a file opened from Explorer
+  stayed hidden behind the comparison of another). **A file the user opens** (Explorer's "Open with", File → Open,
+  Recent, a drop, a link) is shown to be edited: a comparison over it ends, a comparison still being read gives way.
   A slower comparison still being read does not come back over a later click.
 - **Repository log** (Git panel → Log, Compare → Repository log), TortoiseGit-like: the selected commit's whole message,
   hash, parents, author with e-mail and committer; its files; for a file (double click: the changes) Show changes,

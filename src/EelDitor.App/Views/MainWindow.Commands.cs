@@ -734,7 +734,7 @@ public partial class MainWindow
                 name += $"  ({parent})";
             var item = new MenuItem { Header = name };
             ToolTip.SetTip(item, path);
-            item.Click += (_, _) => _ = OpenFileAsync(p);
+            item.Click += (_, _) => _ = OpenFileByUserAsync(p);
             _recentMenu.Items.Add(item);
         }
         _recentMenu.IsEnabled = _recentMenu.Items.Count > 0;

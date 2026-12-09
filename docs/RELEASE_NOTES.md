@@ -1,5 +1,9 @@
 # Release notes
 
+## Unreleased
+
+- **FIXED:** A file opened from Explorer ("Open with") while the Git tab showed a comparison stayed hidden behind that comparison. A comparison the Git tab showed also came back by itself after it was closed or another file was opened, whenever the tab read the repository again (after a save, for example).
+
 ## 0.7.2
 
 - **CHANGED:** The toolbar no longer shows the line-break convention of the current file ("Current file: …"). Converting a file is in Edit → Line breaks at edit.

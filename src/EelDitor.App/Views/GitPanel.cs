@@ -49,6 +49,9 @@ public sealed class GitPanel : DockPanel
     private string? _selectedRoot;
     private GitStatus? _shownStatus;
     private bool _updatingRepositories;
+
+    /// <summary>The lists are being given a new status (see <see cref="Show"/>): a selection change is not the user's.</summary>
+    private bool _refilling;
     private readonly Button _branch = new()
     {
         Name = "GitBranch", FontSize = 12, Padding = new Thickness(4, 1), Background = Brushes.Transparent, Focusable = false,
@@ -223,8 +226,15 @@ public sealed class GitPanel : DockPanel
         _tracking.Text = tracking;
         var unstaged = status.Entries.Where(e => e.HasUnstaged).Select(e => new GitRow(e, false)).ToList();
         var staged = status.Entries.Where(e => e.HasStaged).Select(e => new GitRow(e, true)).ToList();
-        _unstaged.ItemsSource = unstaged;
-        _staged.ItemsSource = staged;
+        // Rows are records: a rescan's equal row is selected again by the list, which is not a click. Showing its
+        // changes again brought back a comparison the user had left (another file opened, the diff closed).
+        _refilling = true;
+        try
+        {
+            _unstaged.ItemsSource = unstaged;
+            _staged.ItemsSource = staged;
+        }
+        finally { _refilling = false; }
         _unstagedHeader.Text = Loc.T("Git.Unstaged", unstaged.Count);
         _stagedHeader.Text = Loc.T("Git.Staged", staged.Count);
         UpdateStageButtons();
@@ -323,7 +333,7 @@ public sealed class GitPanel : DockPanel
         list.SelectionChanged += (_, _) =>
         {
             UpdateStageButtons();
-            if (list.SelectedItems?.Count == 1 && list.SelectedItem is GitRow r) ShowChangesRequested?.Invoke(r);
+            if (!_refilling && list.SelectedItems?.Count == 1 && list.SelectedItem is GitRow r) ShowChangesRequested?.Invoke(r);
         };
         list.DoubleTapped += (_, _) => { if (list.SelectedItem is GitRow r) RequestOpen(r); };
         var menu = new ContextMenu();

@@ -164,7 +164,7 @@ public partial class MainWindow : Window
     private async Task OpenLaunchTargetsAsync(IReadOnlyList<string> targets)
     {
         foreach (var file in targets.Where(arg => !arg.StartsWith('-')))
-            await OpenFileAsync(file);
+            await OpenFileByUserAsync(file);
         if (RequestedGitRoot(targets) is { } root)
         {
             _launchedGitRoot = _selectedGitRoot = root;
@@ -617,7 +617,7 @@ public partial class MainWindow : Window
         if (hash >= 0) path = path[..hash];
         if (path.Length == 0) return; // an anchor in this file
         if (EelDitor.App.Editor.ImageCache.Resolve(directory, path) is { } full && File.Exists(full))
-            await OpenFileAsync(full);
+            await OpenFileByUserAsync(full);
         else SetStatusMessage(Loc.T("Link.NotFound", url));
     }
 
@@ -1105,7 +1105,7 @@ public partial class MainWindow : Window
         if (e.DataTransfer.TryGetFiles() is not { } items) return;
         e.Handled = true;
         var paths = items.Select(i => i.TryGetLocalPath()).OfType<string>().Where(File.Exists).ToList();
-        foreach (var path in DropImages(paths, e.GetPosition(Editor))) await OpenFileAsync(path);
+        foreach (var path in DropImages(paths, e.GetPosition(Editor))) await OpenFileByUserAsync(path);
     }
 
     /// <summary>
