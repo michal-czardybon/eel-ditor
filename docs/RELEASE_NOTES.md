@@ -4,6 +4,14 @@
 
 - **NEW:** A folder dragged onto the window opens its files, with its subfolders: in a git repository the ones git does not ignore, elsewhere all outside hidden folders. Binary files are asked about: skip them or open them too (as bytes).
 - **NEW:** Visual Studio solutions and projects (.sln, .slnx, .csproj, .vcxproj …) open in a window of their own, with the solution's projects, folders and files in place of the open files (File → Open solution or project, or Explorer). For browsing and editing; nothing is built.
+- **NEW:** Comparisons match lines better: among lines deleted and inserted in one place, similar lines are paired (and their changed characters marked), the others shown as deleted or inserted; an inserted method ends with its own blank line.
+- **NEW:** Refresh comparison (F5 while comparing): the file on disk, HEAD or the index are read again and compared anew.
+- **NEW:** Delete file in the open files' menu and in the Git tab's lists (into the Recycle Bin, after a question).
+- **NEW:** The git console's font size can be changed (A− / A+, Ctrl+wheel), together with the repository log's; web addresses in it open with Ctrl+click.
+- **NEW:** A hint at the Map tab while browsing a comparison, once.
+- **CHANGED:** Commit opens the git console and names the new commit, so it is clear that it was made.
+- **CHANGED:** Next / previous change stops at the last and the first one instead of going round.
+- **CHANGED:** A submodule with only new files of its own is no longer listed as changed (as in TortoiseGit).
 - **FIXED:** A file opened from Explorer ("Open with") while the Git tab showed a comparison stayed hidden behind that comparison. A comparison the Git tab showed also came back by itself after it was closed or another file was opened, whenever the tab read the repository again (after a save, for example).
 
 ## 0.7.2

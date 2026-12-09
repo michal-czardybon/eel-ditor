@@ -172,6 +172,9 @@ public sealed class GitPanel : DockPanel
     public event Action<IReadOnlyList<GitRow>>? UnstageRequested;
     public event Action<IReadOnlyList<GitRow>>? DiscardRequested;
 
+    /// <summary>Delete the rows' files from disk.</summary>
+    public event Action<IReadOnlyList<GitRow>>? DeleteRequested;
+
     public string CommitMessage { get => _message.Text ?? ""; set => _message.Text = value; }
 
     public string? Root { get; private set; }
@@ -350,6 +353,13 @@ public sealed class GitPanel : DockPanel
             menu.Items.Add(new Separator());
             menu.Items.Add(M("Git.ShowChanges", () => ShowChangesRequested?.Invoke(rows[0])));
             menu.Items.Add(M("Git.OpenFile", () => RequestOpen(rows[0])));
+            // The files themselves, from disk (an untracked file has no other way out of the list).
+            var onDisk = rows.Where(r => File.Exists(r.Entry.FullPath)).ToList();
+            if (onDisk.Count > 0)
+            {
+                menu.Items.Add(new Separator());
+                menu.Items.Add(M("Panel.DeleteFile", () => DeleteRequested?.Invoke(onDisk)));
+            }
         };
         list.ContextMenu = menu;
     }

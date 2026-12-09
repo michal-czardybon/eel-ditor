@@ -718,10 +718,15 @@ public class GitConsoleTests
         using (new Answers("Amend"))                  // it is on the server already
         {
             Click(w, "Commit");
-            Until(() => Info(w) == Loc.T("Git.Committed"), () => Info(w) + w.GitConsole?.Text);
+            Until(() => Info(w).StartsWith(Loc.T("Git.Committed", "").Split(' ')[0]) && Info(w) != Loc.T("Git.Committing"),
+                () => Info(w) + w.GitConsole?.Text);
         }
         Assert.False(Panel(w).Amend);
         Assert.Equal("init, better", await Out(mine, "log", "--format=%s"));
+        // The new commit is named, and the console (opened by the commit) shows what git said.
+        Assert.Equal(Loc.T("Git.Committed", (await Out(mine, "rev-parse", "HEAD"))[..8]), Info(w));
+        Assert.NotNull(w.GitConsole);
+        Assert.Contains("$ git commit --amend -m", w.GitConsole!.Text);
 
         using (var dialogs = new Answers("Force push"))
         {

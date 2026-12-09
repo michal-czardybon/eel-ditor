@@ -30,10 +30,12 @@ public class DiffViewTests
         Assert.Equal(2, view.RightEditor.TextArea.Caret.Line);
         view.GoToChange(1);
         Assert.Equal(5, view.RightEditor.TextArea.Caret.Line);
-        view.GoToChange(1);
-        Assert.Equal(2, view.RightEditor.TextArea.Caret.Line); // wraps around
-        view.GoToChange(-1);
-        Assert.Equal(5, view.RightEditor.TextArea.Caret.Line);
+        Assert.False(view.GoToChange(1));
+        Assert.Equal(5, view.RightEditor.TextArea.Caret.Line); // stays on the last change, no wrapping around
+        Assert.True(view.GoToChange(-1));
+        Assert.Equal(2, view.RightEditor.TextArea.Caret.Line);
+        Assert.False(view.GoToChange(-1));
+        Assert.Equal(2, view.RightEditor.TextArea.Caret.Line); // nor from the first to the last
         right.Insert(0, "new\n");
         w.Close();
     }
@@ -84,7 +86,8 @@ public class DiffViewTests
             var (view, w) = Show(DiffView.ReadOnlyDocument(l), false, right);
             for (int guard = 0; guard < 10 && !view.Diff.Identical; guard++)
             {
-                view.GoToChange(1);
+                // No wrapping around: past the last change, back to an earlier one.
+                if (!view.GoToChange(1)) view.GoToChange(-1);
                 view.CopyBlock(toRight: true);
             }
             Assert.Equal(l, right.Text);

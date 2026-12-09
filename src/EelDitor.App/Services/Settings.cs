@@ -71,6 +71,9 @@ public sealed class AppSettings
     /// <summary>Characters inserted from the special-character window, newest first.</summary>
     public List<string> RecentCharacters { get; set; } = [];
     public List<string> FindHistory { get; set; } = [];
+
+    /// <summary>The hints already shown (see MainWindow.Hints): each once.</summary>
+    public List<string> SeenHints { get; set; } = [];
     public List<string> ReplaceHistory { get; set; } = [];
     public string FindInFilesDirectory { get; set; } = "";
     public string FindInFilesFilter { get; set; } = "*.*";

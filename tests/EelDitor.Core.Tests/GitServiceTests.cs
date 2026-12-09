@@ -38,6 +38,35 @@ public sealed class GitServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Status_LeavesOutASubmoduleWithOnlyNewFiles_ButNotOneWithChanges()
+    {
+        if (!GitService.IsAvailable) return;
+        string library = Path.Combine(_root, "library");
+        Directory.CreateDirectory(library);
+        foreach (var args in new[] { new[] { "init", "-q", "-b", "main" }, ["config", "user.email", "test@example.invalid"],
+                     ["config", "user.name", "Test"], ["config", "commit.gpgsign", "false"] })
+            Assert.Equal(0, (await GitService.Run(library, args, CancellationToken.None)).ExitCode);
+        File.WriteAllText(Path.Combine(library, "lib.txt"), "lib\n");
+        Assert.Equal(0, (await GitService.Run(library, ["add", "lib.txt"], CancellationToken.None)).ExitCode);
+        Assert.Equal(0, (await GitService.Run(library, ["commit", "-q", "-m", "lib"], CancellationToken.None)).ExitCode);
+        string main = Path.Combine(_root, "main");
+        Directory.CreateDirectory(main);
+        foreach (var args in new[] { new[] { "init", "-q", "-b", "main" }, ["config", "user.email", "test@example.invalid"],
+                     ["config", "user.name", "Test"], ["config", "commit.gpgsign", "false"],
+                     ["-c", "protocol.file.allow=always", "submodule", "add", "-q", library, "lib"], ["commit", "-q", "-m", "first"] })
+        {
+            var r = await GitService.Run(main, args, CancellationToken.None);
+            Assert.True(r.ExitCode == 0, r.Error);
+        }
+
+        File.WriteAllText(Path.Combine(main, "lib", "new.txt"), "x\n");
+        Assert.DoesNotContain((await GitService.StatusAsync(main))!.Entries, e => e.RelativePath == "lib");
+
+        File.WriteAllText(Path.Combine(main, "lib", "lib.txt"), "changed\n");
+        Assert.Contains((await GitService.StatusAsync(main))!.Entries, e => e.RelativePath == "lib");
+    }
+
+    [Fact]
     public async Task Status_SeparatesStagedAndUnstaged_AndCommitClearsIt()
     {
         if (!GitService.IsAvailable) return;

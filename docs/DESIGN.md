@@ -162,6 +162,12 @@ test builds away from the running app's folder.
 - The sidebar has tabs: Open files, Git, Map (document map). The first is named "Open files", not "Files", so it is
   not mistaken for a browser of the disk. Paths (also in the Git tab) are shortened by whole leading folders.
 - "Display as ›" in the file context menu replaces a global Language menu.
+- **Hints** for features that are easy to miss: **only a bubble**, the feature's own tooltip opened for ten seconds
+  (no buttons, it takes neither the keyboard nor clicks; user's decision: a flyout with buttons was in the way), when
+  what the user is doing would go better with it, **once ever** (`SeenHints` in the settings). The first: after five
+  seconds of browsing a comparison (scrolling, F7; a pause of three seconds starts the count again) with the Map tab not
+  shown, the Map tab's bubble says what the map shows and its shortcut. Opening the map while comparing counts as
+  having seen it.
 - **How the files are listed**: four buttons under the filter, joined into one low bar like the Git tab's actions (`ButtonBar`): *Folders* (the groups above,
   the default), *Name* (one flat list, alphabetical), *Date* (one flat list, the most recently modified on disk
   first; it re-sorts after a save or reload) and *Recent* (one flat list in the order of opening, the last opened
@@ -590,6 +596,20 @@ diff-friendly mode.
 - Diff commands appear on the **main toolbar** after a separator only while comparing (no separate diff toolbar);
   commands that make no sense outside a comparison are disabled. Menu items and toolbar buttons are greyed out when
   not applicable — everywhere.
+- **Lines are matched as WinMerge and git do**, after the plain line diff (DiffPlex, Myers): inside a changed block
+  (lines deleted and others inserted in one place) the lines are paired by similarity, in order (character-pair Dice
+  coefficient, indentation and case left out, ≥ 0.5; the pairing with the most similarity overall). A line with no
+  similar line on the other side is shown as deleted or inserted (red / green), not as changed; paired lines get the
+  character diff, the caret's counterpart and the scrolling follow the pairs. A block with nothing alike at all (or
+  larger than 250 000 line pairs) is paired in order, as before. **Why:** by position the first old line was compared
+  with the first new one whatever they were, and the marked character changes were nonsense (user's report). An
+  inserted or deleted block that could equally stand a line higher or lower is moved to where its edges are blank
+  lines (git's slider heuristic): a new method ends with its own blank line, not the previous method's `}`.
+- **F7 / Shift+F7 stop at the last and the first change** (the status bar says so) instead of wrapping around: in a long
+  review a jump back to the top lost one's place (user's decision).
+- **Refresh (F5 while comparing; Compare menu, toolbar)**, WinMerge's: what the comparison was made of is read again
+  (the file on disk, HEAD, the index) and compared anew. Open documents are compared live as they are edited; the
+  snapshots are what can go stale (a file changed by another program). F5 is "Reload from disk" outside a comparison.
 - **Bottom line panel** shows the current line from both sides across the full window width with changed characters
   highlighted; resizable by dragging.
 - **Word diff** (`git diff --word-diff` semantics: a word is a run of non-whitespace) is one read-only text with
@@ -727,8 +747,18 @@ diff-friendly mode.
 - **git never opens an editor** (`GIT_EDITOR=:`): its default messages are kept.
 - **Git console** (like Git GUI's output window): every git command started from the editor (stage, unstage, discard,
   untrack, commit, push, pull) is shown as typed in a shell, with git's output and whether it succeeded. It opens by
-  itself for push and pull and when a command fails (instead of message boxes); the Console button opens it any time.
-  **Why:** a push that seemed to do nothing gave no feedback at all.
+  itself for commit, push and pull and when a command fails (instead of message boxes); the Console button opens it
+  any time. **Why:** a push that seemed to do nothing gave no feedback at all; a commit (only a dim line under the Git
+  tab, now with the new commit's hash) left the user unsure whether it was made. Its font size is the repository log's
+  (one setting, A− / A+, Ctrl+wheel, Ctrl+plus / minus / 0): both show git's text. Web addresses in git's output (the
+  server's "create a pull request" link) are underlined and open with **Ctrl+click** (a plain click selects text, as
+  in the editor).
+- **A submodule with only new files of its own is not listed as changed** (`--ignore-submodules=untracked`), as in
+  TortoiseGit: they are the submodule's business, not this repository's. A submodule with another commit or changed
+  tracked files is still listed.
+- **Delete** (Git tab's file lists and the open files' menu): after a question naming the files (and warning about
+  unsaved changes) an open file is closed and the file goes to the Recycle Bin (Windows; elsewhere deleted for good,
+  and the question says so). An untracked file had no other way out of the Git tab's list.
 - **A file changed on disk while edited: "Merge"** (next to reload / compare / keep mine) is a three-way merge of the
   text the edits started from (`EditorDocument.BaseText`: as opened, saved or reloaded), the editor's text and the
   file. **Why the base:** with two versions only, a line present in one could be added there or deleted in the other.

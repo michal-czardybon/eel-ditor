@@ -116,4 +116,48 @@ public class DiffTests
         Assert.NotNull(d.BlockAt(2, fromNew: true));
         Assert.Null(d.BlockAt(0, fromNew: true));
     }
+
+    [Fact]
+    public void AChangedBlock_PairsSimilarLines_NotTheFirstWithTheFirst()
+    {
+        // A line inserted above two changed ones: by position, the comment was compared with "int a".
+        var d = LineDiff.Compute("int a = 1;\nint b = 2;\nend", "// the counters\nint a = 10;\nint b = 20;\nend");
+        var block = Assert.Single(d.Blocks);
+        Assert.Equal(DiffKind.Modified, block.Kind);
+        Assert.Null(d.Counterpart(0, fromNew: true));           // the comment: inserted
+        Assert.False(d.IsPaired(0, fromNew: true));
+        Assert.Equal(0, d.Counterpart(1, fromNew: true));       // int a ↔ int a
+        Assert.Equal(1, d.Counterpart(2, fromNew: true));       // int b ↔ int b
+        Assert.Equal(2, d.Counterpart(1, fromNew: false));
+        Assert.DoesNotContain(d.NewInline, c => c.Line == 0);   // no character changes marked in an inserted line
+        Assert.Equal([new InlineChange(1, 9, 1), new InlineChange(2, 9, 1)], d.NewInline);
+        Assert.Equal(1, d.MapNewToOld(2));
+    }
+
+    [Fact]
+    public void AChangedBlock_WithNothingAlike_StillPairsInOrder()
+    {
+        var d = LineDiff.Compute("x\nalpha\ny", "x\n12345\n67890\ny");
+        Assert.Equal(1, d.Counterpart(1, fromNew: true));
+        Assert.Null(d.Counterpart(2, fromNew: true));
+    }
+
+    [Fact]
+    public void AnInsertedMethod_EndsWithItsOwnBlankLine()
+    {
+        // The plain diff may show "}", "", "h() {" inserted (the previous method's end): the same lines, misplaced.
+        var d = LineDiff.Compute("f() {\n}\n\ng() {\n}\n", "f() {\n}\n\nh() {\n}\n\ng() {\n}\n");
+        var block = Assert.Single(d.Blocks);
+        Assert.Equal(DiffKind.Inserted, block.Kind);
+        Assert.Equal((3, 3, 3), (block.NewStart, block.NewCount, block.OldStart));
+    }
+
+    [Fact]
+    public void ADeletedBlock_StartsAfterABlankLine()
+    {
+        var d = LineDiff.Compute("a\n\nb\n\nc", "a\n\nc");
+        var block = Assert.Single(d.Blocks);
+        Assert.Equal(DiffKind.Deleted, block.Kind);
+        Assert.Equal((2, 2), (block.OldStart, block.OldCount));  // "b", "" — not "", "b"
+    }
 }

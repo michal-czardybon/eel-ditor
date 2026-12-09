@@ -313,6 +313,8 @@ public partial class MainWindow
         Add("file.new", "Menu.File.New", NewDocument, ["Ctrl+N"]);
         Add("file.open", "Menu.File.Open", () => _ = OpenFilesDialogAsync(), ["Ctrl+O"]);
         Add("file.openSolution", "Menu.File.OpenSolution", () => _ = OpenSolutionDialogAsync(), null, tooltipKey: "Menu.File.OpenSolutionTip");
+        // Before "file.reload": the first command that can run takes F5, and while comparing it is this one.
+        Add("diff.refresh", "Menu.Compare.Refresh", () => _ = RefreshDiffAsync(), ["F5"], () => _diffView is not null, tooltipKey: "Menu.Compare.RefreshTip");
         Add("file.reload", "Menu.File.Reload", () => { if (_active is not null) _ = ReloadAsync(_active, null); }, ["F5"],
             () => _active is { FilePath: not null, DiskState: not DiskState.Deleted });
         Add("file.save", "Menu.File.Save", () => { _cellEditCheckpoint?.Invoke(); if (_active is not null) _ = SaveAsync(_active); }, ["Ctrl+S"], () => _active is not null);
@@ -470,8 +472,8 @@ public partial class MainWindow
         // Whole-file operations work in the word view too; single blocks only in the side-by-side one.
         Add("diff.revertAll", "Diff.RevertAll", () => _diffView?.CopyAll(toRight: true), null,
             () => _diffView is { RightEditable: true, HasChanges: true }, tooltipKey: "Diff.RevertAllTip");
-        Add("diff.next", "Menu.Compare.NextChange", () => _diffView?.GoToChange(1), ["F7", "Alt+Down"], () => _diffView?.HasChanges == true);
-        Add("diff.prev", "Menu.Compare.PrevChange", () => _diffView?.GoToChange(-1), ["Shift+F7", "Alt+Up"], () => _diffView?.HasChanges == true);
+        Add("diff.next", "Menu.Compare.NextChange", () => GoToDiffChange(1), ["F7", "Alt+Down"], () => _diffView?.HasChanges == true);
+        Add("diff.prev", "Menu.Compare.PrevChange", () => GoToDiffChange(-1), ["Shift+F7", "Alt+Up"], () => _diffView?.HasChanges == true);
         Add("diff.copyRight", "Menu.Compare.CopyRight", () => { if (_diffView is { WordMode: true } words) words.RevertCurrentChange(); else _diffView?.CopyBlock(toRight: true); },
             ["Alt+Right"], () => _diffView is { RightEditable: true, HasCurrentChange: true });
         Add("diff.copyLeft", "Menu.Compare.CopyLeft", () => _diffView?.CopyBlock(toRight: false), ["Alt+Left"],
@@ -643,7 +645,7 @@ public partial class MainWindow
 
         MainMenu.Items.Add(Sub("Menu.Compare",
             Item("diff.head"), Item("diff.disk"), Item("diff.file"), Sep(),
-            Item("diff.next"), Item("diff.prev"), Item("diff.words"), Sep(),
+            Item("diff.next"), Item("diff.prev"), Item("diff.words"), Item("diff.refresh"), Sep(),
             Item("diff.copyRight"), Item("diff.copyLeft"), Item("diff.copyAllRight"), Item("diff.copyAllLeft"), Sep(),
             Item("diff.close"), Sep(),
             _conflictsMenu = Sub("Menu.Compare.Conflicts", Item("conflict.next"), Item("conflict.prev"), Sep(),
@@ -864,6 +866,7 @@ public partial class MainWindow
         Btn("diff.copyAllRight", "IconCopyAllRight", "IconBlueBrush");
         int copyEnd = Toolbar.Children.Count;
         Toggle("diff.sync", "IconSync", "IconGreenBrush");
+        Btn("diff.refresh", "IconReload", "IconTealBrush");
         Btn("diff.close", "IconClose", "IconRedBrush");
         _diffTools = Toolbar.Children.Skip(diffStart).OfType<Control>().ToList();
         _diffRevertTools = Toolbar.Children.Skip(revertStart).Take(copyStart - revertStart).OfType<Control>().ToList();
@@ -889,6 +892,7 @@ public partial class MainWindow
             menu.Items.Add(M("Menu.File.Save", () => _ = SaveAsync(doc)));
             menu.Items.Add(M("Menu.File.Reload", () => _ = ReloadAsync(doc, null), hasPath));
             menu.Items.Add(M("Panel.RenameFile", () => _ = RenameFileFromPanelAsync(doc), hasPath));
+            menu.Items.Add(M("Panel.DeleteFile", () => _ = DeleteFilesAsync([doc.FilePath!]), hasPath && File.Exists(doc.FilePath)));
             menu.Items.Add(M("Menu.File.Close", () => CloseByUser(doc)));
             menu.Items.Add(M("Menu.File.CloseOthers", () => _ = CloseManyAsync(_files.Documents.Where(d => !ReferenceEquals(d, doc)))));
             menu.Items.Add(new Separator());

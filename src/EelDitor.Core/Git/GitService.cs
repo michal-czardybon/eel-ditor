@@ -188,7 +188,9 @@ public static class GitService
     public static async Task<GitStatus?> StatusAsync(string root, CancellationToken ct = default)
     {
         if (!await AvailableAsync().ConfigureAwait(false)) return null;
-        var r = await Run(root, ["status", "--porcelain=v1", "-z", "--branch", "--untracked-files=all"], ct).ConfigureAwait(false);
+        // A submodule with only new files of its own is not a change of this repository (TortoiseGit does not list it
+        // either): its commit and its tracked files are still compared.
+        var r = await Run(root, ["status", "--porcelain=v1", "-z", "--branch", "--untracked-files=all", "--ignore-submodules=untracked"], ct).ConfigureAwait(false);
         if (r.ExitCode != 0) return null;
         string output = Encoding.UTF8.GetString(r.Output);
         var files = new Dictionary<string, string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);

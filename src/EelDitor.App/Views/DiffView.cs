@@ -114,8 +114,9 @@ public sealed partial class DiffView : Grid
         AddAt(_words, 1, 0);
         SetColumnSpan(_words, 3);
 
-        _left.TextArea.TextView.ScrollOffsetChanged += (_, _) => Sync(fromLeft: true);
-        _right.TextArea.TextView.ScrollOffsetChanged += (_, _) => Sync(fromLeft: false);
+        _left.TextArea.TextView.ScrollOffsetChanged += (_, _) => { Sync(fromLeft: true); Browsed?.Invoke(); };
+        _right.TextArea.TextView.ScrollOffsetChanged += (_, _) => { Sync(fromLeft: false); Browsed?.Invoke(); };
+        _words.TextArea.TextView.ScrollOffsetChanged += (_, _) => Browsed?.Invoke();
         _left.TextArea.GotFocus += (_, _) => SetActiveSide(left: true);
         _right.TextArea.GotFocus += (_, _) => SetActiveSide(left: false);
         foreach (var editor in new[] { _left, _right, _words })
@@ -371,6 +372,9 @@ public sealed partial class DiffView : Grid
         _recompute.Start();
     }
 
+    /// <summary>Compares again now (Refresh), not after the pause that follows typing.</summary>
+    internal Task RecomputeNowAsync() => _closed ? Task.CompletedTask : RecomputeAsync();
+
     internal Task RefreshSnapshotsAsync(string leftText, string? rightText)
     {
         if (_left.Document.Text == leftText && (rightText is null || _right.Document.Text == rightText))
@@ -449,24 +453,33 @@ public sealed partial class DiffView : Grid
                 _diff.Blocks.Sum(b => b.NewCount), _diff.Blocks.Sum(b => b.OldCount));
     }
 
-    public void GoToChange(int direction)
+    /// <summary>The comparison was scrolled or a change was gone to (the map's hint counts how long).</summary>
+    public event Action? Browsed;
+
+    /// <summary>
+    /// The next (<paramref name="direction"/> &gt; 0) or previous change. Past the last or before the first it stays
+    /// (user's decision: wrapping around lost one's place in a long review): false, nothing moved.
+    /// </summary>
+    public bool GoToChange(int direction)
     {
-        if (_closed) return;
+        Browsed?.Invoke();
+        if (_closed) return false;
         if (_wordMode)
         {
-            if (_wordDiff is not { Changes.Count: > 0 } w) return;
+            if (_wordDiff is not { Changes.Count: > 0 } w) return false;
             int caret = Math.Max(0, WordsCaret);
             int index = direction > 0
-                ? Enumerable.Range(0, w.Changes.Count).FirstOrDefault(i => w.Changes[i] > caret, 0)
-                : Enumerable.Range(0, w.Changes.Count).LastOrDefault(i => w.Changes[i] < caret, w.Changes.Count - 1);
+                ? Enumerable.Range(0, w.Changes.Count).FirstOrDefault(i => w.Changes[i] > caret, -1)
+                : Enumerable.Range(0, w.Changes.Count).LastOrDefault(i => w.Changes[i] < caret, -1);
+            if (index < 0) return false;
             _currentChange = index;
             _words.CaretOffset = w.Changes[index];
             _words.Focus();
             Reveal(_words);
             _words.TextArea.TextView.InvalidateLayer(KnownLayer.Background);
-            return;
+            return true;
         }
-        if (_diff.Blocks.Count == 0) return;
+        if (_diff.Blocks.Count == 0) return false;
         var editor = _leftActive ? _left : _right;
         int Start(DiffBlock b) => _leftActive ? b.OldStart : b.NewStart;
         int Count(DiffBlock b) => _leftActive ? b.OldCount : b.NewCount;
@@ -477,12 +490,12 @@ public sealed partial class DiffView : Grid
         if (direction > 0)
         {
             idx = current >= 0 ? current + 1 : blocks.FindIndex(b => Start(b) >= caretLine);
-            if (idx < 0 || idx >= blocks.Count) idx = 0;
+            if (idx < 0 || idx >= blocks.Count) return false;
         }
         else
         {
             idx = current >= 0 ? current - 1 : blocks.FindLastIndex(b => Start(b) + Math.Max(1, Count(b)) - 1 < caretLine);
-            if (idx < 0) idx = blocks.Count - 1;
+            if (idx < 0) return false;
         }
         var block = blocks[idx];
         // On the first changed character of the block (in a long line it may be far to the right).
@@ -492,6 +505,7 @@ public sealed partial class DiffView : Grid
         editor.Focus();
         Reveal(editor);
         InvalidateBlocks();
+        return true;
     }
 
     private static void MoveCaret(TextEditor editor, int line0, int column0 = 0)
@@ -861,7 +875,10 @@ public sealed partial class DiffView : Grid
                     var vl = textView.GetVisualLine(l + 1);
                     if (vl is null) continue;
                     double y = vl.VisualTop - textView.VerticalOffset;
-                    dc.FillRectangle(brush, new Rect(0, y, width, vl.Height));
+                    // A line of a changed block with no similar line on the other side was deleted or inserted there.
+                    var lineBrush = b.Kind == DiffKind.Modified && !diff.IsPaired(l, fromNew: !isLeft)
+                        ? (isLeft ? p.DiffRemoved : p.DiffAdded) : brush;
+                    dc.FillRectangle(lineBrush, new Rect(0, y, width, vl.Height));
                     if (double.IsNaN(top)) top = y;
                     bottom = y + vl.Height;
                 }

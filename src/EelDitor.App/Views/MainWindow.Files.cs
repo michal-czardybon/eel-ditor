@@ -7,6 +7,7 @@ using AvaloniaEdit.Document;
 using EelDitor.App.Documents;
 using EelDitor.App.Services;
 using EelDitor.Core.Files;
+using EelDitor.Core.Git;
 using EelDitor.Core.Text;
 
 namespace EelDitor.App.Views;
@@ -325,6 +326,45 @@ public partial class MainWindow
     {
         var name = await Dialogs.Input(this, Loc.T("Panel.RenameFile"), Loc.T("Panel.NewFileName"), doc.FileName);
         if (name is not null) await RenameOpenFileAsync(doc, name);
+    }
+
+    /// <summary>
+    /// Deletes files from disk after a question (into the Recycle Bin where there is one): the open files' and the Git
+    /// tab's menu. An open one is closed first, its unsaved changes with it (the question says so).
+    /// </summary>
+    internal async Task<bool> DeleteFilesAsync(IReadOnlyList<string> paths)
+    {
+        paths = paths.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (paths.Count == 0) return false;
+        string names = string.Join(Environment.NewLine, paths.Take(10).Select(Path.GetFileName)) + (paths.Count > 10 ? Environment.NewLine + "…" : "");
+        bool unsaved = paths.Any(p => _files.FindByPath(p) is { IsDirty: true });
+        string question = Loc.T(RecycleBin.Available ? "Panel.DeleteAsk" : "Panel.DeleteForGoodAsk", names)
+            + (unsaved ? Environment.NewLine + Environment.NewLine + Loc.T("Panel.DeleteUnsaved") : "");
+        if (await Dialogs.Ask(this, Loc.T("Panel.DeleteFile"), question, Loc.T("Panel.Delete"), Loc.T("Button.Cancel")) != 0) return false;
+        bool any = false;
+        foreach (string path in paths)
+        {
+            if (_files.FindByPath(path) is { } doc)
+            {
+                if (_diffView is not null && ReferenceEquals(doc, _active)) CloseDiff();
+                await CloseDocumentAsync(doc, force: true);
+            }
+            try
+            {
+                RecycleBin.Delete(path);
+                any = true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                await Dialogs.Info(this, Loc.T("Panel.DeleteFile"), ex.Message);
+            }
+        }
+        if (any)
+        {
+            SetStatusMessage(Loc.T("Panel.Deleted", paths.Count == 1 ? Path.GetFileName(paths[0]) : paths.Count.ToString()));
+            foreach (string path in paths) if (GitService.FindRoot(path) is { } root) { await RefreshGitAsync(root); break; }
+        }
+        return any;
     }
 
     private async Task NewFileInFolderAsync(string directory)

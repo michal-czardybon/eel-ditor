@@ -52,6 +52,7 @@ public partial class MainWindow
         panel.StageRequested += rows => _ = GitOnRowsAsync(rows, GitService.StageAsync);
         panel.UnstageRequested += rows => _ = GitOnRowsAsync(rows, GitService.UnstageAsync);
         panel.DiscardRequested += rows => _ = DiscardRowsAsync(rows);
+        panel.DeleteRequested += rows => _ = DeleteFilesAsync(rows.Select(r => r.Entry.FullPath).ToList());
         panel.ShowChangesRequested += row => _ = ShowGitChangesAsync(row);
         panel.OpenRequested += row => _ = OpenGitFileAsync(row);
         panel.CommitRequested += (message, amend) => _ = CommitAsync(message, amend);
@@ -71,6 +72,7 @@ public partial class MainWindow
         GitHost.Child = panel;
         // SelectionChanged bubbles: a click in a list inside a tab (e.g. the Git panel) must not count as a tab change.
         SideTabs.SelectionChanged += (_, e) => { if (ReferenceEquals(e.Source, SideTabs) && ReferenceEquals(SideTabs.SelectedItem, GitTab)) UpdateGitPanel(rescan: true); };
+        SideTabs.SelectionChanged += (_, e) => { if (ReferenceEquals(e.Source, SideTabs)) OnSideTabShown(SideTabs.SelectedItem); };
     }
 
     private readonly List<(ToggleButton Button, FileListMode Mode)> _fileListModeButtons = [];
@@ -213,13 +215,17 @@ public partial class MainWindow
                 return;
         }
         _gitPanel.SetInfo(root, Loc.T("Git.Committing"));
+        // The console shows what git said (the commit's hash, its files, a hook's output): the line under the panel
+        // alone went unnoticed.
+        ShowGitConsole();
         var r = amend ? await GitService.AmendAsync(root, message) : await GitService.CommitAsync(root, message);
         if (r.ExitCode != 0) _gitPanel.SetInfo(root, Loc.T("Git.Failed")); // the git console shows why
         else
         {
             _gitPanel.ClearCommitMessage(root, message);
             _gitPanel.Amend = false;
-            _gitPanel.SetInfo(root, Loc.T("Git.Committed"));
+            string head = await GitService.ResolveCommitAsync(root, "HEAD") is { } hash ? hash[..Math.Min(8, hash.Length)] : "";
+            _gitPanel.SetInfo(root, Loc.T("Git.Committed", head));
             await RefreshHeadDiffAsync(root);
         }
         await RefreshGitAsync(root);
@@ -629,7 +635,7 @@ public partial class MainWindow
     {
         if (!IsVisible) return;
         if (_gitConsole is { } open) { open.Refresh(); open.Activate(); return; }
-        var window = _gitConsole = new GitConsoleWindow(_gitCommands, GitNote, () => _gitCommands.Clear());
+        var window = _gitConsole = new GitConsoleWindow(_gitCommands, GitNote, () => _gitCommands.Clear(), _settings, url => _ = OpenLinkAsync(url, (string?)null));
         window.Closed += (_, _) => _gitConsole = null;
         window.Show(this);
     }

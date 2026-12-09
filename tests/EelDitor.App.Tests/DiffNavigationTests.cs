@@ -41,16 +41,13 @@ public class DiffNavigationTests
         var words = w.CurrentDiffView!.WordsEditor;
         var changes = w.CurrentDiffView.WordDiffResult!.Changes;
         Assert.Equal(2, changes.Count);
-        w.RunCommand("diff.next");
-        Pump(100);
-        int first = words.CaretOffset;
-        w.RunCommand("diff.next");
-        Pump(100);
-        int second = words.CaretOffset;
-        Assert.Equal(changes, new[] { first, second }.Order().ToArray());
-        w.RunCommand("diff.prev");
-        Pump(100);
-        Assert.Equal(first, words.CaretOffset);
+        // Back to the first change and on to the last; at either end it stays (no wrapping around).
+        foreach (var (command, expected) in new[] { ("diff.prev", 0), ("diff.prev", 0), ("diff.next", 1), ("diff.next", 1), ("diff.prev", 0) })
+        {
+            w.RunCommand(command);
+            Pump(100);
+            Assert.Equal(changes[expected], words.CaretOffset);
+        }
         w.RunCommand("diff.close");
         Pump(100);
     }
