@@ -2,7 +2,7 @@
 
 [Release notes](docs/RELEASE_NOTES.md)
 
-Eel-ditor is a dark-themed, plain **text editor** that can wrap **Markdown** content well, and works with **git**, leaving no traces in the **diff**.
+Eel-ditor is a dark-themed, plain **text editor** that can wrap **Markdown** and **CSV** content well, and works with **git**, leaving no traces in the **diff**.
 
 ## Eel
 
@@ -18,7 +18,7 @@ The reasons behind these principles and the decisions made along the way are in 
 4. Do not pollute the diff (no table reformatting etc.).
 5. Allow keeping dozens of files open, and navigating them effectively through a side panel instead of tabs.
 6. Offer diff commands (line-based and word-based).
-7. Offer git status and commands.
+7. Offer git status, commands and history.
 8. Be fast to open and fast to operate.
 9. Use keyboard shortcuts as in Notepad++ and Visual Studio.
 
@@ -30,6 +30,15 @@ The reasons behind these principles and the decisions made along the way are in 
 - Extended Markdown features (highlight, subscript, superscript, todo lists)
 - Pasting from Word keeps lists, tables, headings and styles as Markdown
 - Any Unicode character from a window of categories (Edit → Insert special character)
+- CSV and TSV files as tables: aligned columns or a grid with word wrap, cell editing, row and column commands; only the changed fields are written, and irregular rows are found and repaired
+- Git tab and repository log: commit (also amend), push, pull (with stash, rebase or merge), branches, stashes, submodules; the log has a branch graph, filters, file history, commit commands (checkout, reset, revert, cherry-pick) and blame
+- Comparisons of the file with the disk, HEAD, the index, another file or a commit, line by line and word by word, with similar lines paired; merge of changes made on disk into a file with unsaved edits
+- Visual Studio solutions and projects (.sln, .slnx, .csproj …) browsed in a window of their own; a dropped folder opens its files
+- Hex view and editing of binary files (up to 256 MB)
+- Unsaved work comes back after a restart or a crash, as in Notepad++; confidential documents hide their text after a minute without input
+- Secondary read-only pane with a second view of any open file; back and forward between the documents shown
+- Images shown in place of their Markdown text; more of GitHub's Markdown (math, `<details>`, `<kbd>`, character references)
+- Interface in Polish, English and Interslavic (Latin and Cyrillic)
 
 ## Line-break conventions
 
