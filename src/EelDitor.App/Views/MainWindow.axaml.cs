@@ -113,7 +113,7 @@ public partial class MainWindow : Window
         // Before the editor: text moved within formatted Markdown keeps its markers (see OnTextDrop).
         AddHandler(DragDrop.DropEvent, OnTextDrop, RoutingStrategies.Tunnel);
         _monitor.Changed += path => Dispatcher.UIThread.Post(() => OnFileChangedOnDisk(path));
-        Deactivated += (_, _) => _altDownElsewhere = true;
+        Deactivated += (_, _) => _altNotForMenu = true;
         Activated += (_, _) =>
         {
             PollFilesOnDisk();
@@ -876,7 +876,7 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key is Key.LeftAlt or Key.RightAlt) _altDownElsewhere = false;
+        if (e.Key is Key.LeftAlt or Key.RightAlt) _altNotForMenu = e.KeyModifiers.HasFlag(KeyModifiers.Control); // AltGr
         if (e.Handled) return;
         if (_cellEditorHost is { } cellHost && e.Source is Visual source
             && cellHost.IsVisualAncestorOf(source) && e.Key is Key.Enter or Key.Escape)
@@ -916,11 +916,13 @@ public partial class MainWindow : Window
     private bool _altShortcutUsed;
 
     /// <summary>
-    /// The window lost the focus since Alt was last pressed in it: the next Alt release belongs to a switch between
-    /// windows (Alt+Tab away pressed Alt here, Alt+Tab back releases it here) and must not open the menu bar, which
-    /// then took the arrow keys (user's report: after a paste, Up went into the menu).
+    /// The next Alt release must not open the menu bar, which would take the keyboard from the text. Either the window
+    /// lost the focus since Alt was last pressed in it: the release belongs to a switch between windows (Alt+Tab away
+    /// pressed Alt here, Alt+Tab back releases it here; user's report: after a paste, Up went into the menu). Or Alt
+    /// was pressed with Ctrl, which is what Windows makes of AltGr: released without a letter in fast typing, it moved
+    /// the user to the File menu (user's report: the caret vanished).
     /// </summary>
-    private bool _altDownElsewhere;
+    private bool _altNotForMenu;
 
     /// <summary>
     /// The commands that can run while the main editor is out of reach (<c>MainEditorOutOfReach</c>: a comparison over
@@ -948,11 +950,11 @@ public partial class MainWindow : Window
     private void OnWindowKeyUp(object? sender, KeyEventArgs e)
     {
         if (e.Key is Key.LeftCtrl or Key.RightCtrl && _switcher?.IsOpen == true) _switcher.Commit();
-        if (e.Key is Key.LeftAlt or Key.RightAlt && _altDownElsewhere)
+        if (e.Key is Key.LeftAlt or Key.RightAlt && _altNotForMenu)
         {
             // Not handled here: Avalonia must see the release to forget its Alt, or the next Alt pressed alone would
             // be ignored. The menu bar it opens is closed at once, and the focus goes back.
-            _altDownElsewhere = false;
+            _altNotForMenu = false;
             var restore = FocusManager?.GetFocusedElement();
             Dispatcher.UIThread.Post(() =>
             {

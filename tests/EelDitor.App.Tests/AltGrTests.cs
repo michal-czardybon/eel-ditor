@@ -55,6 +55,56 @@ public class AltGrTests
         Assert.Equal(sidebar, SidebarVisible(w));
     }
 
+    [AvaloniaFact]
+    public void AltGrAlone_DoesNotOpenTheMenu_AndTypingGoesOn()
+    {
+        // User's report: in fast typing the caret vanished; AltGr released without a letter moved to the File menu.
+        const RawInputModifiers ctrl = RawInputModifiers.Control, alt = RawInputModifiers.Alt;
+        var w = Open();
+        void Tap(Key key, PhysicalKey physical, RawInputModifiers with)
+        {
+            w.KeyPress(key, with | alt, physical, null);
+            w.KeyRelease(key, RawInputModifiers.None, physical, null);
+            Dispatcher.UIThread.RunJobs();
+        }
+        void AltGr()
+        {
+            w.KeyPress(Key.LeftCtrl, ctrl, PhysicalKey.ControlLeft, null); // what Windows sends for AltGr
+            w.KeyPress(Key.RightAlt, ctrl | alt, PhysicalKey.AltRight, null);
+            w.KeyPress(Key.RightAlt, ctrl | alt, PhysicalKey.AltRight, null); // held: repeated
+            w.KeyRelease(Key.LeftCtrl, alt, PhysicalKey.ControlLeft, null);
+            w.KeyRelease(Key.RightAlt, RawInputModifiers.None, PhysicalKey.AltRight, null);
+            Dispatcher.UIThread.RunJobs();
+        }
+        w.Editor.TextArea.Focus();
+        w.Editor.CaretOffset = 1;
+        for (int i = 0; i < 2; i++)
+        {
+            AltGr();
+            Assert.False(w.MainMenu.IsOpen);
+            Assert.True(w.Editor.TextArea.IsFocused);
+            w.KeyTextInput("y");
+        }
+        Assert.Equal("xyy", w.Editor.Document.Text);
+
+        // In a text box the focus stays there.
+        w.RunCommand("search.find");
+        Dispatcher.UIThread.RunJobs();
+        var box = Assert.IsType<Avalonia.Controls.TextBox>(w.FocusManager!.GetFocusedElement());
+        AltGr();
+        Assert.False(w.MainMenu.IsOpen);
+        Assert.Same(box, w.FocusManager!.GetFocusedElement());
+
+        // The right Alt of a layout without AltGr, and the left Alt after an AltGr, still open the menu.
+        Tap(Key.RightAlt, PhysicalKey.AltRight, RawInputModifiers.None);
+        Assert.True(w.MainMenu.IsOpen);
+        w.MainMenu.Close();
+        AltGr();
+        Tap(Key.LeftAlt, PhysicalKey.AltLeft, RawInputModifiers.None);
+        Assert.True(w.MainMenu.IsOpen);
+        w.Close();
+    }
+
     [Fact]
     public void IsAltGrText()
     {

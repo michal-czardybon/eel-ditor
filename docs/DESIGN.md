@@ -1114,6 +1114,9 @@ diff-friendly mode.
   Alt pressed alone; the menu then had the focus and the arrows went into it, while Ctrl+V still pasted (user's report:
   "after a paste, Up went into the menu"). The release still reaches Avalonia, so that it forgets its Alt (swallowed,
   the next Alt pressed alone did nothing), and the menu it opens is closed at once with the focus given back.
+  **AltGr never opens the menu** either, by the same way: Windows sends it as Ctrl+Alt, and released without a letter in
+  fast typing it moved the user to the File menu (user's report). The right Alt of a layout without AltGr comes without
+  Ctrl and still opens it.
 - **In a text box** (the find bar, the filter, a dialog) the commands that edit or move in the document's text
   (`ActsOnTheEditorsText`: those not allowed while comparing, `edit.*`, copying a side of a comparison) do not run:
   Ctrl+D in the find box duplicated a line of the document behind it (user's report). The line commands (duplicate,
