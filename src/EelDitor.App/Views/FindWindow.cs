@@ -32,6 +32,8 @@ public sealed class FindWindow : Window
     private readonly CheckBox _wholeWord = new() { Content = Loc.T("Find.WholeWord") };
     private readonly CheckBox _recursive = new() { Content = Loc.T("Find.Subfolders"), IsChecked = true };
     private readonly CheckBox _hidden = new() { Content = Loc.T("Find.Hidden") };
+    private readonly CheckBox _confidential = new() { Content = Loc.T("Find.InConfidential") };
+    private readonly CheckBox _binary = new() { Content = Loc.T("Find.InBinary") };
     private readonly TextBlock _message = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly List<Control> _folderOnly = [];
 
@@ -90,11 +92,13 @@ public sealed class FindWindow : Window
         Field(Loc.T("Find.Exclude"), _exclude, folderOnly: true);
         Field(Loc.T("Find.Mode"), _mode);
         var checks = new WrapPanel { Orientation = Orientation.Horizontal };
-        foreach (var c in new[] { _matchCase, _wholeWord, _recursive, _hidden })
+        foreach (var c in new[] { _matchCase, _wholeWord, _recursive, _hidden, _confidential, _binary })
         {
             c.Margin = new Thickness(0, 0, 16, 0);
             checks.Children.Add(c);
         }
+        ToolTip.SetTip(_confidential, Loc.T("Find.InConfidentialTip"));
+        ToolTip.SetTip(_binary, Loc.T("Find.InBinaryTip"));
         Field("", checks);
         _folderOnly.Add(_recursive);
         _folderOnly.Add(_hidden);
@@ -155,14 +159,29 @@ public sealed class FindWindow : Window
         _wholeWord.IsChecked == true,
         _mode.SelectedIndex switch { 1 => SearchMode.Extended, 2 => SearchMode.Regex, _ => SearchMode.Normal });
 
-    public FileSearchOptions FileOptions => new(Directory, _include.Text ?? "*.*", _exclude.Text ?? "", _recursive.IsChecked == true, _hidden.IsChecked == true);
+    public FileSearchOptions FileOptions => new(Directory, _include.Text ?? "*.*", _exclude.Text ?? "", _recursive.IsChecked == true, _hidden.IsChecked == true, InBinary);
+
+    internal bool InConfidential { get => _confidential.IsChecked == true; set => _confidential.IsChecked = value; }
+
+    internal bool InBinary { get => _binary.IsChecked == true; set => _binary.IsChecked = value; }
+
+    /// <summary>Takes over a search from the find bar: its text with its options (an expression was searched as plain text).</summary>
+    internal void Take(SearchOptions options)
+    {
+        FindText = options.Pattern;
+        _matchCase.IsChecked = options.MatchCase;
+        _wholeWord.IsChecked = options.WholeWord;
+        _mode.SelectedIndex = options.Mode switch { SearchMode.Extended => 1, SearchMode.Regex => 2, _ => 0 };
+    }
 
     public void ShowMessage(string text) => _message.Text = text;
 
-    public void FocusFind()
+    /// <summary>The cursor in "Find what", or in "Replace with" once there is something to find (Ctrl+Shift+H).</summary>
+    public void FocusFind(bool replace = false)
     {
-        _find.Focus();
-        if (_find.GetVisualDescendants().OfType<TextBox>().FirstOrDefault() is { } tb) tb.SelectAll();
+        var box = replace && FindText.Length > 0 ? _replace : _find;
+        box.Focus();
+        if (box.GetVisualDescendants().OfType<TextBox>().FirstOrDefault() is { } tb) tb.SelectAll();
     }
 
     /// <summary>Remembers the current patterns in the history lists and settings.</summary>
@@ -173,6 +192,12 @@ public sealed class FindWindow : Window
         _settings.FindInFilesDirectory = Directory;
         _settings.FindInFilesFilter = _include.Text ?? "*.*";
         _settings.FindInFilesExclude = _exclude.Text ?? "";
+        RefreshHistory();
+    }
+
+    /// <summary>The lists as they are now: the find bar adds to them too.</summary>
+    internal void RefreshHistory()
+    {
         _find.ItemsSource = null;
         _find.ItemsSource = _settings.FindHistory;
         _replace.ItemsSource = null;
@@ -191,6 +216,8 @@ public sealed class FindWindow : Window
     {
         bool folder = Scope == FilesScope.Folder;
         foreach (var c in _folderOnly) c.IsEnabled = folder;
+        // The current document is searched as it is: the user is looking at it.
+        _confidential.IsEnabled = _binary.IsEnabled = Scope != FilesScope.CurrentDocument;
     }
 
     private void Raise(FindAction action)

@@ -1163,6 +1163,45 @@ diff-friendly mode.
   Notepad++ do): "inc=" is found in "inc=5" but not in "xinc=5", "(b)" in "a(b)c". **Why:** the check wanted no
   letter after the match whatever its last character was, so a pattern ending in punctuation was never found before a
   word (found by the search tests). Letters are those of every alphabet (`\p{L}`), so "żółw" is not found in "żółwik".
+- **The find bar follows the text and the caret** (review of 2026-12-25): the count is made again when the text settles;
+  typing in the bar searches from the caret if it was put elsewhere since the last search; Ctrl+F3 puts its word into the
+  open bar, so that F3 goes on with it; Ctrl+H (or Ctrl+F again) at a match inside the remembered selection keeps the
+  selection and the pattern that found the match. **Why:** each went on with something older than what was on the screen,
+  and Replace All after Ctrl+F, Enter, Ctrl+H changed the whole document instead of the selection.
+- **Empty matches** (`^`, `$`) are counted, found and replaced one by one, as Replace All replaces them (the bar said "No
+  results"). The editor selects "\r\n" only whole: a match of its "\n" alone is remembered beside the selection
+  (`_searchMatch`), or Replace never took it for a match.
+- **An expression that takes too long** is tried once (5 s), then its matches are not marked or counted until the user asks
+  again. **Why:** every drawn frame tried it, so the window stood still. In files, only the file it was too slow in is
+  skipped; it ended the whole search.
+- **Replace All leaves out what cannot be edited** (a file shown as bytes, whose text is empty; the read-only Cyrillic
+  view) and says how many it skipped. The caret stays at its text, not at its old offset.
+- **Find in files says what it left out**: files it could not read, over 256 MB or too slow ("Skipped: n"). Files that another program is writing are read. Filters and exclusions are separated by
+  ";" or ","; "*.*" among several filters means every file.
+- **A search of many files stops at 10,000 matches** (`FileSearch.MaxHits`) and says so. **Why:** "e" in a large folder
+  filled the memory with results nobody reads. Replace All in one document has no limit.
+- **Confidential documents and binary files are searched only when asked** (user's decision): "Search confidential
+  documents" (in the find bar only while there is one and all open documents are searched) and "Search binary files" (in
+  the files window), both off at the start. **Why:** the results panel kept showing the text of a confidential document
+  after it was hidden; matches in binary files are mostly noise. The current document is searched as it is. The mark
+  is on open documents, so a closed file is not known to be confidential. Binary files are searched as bytes (the text in
+  UTF-8 or the system's code page), a result selects its bytes in the hex view, and they are never replaced in.
+- **Replace All in files and in all open documents shows every match with what it becomes** (`ReplacePreview`), each with
+  a check box, before anything is changed: files on disk cannot be undone, and most open documents are out of sight, each
+  undone on its own (user's decision). In one document it replaces at once. Only what is checked is replaced; a file whose matches are not those shown
+  any more (`TextSearch.StillThere`) is skipped. At the limit, only the matches listed are replaced.
+- **Going on from the other end of the text is said** in the find bar (in the status bar when it is closed), also while
+  typing the search text. **Why:** the user does not like the view jumping to the top without a word.
+- **Search results follow edits without any cost while typing**: a result set keeps each document's version
+  (`ITextSourceVersion`), and a chosen result is moved through the changes made since. Not anchors: 10,000 of them
+  would be updated at every key. The line numbers in the list stay those of the search. Text replaced as a whole (a
+  reload, Replace All) falls back to the line and column.
+- **F3 stays in the document shown**, also when all open documents are searched (user's decision: jumping between files
+  loses the user); the results panel is the way through many files.
+- **Up and Down in the find bar's boxes** bring back earlier texts (the history shared with the files window), and past the
+  newest what was being typed. A text gets into it when it is used (Enter, Find all, Replace) or when the bar closes.
+- **A selection taken as the search text is escaped** while "Regular expression" (or "Extended") is on
+  (`SearchOptions.Literal`); changing the mode later leaves the text as it is.
 - Comparison commands say what they do: "Diff vs HEAD", "Diff vs version on disk", "Diff vs another file…".
 - **Menus are shallow where work happens often:** tables have a top-level Table menu; the Markdown menu lists the
   heading levels in place (no submenu); the plain-text view of Markdown is a View option.

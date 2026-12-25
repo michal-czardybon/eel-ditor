@@ -26,6 +26,12 @@ public partial class MainWindow
     /// <summary>The remembered "Selection" scope: one range, or one per line of a block (Alt) selection.</summary>
     private List<(TextAnchor Start, TextAnchor End)>? _scope;
     private int _incrementalFrom;
+    /// <summary>The selection the search left: one made since moves the start of the search as you type.</summary>
+    private (int Start, int Length) _searchSelection;
+    /// <summary>The match behind <see cref="_searchSelection"/>: the editor selects "\r\n" whole when only its "\n" was found.</summary>
+    private (int Start, int Length) _searchMatch;
+    /// <summary>An expression that took too long: not tried again by itself (each try holds the window for 5 s), only when asked.</summary>
+    private SearchOptions? _slowSearch;
     private TextEditor SearchEditor => _diffView?.ActiveEditor ?? Editor;
     private bool CanReplaceInSearchEditor => _diffView is { } diff
         ? !diff.WordMode && !diff.ActiveEditor.IsReadOnly
@@ -47,7 +53,7 @@ public partial class MainWindow
         get
         {
             if (_findBar is not null) return _findBar;
-            var bar = _findBar = new FindBar { IsVisible = false, ZIndex = 1 };
+            var bar = _findBar = new FindBar(_settings.FindHistory, _settings.ReplaceHistory) { IsVisible = false, ZIndex = 1 };
             bar.OptionsChanged += () => UpdateFindBar(incremental: true);
             // Choosing "Selection" by hand takes the editor's selection as the scope (an empty one keeps the remembered scope).
             bar.ScopeChanged += () =>
@@ -56,9 +62,9 @@ public partial class MainWindow
             };
             bar.NextRequested += forward => FindFromBar(forward);
             bar.ReplaceRequested += ReplaceFromBar;
-            bar.ReplaceAllRequested += ReplaceAllFromBar;
+            bar.ReplaceAllRequested += () => _ = ReplaceAllFromBarAsync();
             bar.FindAllRequested += FindAllFromBar;
-            bar.InFilesRequested += () => ShowFilesDialog(FilesScope.Folder, bar.FindText);
+            bar.InFilesRequested += () => ShowFilesDialog(FilesScope.Folder, bar.Options);
             bar.CloseRequested += CloseFindBar;
             EditorHost.Children.Add(bar);
             return bar;
@@ -106,6 +112,7 @@ public partial class MainWindow
     private void ShowFindBar(bool replace)
     {
         var bar = Bar;
+        bool wasOpen = bar.IsVisible;
         bar.AllowReplace = CanReplaceInSearchEditor;
         string selected = SearchEditor.SelectedText;
         bool multiLine = selected.Contains('\n') || selected.Contains('\r');
@@ -115,13 +122,36 @@ public partial class MainWindow
             SetSearchScopeFromSelection();
             bar.Scope = SearchScope.Selection;
         }
-        else if (bar.Scope == SearchScope.Selection) bar.Scope = SearchScope.Document;
-        _incrementalFrom = SearchEditor.SelectionStart;
+        // Ctrl+H (or Ctrl+F again) at a match found inside the remembered selection keeps it: Replace All after it
+        // changed the whole document.
+        else if (bar.Scope == SearchScope.Selection && !(wasOpen && SelectionInScope())) bar.Scope = SearchScope.Document;
+        // The match found last does not take the place of the pattern that found it (a regex, another case).
+        bool ownMatch = wasOpen && bar.FindText.Length > 0 && bar.Options == _lastSearch && CurrentSelection == _searchSelection;
+        SearchStartsHere();
         bar.ReplaceVisible = replace && bar.AllowReplace;
         bar.IsVisible = true;
-        if (selected.Length > 0 && !multiLine) bar.FindText = selected;
+        bar.Notice = null;
+        if (selected.Length > 0 && !multiLine && !ownMatch) bar.FindText = SearchOptions.Literal(selected, bar.Options.Mode);
         bar.FocusFind(replace && bar.FindText.Length > 0);
         UpdateFindBar(incremental: false);
+    }
+
+    private (int Start, int Length) CurrentSelection => (SearchEditor.SelectionStart, SearchEditor.SelectionLength);
+
+    /// <summary>What Replace takes for the match: the one the search selected, or the user's own selection.</summary>
+    private (int Start, int Length) SelectedMatch => CurrentSelection == _searchSelection ? _searchMatch : CurrentSelection;
+
+    /// <summary>The search as you type starts at the editor's selection.</summary>
+    private void SearchStartsHere()
+    {
+        _incrementalFrom = SearchEditor.SelectionStart;
+        if (CurrentSelection != _searchSelection) _searchSelection = _searchMatch = CurrentSelection;
+    }
+
+    private bool SelectionInScope()
+    {
+        var (start, length) = SelectedMatch;
+        return BarRanges().Any(r => start >= r.Start && start + length <= r.End);
     }
 
     /// <summary>
@@ -148,6 +178,7 @@ public partial class MainWindow
     private void CloseFindBar()
     {
         if (_findBar is null) return;
+        RememberBarTexts(replacement: false); // what was found as it was typed, too
         _findBar.IsVisible = false;
         _scope = null;
         _searchScopeDocument = null;
@@ -173,7 +204,9 @@ public partial class MainWindow
     private void UpdateFindBar(bool incremental)
     {
         if (_findBar is not { IsVisible: true } bar) return;
+        bar.OffersConfidential = bar.Scope == SearchScope.OpenDocuments && _files.Documents.Any(d => d.Confidential);
         var options = bar.Options;
+        if (incremental) bar.Notice = null;
         if (options.Pattern.Length == 0)
         {
             bar.SetStatus("");
@@ -189,27 +222,48 @@ public partial class MainWindow
             return;
         }
         _lastSearch = options;
+        if (options == _slowSearch) { ShowTooSlow(options); return; }
         Highlight(options);
-        if (incremental && bar.IsFocusWithin)
-        {
-            var ranges = BarRanges();
-            int from = _incrementalFrom;
-            string text = SearchEditor.Document.Text;
-            var m = SafeMatch(regex, text, [.. ranges.Where(r => r.End > from).Select(r => (Math.Max(r.Start, from), r.End))])
-                ?? SafeMatch(regex, text, ranges);
-            if (m is not null) SelectMatch(m.Index, m.Length);
-        }
-        UpdateCount(regex);
-    }
-
-    private static Match? SafeMatch(Regex regex, string text, List<(int Start, int End)> ranges)
-    {
         try
         {
-            return TextSearch.MatchesIn(regex, text, ranges).FirstOrDefault(m => m.Length > 0);
+            if (incremental && bar.IsFocusWithin)
+            {
+                // The caret put elsewhere since the last search: from there, not from where the bar was opened.
+                if (CurrentSelection != _searchSelection) SearchStartsHere();
+                var ranges = BarRanges();
+                int from = _incrementalFrom;
+                string text = SearchEditor.Document.Text;
+                var m = FirstMatch(regex, text, [.. ranges.Where(r => r.End > from).Select(r => (Math.Max(r.Start, from), r.End))])
+                    ?? FirstMatch(regex, text, ranges);
+                if (m is not null) SelectMatch(m.Index, m.Length);
+                if (m is not null && m.Index < from) NoteWrapped(forward: true);
+            }
+            UpdateCount(regex);
         }
-        catch (RegexMatchTimeoutException) { return null; }
+        catch (RegexMatchTimeoutException) { ShowTooSlow(options); }
     }
+
+    /// <summary>The expression took too long: said once, its matches are not marked (each drawn frame tried it again).</summary>
+    private void ShowTooSlow(SearchOptions options)
+    {
+        _slowSearch = options;
+        if (_searchHighlighter is not null) _searchHighlighter.Regex = null;
+        _searchHighlightedView?.InvalidateLayer(KnownLayer.Selection);
+        if (_findBar is { IsVisible: true } bar && bar.Options == options) bar.SetStatus(Loc.T("Find.Timeout"), error: true);
+        else SetStatusMessage(Loc.T("Find.Timeout"));
+    }
+
+    /// <summary>The bar's count follows the text as it is typed, undone or reloaded (it kept the old number).</summary>
+    private void RefreshFindCount()
+    {
+        if (_findBar is not { IsVisible: true } bar || bar.FindText.Length == 0 || bar.Options == _slowSearch) return;
+        try { UpdateCount(bar.Options.ToRegex()); }
+        catch (ArgumentException) { }
+        catch (RegexMatchTimeoutException) { ShowTooSlow(bar.Options); }
+    }
+
+    private static Match? FirstMatch(Regex regex, string text, List<(int Start, int End)> ranges) =>
+        TextSearch.MatchesIn(regex, text, ranges).FirstOrDefault(m => m.Length > 0);
 
     private void UpdateCount(Regex regex)
     {
@@ -217,33 +271,51 @@ public partial class MainWindow
         var ranges = BarRanges();
         string text = SearchEditor.Document.Text;
         int total = 0, current = 0;
-        try
+        var (selected, length) = SelectedMatch;
+        // Empty matches ("^", "$") count too: Find goes to them and Replace All replaces them.
+        foreach (var m in TextSearch.MatchesIn(regex, text, ranges))
         {
-            foreach (var m in TextSearch.MatchesIn(regex, text, ranges))
-            {
-                if (m.Length == 0) continue;
-                total++;
-                if (m.Index == SearchEditor.SelectionStart && m.Length == SearchEditor.SelectionLength) current = total;
-                if (total >= TextSearch.MaxHitsPerFile) break;
-            }
+            total++;
+            if (m.Index == selected && m.Length == length) current = total;
+            if (total >= TextSearch.MaxHitsPerFile) break;
         }
-        catch (RegexMatchTimeoutException) { _findBar.SetStatus(Loc.T("Find.Timeout"), error: true); return; }
-        string totalText = total >= TextSearch.MaxHitsPerFile ? total + "+" : total.ToString();
+        string totalText = CountText(total, total >= TextSearch.MaxHitsPerFile);
         _findBar.SetStatus(total == 0 ? Loc.T("Find.NoResults") : current > 0 ? Loc.T("Find.Position", current, totalText) : totalText, error: total == 0);
     }
+
+    /// <summary>Says that the search went past the end (the beginning) and on from the other one: in the bar, or the status bar without it.</summary>
+    private void NoteWrapped(bool forward)
+    {
+        string text = Loc.T(forward ? "Find.WrappedToStart" : "Find.WrappedToEnd");
+        if (_findBar is { IsVisible: true } bar) bar.Notice = text;
+        else SetStatusMessage(text);
+    }
+
+    /// <summary>"10000+" when the search stopped at its limit: there may be more.</summary>
+    private static string CountText(int count, bool more) => more ? count + "+" : count.ToString();
 
     private void SelectMatch(int index, int length)
     {
         SearchEditor.Select(index, length);
+        (_searchSelection, _searchMatch) = (CurrentSelection, (index, length));
         var loc = SearchEditor.Document.GetLocation(index);
         SearchEditor.ScrollTo(loc.Line, loc.Column);
+    }
+
+    /// <summary>The bar's texts go into the history (Up and Down in the bar, the suggestions of the files window).</summary>
+    private void RememberBarTexts(bool replacement)
+    {
+        if (_findBar is null) return;
+        FindWindow.Push(_settings.FindHistory, _findBar.FindText);
+        if (replacement) FindWindow.Push(_settings.ReplaceHistory, _findBar.ReplaceText);
     }
 
     private void FindFromBar(bool forward)
     {
         if (_findBar is null || _findBar.FindText.Length == 0) return;
+        RememberBarTexts(replacement: false);
         Find(_findBar.Options, forward);
-        _incrementalFrom = SearchEditor.SelectionStart;
+        SearchStartsHere();
         UpdateFindBar(incremental: false);
     }
 
@@ -251,20 +323,27 @@ public partial class MainWindow
     {
         if (!CanReplaceInSearchEditor || _findBar is null || _findBar.FindText.Length == 0) return;
         if (!_findBar.ReplaceVisible) { _findBar.ReplaceVisible = true; _findBar.FocusFind(replace: true); return; }
+        RememberBarTexts(replacement: true);
         ReplaceOne(_findBar.Options, _findBar.ReplaceText, forward: true);
         UpdateFindBar(incremental: false);
     }
 
-    private void ReplaceAllFromBar()
+    private async Task ReplaceAllFromBarAsync()
     {
         if (!CanReplaceInSearchEditor || _findBar is null || _findBar.FindText.Length == 0) return;
         var options = _findBar.Options;
         try { options.ToRegex(); } catch (ArgumentException) { return; }
+        RememberBarTexts(replacement: true);
         try
         {
+            if (_findBar.Scope == SearchScope.OpenDocuments)
+            {
+                SetStatusMessage(await ReplaceAllInOpenDocumentsAsync(this, options, _findBar.ReplaceText, _findBar.InConfidential));
+                UpdateFindBar(incremental: false);
+                return;
+            }
             int count = _findBar.Scope switch
             {
-                SearchScope.OpenDocuments => _files.Documents.Sum(d => ReplaceAllIn(d, options, _findBar.ReplaceText)),
                 SearchScope.Selection => ReplaceInRange(options, _findBar.ReplaceText),
                 _ when _diffView is not null => ReplaceInRange(options, _findBar.ReplaceText),
                 _ => ReplaceAllIn(_active, options, _findBar.ReplaceText),
@@ -279,6 +358,7 @@ public partial class MainWindow
     {
         var doc = SearchEditor.Document;
         string all = doc.Text;
+        int caret = SearchEditor.CaretOffset;
         // From the last range back, so that the offsets of the ones before stay right; one undo step.
         var changes = BarRanges().Select(r => (r.Start, r.End, Result: TextSearch.ReplaceIn(all, options, replacement, r.Start, r.End)))
             .Where(c => c.Result.Count > 0).Reverse().ToList();
@@ -289,6 +369,16 @@ public partial class MainWindow
             foreach (var (s, e, (text, _)) in changes) doc.Replace(s, e - s, text);
         }
         finally { doc.EndUpdate(); }
+        // The caret stays at its text: a range is replaced whole, which took the caret to its end.
+        int moved = 0;
+        foreach (var (s, e, _) in Enumerable.Reverse(changes))
+        {
+            if (s >= caret) break;
+            int c = caret;
+            TextSearch.ReplaceIn(all, options, replacement, s, e, ref c);
+            moved += c - caret;
+        }
+        SearchEditor.Select(Math.Clamp(caret + moved, 0, doc.TextLength), 0);
         return changes.Sum(c => c.Result.Count);
     }
 
@@ -299,7 +389,7 @@ public partial class MainWindow
         try { options.ToRegex(); } catch (ArgumentException) { return; }
         try
         {
-            if (_findBar.Scope == SearchScope.OpenDocuments) ShowHitsForDocuments(_files.Documents.ToList(), options);
+            if (_findBar.Scope == SearchScope.OpenDocuments) ShowHitsInOpenDocuments(options, _findBar.InConfidential, inBinary: false);
             else FindAllInView(options, _findBar.Scope == SearchScope.Selection ? BarRanges() : null);
         }
         catch (RegexMatchTimeoutException) { _findBar.SetStatus(Loc.T("Find.Timeout"), error: true); }
@@ -312,11 +402,13 @@ public partial class MainWindow
         {
             var target = new DiffSearchTarget(new WeakReference<TextEditor>(SearchEditor), diff.ActiveEditorTitle);
             var hits = TextSearch.FindAll(SearchEditor.Document.Text, options, key: target, ranges: range);
+            bool more = hits.Count >= TextSearch.MaxHitsPerFile;
             FindWindow.Push(_settings.FindHistory, options.Pattern);
             ShowSearchResults();
             var set = Results.Begin(Loc.T("Results.Header", options.Pattern, target.Title));
             Results.AddHits(set, hits);
-            Results.Finish(set, Loc.T("Results.Summary", hits.Count, hits.Count > 0 ? 1 : 0));
+            set.Versions.AddOrUpdate(SearchEditor.Document, SearchEditor.Document.Version);
+            Results.Finish(set, Loc.T("Results.Summary", CountText(hits.Count, more), hits.Count > 0 ? 1 : 0));
             Highlight(options);
         }
         else if (_active is not null)
@@ -329,25 +421,96 @@ public partial class MainWindow
         if (_diffView is null) return ReplaceAllIn(_active, options, replacement);
         if (!CanReplaceInSearchEditor) return 0;
         var doc = SearchEditor.Document;
-        var (text, count) = TextSearch.ReplaceAll(doc.Text, options, replacement);
-        if (count > 0) doc.Replace(0, doc.TextLength, text);
+        int caret = SearchEditor.CaretOffset;
+        var (text, count) = TextSearch.ReplaceIn(doc.Text, options, replacement, 0, doc.TextLength, ref caret);
+        if (count == 0) return 0;
+        doc.Replace(0, doc.TextLength, text);
+        SearchEditor.Select(Math.Clamp(caret, 0, doc.TextLength), 0);
         return count;
     }
 
+    /// <summary>Text that can be changed: not a file shown as bytes, not one shown in Cyrillic (its view is read-only).</summary>
+    private static bool CanReplaceIn(EditorDocument doc) => !doc.IsHex && doc.CyrillicView is null;
+
+    /// <summary>
+    /// Replaces in the open documents that can be changed, after the same preview as in files: most of them are out of
+    /// sight, and each is undone on its own. Returns what to say about it ("" when called off).
+    /// </summary>
+    private async Task<string> ReplaceAllInOpenDocumentsAsync(Window owner, SearchOptions options, string replacement, bool inConfidential)
+    {
+        var docs = new Dictionary<string, EditorDocument>();
+        var found = new Dictionary<string, IReadOnlyList<SearchHit>>();
+        int skipped = 0, room = FileSearch.MaxHits;
+        foreach (var d in _files.Documents)
+        {
+            if (!CanReplaceIn(d) || d.Confidential && !inConfidential) { skipped++; continue; }
+            if (room == 0) continue;
+            List<SearchHit> hits;
+            try { hits = TextSearch.FindAll(d.Document.Text, options, d.FilePath, d, replacement: replacement); }
+            catch (RegexMatchTimeoutException) { skipped++; continue; }
+            if (hits.Count == 0) continue;
+            if (hits.Count > room) hits = hits.GetRange(0, room);
+            room -= hits.Count;
+            string name = d.FilePath ?? d.FileName;
+            docs[name] = d;
+            found[name] = hits;
+        }
+        bool limited = room == 0;
+        if (found.Count == 0) return WithSkipped(Loc.T("Find.NotFound", options.Pattern), skipped);
+
+        var chosen = await new ReplacePreview(found, limited, inFiles: false).ShowDialog<Dictionary<string, IReadOnlySet<int>>?>(owner);
+        if (chosen is null) return "";
+        int count = 0;
+        foreach (var (name, offsets) in chosen)
+        {
+            var d = docs[name];
+            // From the files window the documents can be edited or closed while the preview is shown.
+            try
+            {
+                if (d.IsClosed || !CanReplaceIn(d) || !TextSearch.StillThere(d.Document.Text, options, found[name])) skipped++;
+                else count += ReplaceAllIn(d, options, replacement, offsets);
+            }
+            catch (RegexMatchTimeoutException) { skipped++; }
+        }
+        return WithLimit(WithSkipped(Loc.T("Find.Replaced", count), skipped), limited);
+    }
+
+    /// <summary>
+    /// "Find all" in the open documents: the confidential ones only when asked, so that their text does not get into the
+    /// results (which stay when it is hidden); those shown as bytes only when binary files are asked for.
+    /// </summary>
+    private void ShowHitsInOpenDocuments(SearchOptions options, bool inConfidential, bool inBinary)
+    {
+        var docs = _files.Documents.Where(d => (inConfidential || !d.Confidential) && (inBinary || !d.IsHex)).ToList();
+        ShowHitsForDocuments(docs, options, skipped: _files.Documents.Count(d => d.Confidential && !inConfidential), openDocuments: true);
+    }
+
+    private static string WithLimit(string message, bool limited) =>
+        limited ? message + " " + Loc.T("Find.LimitReached", FileSearch.MaxHits) : message;
+
+    /// <summary>The files a search in a folder leaves out: confidential documents, and those that cannot be changed.</summary>
+    private HashSet<string> LeftOut(bool inConfidential, bool forReplace = false) =>
+        _files.Documents.Where(d => d.FilePath is not null && (d.Confidential && !inConfidential || forReplace && !CanReplaceIn(d)))
+            .Select(d => d.FilePath!).ToHashSet(FolderFiles.PathComparer);
+
+    private static string WithSkipped(string message, int skipped) =>
+        skipped == 0 ? message : message + " " + Loc.T("Find.Skipped", skipped);
+
     // ---------------------------------------------------------------- find and replace in files (Ctrl+Shift+F / H)
 
-    private void ShowFilesDialog(FilesScope? scope = null, string? text = null, string? directory = null)
+    private void ShowFilesDialog(FilesScope? scope = null, SearchOptions? search = null, string? directory = null, bool replace = false)
     {
         var dlg = FindDialog;
         string selected = SearchEditor.SelectedText;
-        if (text is { Length: > 0 }) dlg.FindText = text;
-        else if (selected.Length > 0 && !selected.Contains('\n') && !selected.Contains('\r')) dlg.FindText = selected;
+        if (search is { Pattern.Length: > 0 }) dlg.Take(search);
+        else if (selected.Length > 0 && !selected.Contains('\n') && !selected.Contains('\r')) dlg.FindText = SearchOptions.Literal(selected, dlg.Options.Mode);
         if (scope is { } sc) dlg.Scope = sc;
         if (directory is not null) dlg.Directory = directory;
         else if (string.IsNullOrWhiteSpace(dlg.Directory) && _active?.DirectoryPath is { Length: > 0 } dir) dlg.Directory = dir;
+        dlg.RefreshHistory();
         if (!dlg.IsVisible) dlg.Show(this);
         dlg.Activate();
-        Dispatcher.UIThread.Post(dlg.FocusFind, DispatcherPriority.Input);
+        Dispatcher.UIThread.Post(() => dlg.FocusFind(replace), DispatcherPriority.Input);
     }
 
     private async Task OnFindAction(FindAction action)
@@ -365,6 +528,7 @@ public partial class MainWindow
         dlg.ShowMessage("");
         try { await RunFindActionAsync(action, dlg, options); }
         catch (RegexMatchTimeoutException) { dlg.ShowMessage(Loc.T("Find.Timeout")); }
+        catch (OperationCanceledException) { dlg.ShowMessage(Loc.T("Find.Cancelled")); }
     }
 
     private async Task RunFindActionAsync(FindAction action, FindWindow dlg, SearchOptions options)
@@ -375,19 +539,26 @@ public partial class MainWindow
                 FindAllInView(options, null);
                 break;
             case (FindAction.FindAll, FilesScope.OpenDocuments):
-                ShowHitsForDocuments(_files.Documents.ToList(), options);
+                ShowHitsInOpenDocuments(options, dlg.InConfidential, dlg.InBinary);
                 break;
             case (FindAction.FindAll, FilesScope.Folder):
-                await FindInFilesAsync(options, dlg.FileOptions);
+                await FindInFilesAsync(options, dlg.FileOptions with { LeaveOut = LeftOut(dlg.InConfidential) });
+                break;
+            case (FindAction.ReplaceAll, FilesScope.CurrentDocument) when _diffView is null && _active is { CyrillicView: not null }:
+                dlg.ShowMessage(Loc.T("Cyrillic.ViewOn")); // read-only, and why
                 break;
             case (FindAction.ReplaceAll, FilesScope.CurrentDocument):
                 dlg.ShowMessage(Loc.T("Find.Replaced", ReplaceAllInView(options, dlg.ReplaceText)));
                 break;
             case (FindAction.ReplaceAll, FilesScope.OpenDocuments):
-                dlg.ShowMessage(Loc.T("Find.Replaced", _files.Documents.Sum(d => ReplaceAllIn(d, options, dlg.ReplaceText))));
+                dlg.ShowMessage(await ReplaceAllInOpenDocumentsAsync(dlg, options, dlg.ReplaceText, dlg.InConfidential));
                 break;
             case (FindAction.ReplaceAll, FilesScope.Folder):
-                await ReplaceInFilesAsync(options, dlg.FileOptions, dlg.ReplaceText);
+                await ReplaceInFilesAsync(options, dlg.FileOptions with
+                {
+                    IncludeBinary = false, // never changed by a search
+                    LeaveOut = LeftOut(dlg.InConfidential, forReplace: true),
+                }, dlg.ReplaceText);
                 break;
         }
     }
@@ -407,11 +578,14 @@ public partial class MainWindow
         {
             m = TextSearch.FindNext(text, options, start, forward, ranges);
         }
-        catch (RegexMatchTimeoutException) { SetStatusMessage(Loc.T("Find.Timeout")); return false; }
+        catch (RegexMatchTimeoutException) { ShowTooSlow(options); return false; }
         catch (ArgumentException) { return false; }
+        if (options == _slowSearch) _slowSearch = null;
         Highlight(options);
+        if (_findBar is { } bar) bar.Notice = null;
         if (m is null) return false;
         SelectMatch(m.Index, m.Length);
+        if (forward ? m.Index < start : m.Index + m.Length > start) NoteWrapped(forward);
         return true;
     }
 
@@ -419,8 +593,10 @@ public partial class MainWindow
     {
         if (ActiveHex is not null) { HexFindNext(forward); return; }
         if (_lastSearch is null) { ShowFindBar(replace: false); return; }
-        if (!Find(_lastSearch, forward)) SetStatusMessage(Loc.T("Find.NotFound", _lastSearch.Pattern));
-        if (_findBar is { IsVisible: true }) UpdateFindBar(incremental: false);
+        var search = _lastSearch;
+        if (!Find(search, forward) && search != _slowSearch) SetStatusMessage(Loc.T("Find.NotFound", search.Pattern));
+        // A search from elsewhere (the files window) goes on as it is: the bar's own text took its place at the next F3.
+        if (_findBar is { IsVisible: true } bar && bar.Options == search) UpdateFindBar(incremental: false);
     }
 
     /// <summary>Ctrl+F3: search for the selection (or the word at the caret).</summary>
@@ -438,7 +614,15 @@ public partial class MainWindow
             SearchEditor.Select(s, e - s);
         }
         _lastSearch = new SearchOptions(text, MatchCase: true);
+        // The open bar shows what is searched now (it kept its own text, and the next F3 went on with that).
+        if (_findBar is { IsVisible: true } bar && !text.Contains('\n') && !text.Contains('\r'))
+        {
+            var search = _lastSearch;
+            bar.Show(search);
+            _lastSearch = search;
+        }
         FindNext(forward);
+        SearchStartsHere();
     }
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
@@ -447,14 +631,14 @@ public partial class MainWindow
     {
         var editor = SearchEditor;
         var doc = editor.Document;
-        int offset = editor.SelectionStart, length = editor.SelectionLength;
-        if (length > 0 && BarRanges().Any(r => offset >= r.Start && offset + length <= r.End))
+        var (offset, length) = SelectedMatch;
+        if (SelectionInScope())
         {
-            // Replace the current selection if it is a match.
+            // Replace the current selection if it is a match (or the empty match at the caret: "^").
             try
             {
                 var regex = options.ToRegex();
-                var m = regex.Match(doc.Text, offset);
+                var m = regex.Match(doc.Text, Math.Min(offset, doc.TextLength));
                 if (m.Success && m.Index == offset && m.Length == length)
                 {
                     string r = m.Result(options.PrepareReplacement(replacement));
@@ -463,45 +647,60 @@ public partial class MainWindow
                 }
             }
             catch (ArgumentException) { return; }
-            catch (RegexMatchTimeoutException) { SetStatusMessage(Loc.T("Find.Timeout")); return; }
+            catch (RegexMatchTimeoutException) { ShowTooSlow(options); return; }
         }
-        if (!Find(options, forward)) SetStatusMessage(Loc.T("Find.NotFound", options.Pattern));
+        if (!Find(options, forward) && options != _slowSearch) SetStatusMessage(Loc.T("Find.NotFound", options.Pattern));
     }
 
-    private int ReplaceAllIn(EditorDocument? target, SearchOptions options, string replacement)
+    private int ReplaceAllIn(EditorDocument? target, SearchOptions options, string replacement, IReadOnlySet<int>? only = null)
     {
-        if (target is null) return 0;
+        if (target is null || !CanReplaceIn(target)) return 0;
         var doc = target.Document;
-        var (text, n) = TextSearch.ReplaceAll(doc.Text, options, replacement);
+        bool active = ReferenceEquals(target, _active);
+        int caret = active ? Editor.CaretOffset : target.CaretOffset;
+        var (text, n) = TextSearch.ReplaceIn(doc.Text, options, replacement, 0, doc.TextLength, ref caret, only);
         if (n > 0)
         {
-            int caret = ReferenceEquals(target, _active) ? Editor.CaretOffset : target.CaretOffset;
             // One undo step; a full replace keeps memory low and is fast even for large files.
             doc.Replace(0, doc.TextLength, text);
-            if (ReferenceEquals(target, _active)) Editor.CaretOffset = Math.Min(caret, doc.TextLength);
+            // The caret stays at its text, not at its old offset.
+            caret = Math.Clamp(caret, 0, doc.TextLength);
+            if (active) Editor.Select(caret, 0);
+            else (target.CaretOffset, target.SelectionAnchor) = (caret, null);
         }
         return n;
     }
 
     // ---------------------------------------------------------------- find all / in files
 
-    private void ShowHitsForDocuments(IReadOnlyList<EditorDocument> docs, SearchOptions options, IReadOnlyList<(int Start, int End)>? range = null)
+    private void ShowHitsForDocuments(IReadOnlyList<EditorDocument> docs, SearchOptions options, IReadOnlyList<(int Start, int End)>? range = null,
+        int skipped = 0, bool openDocuments = false)
     {
         FindWindow.Push(_settings.FindHistory, options.Pattern);
         ShowSearchResults();
-        var set = Results.Begin(Loc.T("Results.Header", options.Pattern, docs.Count == 1 ? docs[0].FileName : Loc.T("Results.OpenDocs")));
+        var set = Results.Begin(Loc.T("Results.Header", options.Pattern, docs.Count == 1 && !openDocuments ? docs[0].FileName : Loc.T("Results.OpenDocs")));
+        bool more = false;
         foreach (var d in docs)
         {
-            var hits = TextSearch.FindAll(d.Document.Text, options, d.FilePath, d, ranges: range);
+            var hits = d.Bytes is { } bytes ? TextSearch.FindAllBytes(bytes.Span, options, d.FilePath, d)
+                : TextSearch.FindAll(d.Document.Text, options, d.FilePath, d, ranges: range);
+            int room = FileSearch.MaxHits - set.HitCount;
+            more = hits.Count >= room;
+            if (more) hits = hits.GetRange(0, room);
+            if (hits.Count > 0) set.Versions.AddOrUpdate(d.Document, d.Document.Version);
             if (hits.Count > 0)
                 Results.AddHits(set, d.FilePath is null ? hits.Select(h => h with { FilePath = null, DocumentKey = d }).ToList() : hits);
+            if (more) break;
         }
-        Results.Finish(set, Loc.T("Results.Summary", set.HitCount, set.Rows.Count(r => r.FileHeader is not null)));
+        Results.Finish(set, WithLimit(WithSkipped(Loc.T("Results.Summary", CountText(set.HitCount, more), set.Headers.Count), skipped), more));
         Highlight(options);
     }
 
-    /// <summary>The open files' texts by path: they are searched in their current (possibly unsaved) state.</summary>
-    private Dictionary<string, string> OpenTexts() => _files.Documents.Where(d => d.FilePath is not null)
+    /// <summary>
+    /// The open files' texts by path: they are searched in their current (possibly unsaved) state. One shown as bytes
+    /// has no text here: it is searched as it is on disk.
+    /// </summary>
+    private Dictionary<string, string> OpenTexts() => _files.Documents.Where(d => d.FilePath is not null && !d.IsHex)
         .ToDictionary(d => d.FilePath!, d => d.Document.Text, FolderFiles.PathComparer);
 
     private async Task FindInFilesAsync(SearchOptions options, FileSearchOptions fileOptions)
@@ -518,16 +717,28 @@ public partial class MainWindow
         FindDialog.ShowMessage(Loc.T("Find.Searching"));
 
         // Buffer hits from worker threads and push them to the UI in batches.
-        var pending = new List<SearchHit>();
-        var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background, (_, _) => Flush());
-        void Flush()
+        var versions = _files.Documents.Where(d => d.FilePath is not null && !d.IsHex)
+            .ToDictionary(d => d.FilePath!, d => (d.Document, d.Document.Version), FolderFiles.PathComparer);
+        // A file at a time, for a part of a second: hundreds of thousands of hits listed at once held the window for seconds.
+        var pending = new Queue<IReadOnlyList<SearchHit>>();
+        var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) => Flush());
+        bool Flush()
         {
-            List<SearchHit> batch;
-            lock (pending) { batch = [.. pending]; pending.Clear(); }
-            if (batch.Count > 0) Results.AddHits(set, batch);
+            long began = Environment.TickCount64;
+            while (Environment.TickCount64 - began < 60)
+            {
+                IReadOnlyList<SearchHit>? file;
+                lock (pending) if (!pending.TryDequeue(out file)) return true;
+                Results.AddHits(set, file);
+                if (versions.TryGetValue(file[0].FilePath!, out var open)) set.Versions.AddOrUpdate(open.Document, open.Version);
+            }
+            return false;
+        }
+        async Task FlushAllAsync()
+        {
+            while (!Flush()) await Task.Delay(10);
         }
         timer.Start();
-
         var openTexts = OpenTexts();
         var sw = System.Diagnostics.Stopwatch.StartNew();
         // The dialog speaks of the latest search: one replaced by a newer search ends without a word.
@@ -537,18 +748,21 @@ public partial class MainWindow
         }
         try
         {
-            var (files, hits) = await Task.Run(() => FileSearch.SearchAsync(fileOptions, options,
+            var (files, hits, skipped, limited) = await Task.Run(() => FileSearch.SearchAsync(fileOptions, options,
                 p => openTexts.GetValueOrDefault(p),
-                found => { lock (pending) pending.AddRange(found); },
+                found => { lock (pending) pending.Enqueue(found); },
                 cts.Token));
-            Flush();
-            string summary = Loc.T("Find.InFilesDone", hits, set.Rows.Count(r => r.FileHeader is not null), files, sw.Elapsed.TotalSeconds.ToString("N1"));
+            string seconds = sw.Elapsed.TotalSeconds.ToString("N1");
+            await FlushAllAsync();
+            string summary = WithLimit(WithSkipped(Loc.T("Find.InFilesDone", CountText(hits, limited), set.Headers.Count, files, seconds), skipped), limited);
             Results.Finish(set, summary);
             ShowOutcome(summary);
         }
         catch (OperationCanceledException)
         {
-            Flush();
+            await FlushAllAsync();
+            // The results say that they are not all of them.
+            Results.Finish(set, Loc.T("Results.Summary", set.HitCount, set.Headers.Count) + ". " + Loc.T("Find.Cancelled"));
             ShowOutcome(Loc.T("Find.Cancelled"));
         }
         finally
@@ -559,44 +773,67 @@ public partial class MainWindow
 
     private async Task ReplaceInFilesAsync(SearchOptions options, FileSearchOptions fileOptions, string replacement)
     {
-        if (!Directory.Exists(fileOptions.Directory)) return;
+        if (!Directory.Exists(fileOptions.Directory))
+        {
+            FindDialog.ShowMessage(Loc.T("Find.NoDirectory", fileOptions.Directory));
+            return;
+        }
+        // Stop, and a newer search, end this one while it looks for the matches (nothing is changed yet).
+        _fileSearchCts?.Cancel();
+        var cts = _fileSearchCts = new CancellationTokenSource();
         FindDialog.ShowMessage(Loc.T("Find.Searching"));
         var openTexts = OpenTexts();
-        var perFile = new System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        await Task.Run(() => FileSearch.SearchAsync(fileOptions, options, p => openTexts.GetValueOrDefault(p),
-            found => perFile.AddOrUpdate(found[0].FilePath!, found.Count, (_, c) => c + found.Count), CancellationToken.None));
-        if (perFile.IsEmpty) { FindDialog.ShowMessage(Loc.T("Find.NotFound", options.Pattern)); return; }
+        var perFile = new System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<SearchHit>>(FolderFiles.PathComparer);
+        int skipped;
+        bool limited;
+        try
+        {
+            (_, _, skipped, limited) = await Task.Run(() => FileSearch.SearchAsync(fileOptions, options, p => openTexts.GetValueOrDefault(p),
+                found => perFile[found[0].FilePath!] = found, cts.Token, replacement));
+            cts.Token.ThrowIfCancellationRequested();
+        }
+        // One replaced by a newer search ends without a word: the window speaks of the latest.
+        catch (OperationCanceledException) when (!ReferenceEquals(cts, _fileSearchCts)) { return; }
+        if (perFile.IsEmpty) { FindDialog.ShowMessage(WithSkipped(Loc.T("Find.NotFound", options.Pattern), skipped)); return; }
 
-        int confirm = await Dialogs.Ask(FindDialog, AppInfo.Name,
-            Loc.T("Find.ConfirmReplaceInFiles", perFile.Values.Sum(), perFile.Count),
-            Loc.T("Find.ReplaceInFiles"), Loc.T("Button.Cancel"));
-        if (confirm != 0) return;
+        // Every match with what it becomes: those the user leaves chosen are replaced.
+        FindDialog.ShowMessage("");
+        var chosen = await new ReplacePreview(perFile, limited).ShowDialog<Dictionary<string, IReadOnlySet<int>>?>(FindDialog);
+        if (chosen is null) return;
 
-        var (replaced, failed) = await ReplaceInEachFileAsync(perFile.Keys.Order().ToList(), options, replacement);
-        FindDialog.ShowMessage(Loc.T("Find.ReplacedInFiles", replaced, perFile.Count, failed));
+        var (replaced, failed) = await ReplaceInEachFileAsync(chosen.Keys.Order().ToList(), options, replacement,
+            chosen.ToDictionary(c => c.Key, c => new ReplaceChoice(perFile[c.Key], c.Value)));
+        FindDialog.ShowMessage(WithLimit(Loc.T("Find.ReplacedInFiles", replaced, chosen.Count - failed, failed + skipped), limited));
     }
 
     /// <summary>
     /// Replaces in each file: open ones in their buffer (undoable), the others on disk. A file that fails, a regex
     /// timeout included, is counted and the rest go on: a timeout used to leave the loop, and the message then said
-    /// neither which files had already been changed on disk nor which were left.
+    /// neither which files had already been changed on disk nor which were left. With <paramref name="choices"/> only
+    /// the matches chosen in the preview are replaced, and a file whose matches are not those shown there any more
+    /// (changed meanwhile) counts as failed.
     /// </summary>
-    internal async Task<(int Replaced, int Failed)> ReplaceInEachFileAsync(IReadOnlyList<string> paths, SearchOptions options, string replacement)
+    internal async Task<(int Replaced, int Failed)> ReplaceInEachFileAsync(IReadOnlyList<string> paths, SearchOptions options, string replacement,
+        IReadOnlyDictionary<string, ReplaceChoice>? choices = null)
     {
         int replaced = 0, failed = 0;
         foreach (var path in paths)
         {
+            var choice = choices?.GetValueOrDefault(path);
+            bool Changed(string text) => choice is not null && !TextSearch.StillThere(text, options, choice.Found);
             try
             {
                 if (_files.FindByPath(path) is { } open)
                 {
-                    replaced += ReplaceAllIn(open, options, replacement);
+                    if (!CanReplaceIn(open) || Changed(open.Document.Text)) { failed++; continue; }
+                    replaced += ReplaceAllIn(open, options, replacement, choice?.Offsets);
                     continue;
                 }
                 var bytes = await File.ReadAllBytesAsync(path);
                 var loaded = TextFile.Decode(bytes);
-                if (loaded.IsLossy || loaded.LooksBinary) { failed++; continue; }
-                var (text, count) = TextSearch.ReplaceAll(loaded.Text, options, replacement);
+                if (loaded.IsLossy || loaded.LooksBinary || Changed(loaded.Text)) { failed++; continue; }
+                int caret = 0;
+                var (text, count) = TextSearch.ReplaceIn(loaded.Text, options, replacement, 0, loaded.Text.Length, ref caret, choice?.Offsets);
                 if (count == 0) continue;
                 await TextFile.SaveAsync(path, text, loaded.Encoding);
                 replaced += count;
@@ -606,6 +843,9 @@ public partial class MainWindow
         return (replaced, failed);
     }
 
+    /// <summary>The matches of a file shown in the preview, and the offsets of those to replace.</summary>
+    internal sealed record ReplaceChoice(IReadOnlyList<SearchHit> Found, IReadOnlySet<int> Offsets);
+
     private sealed record DiffSearchTarget(WeakReference<TextEditor> Editor, string Title)
     {
         public override string ToString() => Title;
@@ -613,11 +853,12 @@ public partial class MainWindow
 
     internal async Task GoToHitAsync(SearchHit hit)
     {
+        var set = _results?.Current; // the results the hit is chosen in
         if (hit.DocumentKey is DiffSearchTarget diffTarget)
         {
             if (_diffView is { } diff && diffTarget.Editor.TryGetTarget(out var editor)
                 && editor.IsVisible && (editor == diff.LeftEditor || editor == diff.RightEditor || editor == diff.WordsEditor))
-                SelectHit(editor, hit);
+                SelectHit(editor, hit, set);
             return;
         }
         // A result of a document closed since: its file is opened again.
@@ -627,21 +868,56 @@ public partial class MainWindow
         Activate(doc);
         // The result is shown in the editor: a comparison still over it (of the same document, of another file) ends.
         CloseDiff();
-        SelectHit(Editor, hit);
+        if (doc.Bytes is { } bytes)
+        {
+            var (at, length) = hit.IsBytes ? (hit.Offset, hit.Length) : BytesOf(bytes.ToArray(), hit);
+            ActiveHex?.Select(at, length);
+            ActiveHex?.FocusBytes();
+        }
+        else if (!hit.IsBytes) SelectHit(Editor, hit, set);
     }
 
-    private static void SelectHit(TextEditor editor, SearchHit hit)
+    /// <summary>Where a match in a text is in its bytes (a text file shown as bytes is searched as text).</summary>
+    private static (int Start, int Length) BytesOf(byte[] bytes, SearchHit hit)
+    {
+        var loaded = TextFile.Decode(bytes);
+        int start = Math.Min(hit.Offset, loaded.Text.Length), end = Math.Min(start + hit.Length, loaded.Text.Length);
+        var encoding = loaded.Encoding.GetLenientEncoding();
+        int at = loaded.Encoding.Preamble.Length + encoding.GetByteCount(loaded.Text.AsSpan(0, start));
+        return (at, encoding.GetByteCount(loaded.Text.AsSpan(start, end - start)));
+    }
+
+    /// <summary>
+    /// Where the hit is after the edits made since the search: its place moved through each of them. Null when that is
+    /// not known (the text was read again) or its surroundings were replaced as a whole.
+    /// </summary>
+    private static (int Start, int Length)? PlaceNow(TextDocument document, SearchHit hit, ResultSet? set)
+    {
+        if (set is null || !set.Versions.TryGetValue(document, out var searched) || !searched.BelongsToSameDocumentAs(document.Version)) return null;
+        int Now(int offset, AnchorMovementType movement) => searched.MoveOffsetTo(document.Version, offset, movement);
+        int start = Now(hit.Offset, AnchorMovementType.AfterInsertion), end = Now(hit.Offset + hit.Length, AnchorMovementType.BeforeInsertion);
+        if (end - start == hit.Length) return (start, hit.Length);
+        // The match itself was edited: what stands in its place.
+        (start, end) = (Now(hit.Offset, AnchorMovementType.BeforeInsertion), Now(hit.Offset + hit.Length, AnchorMovementType.AfterInsertion));
+        return end - start <= hit.Length + 200 && (start > 0 || end < document.TextLength) ? (start, end - start) : null;
+    }
+
+    private static void SelectHit(TextEditor editor, SearchHit hit, ResultSet? set)
     {
         var d = editor.Document;
+        var now = PlaceNow(d, hit, set);
         // Offsets may be stale if the document changed since the search; fall back to line/column.
         int offset;
-        if (hit.Line <= d.LineCount)
+        if (now is { } place) offset = place.Start;
+        else if (hit.Line <= d.LineCount)
         {
             var line = d.GetLineByNumber(hit.Line);
-            offset = Math.Min(line.Offset + hit.Column - 1, line.EndOffset);
+            offset = line.Offset + hit.Column - 1;
+            // Past the line's text only for a match in its line break ("\n" of "\r\n"), if it is still there.
+            if (offset > line.EndOffset && offset != hit.Offset) offset = line.EndOffset;
         }
         else offset = Math.Min(hit.Offset, d.TextLength);
-        editor.Select(offset, Math.Min(hit.Length, d.TextLength - offset));
+        editor.Select(offset, Math.Min(now?.Length ?? hit.Length, d.TextLength - offset));
         var location = d.GetLocation(offset);
         editor.ScrollTo(location.Line, location.Column);
         editor.TextArea.Focus();
@@ -686,6 +962,8 @@ public partial class MainWindow
         _scope = null;
         _searchScopeDocument = null;
         DetachSearchHighlighter();
+        _slowSearch = null;
+        _searchSelection = _searchMatch = CurrentSelection;
         _incrementalFrom = SearchEditor.SelectionStart;
         if (_findBar is { } bar) bar.AllowReplace = CanReplaceInSearchEditor;
         if (_findBar?.Scope == SearchScope.Selection) _findBar.Scope = SearchScope.Document;
@@ -742,7 +1020,7 @@ public partial class MainWindow
                     if (++n > 2000) break;
                 }
             }
-            catch (RegexMatchTimeoutException) { return; }
+            catch (RegexMatchTimeoutException) { Regex = null; return; } // not again in every frame
             Flush();
             if (builder.CreateGeometry() is { } g) drawingContext.DrawGeometry(_brush, null, g);
         }

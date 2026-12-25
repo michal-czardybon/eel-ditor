@@ -170,7 +170,7 @@ public class SearchTests
         try
         {
             var hits = new List<SearchHit>();
-            var (files, count) = await FileSearch.SearchAsync(new FileSearchOptions(dir, "*.cs", "bin"), new SearchOptions("needle"),
+            var (files, count, _, _) = await FileSearch.SearchAsync(new FileSearchOptions(dir, "*.cs", "bin"), new SearchOptions("needle"),
                 _ => null, found => { lock (hits) hits.AddRange(found); }, CancellationToken.None);
             Assert.Equal(3, count);
             Assert.Equal(3, files);

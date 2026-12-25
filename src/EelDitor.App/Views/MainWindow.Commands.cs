@@ -425,7 +425,7 @@ public partial class MainWindow
         Add("search.find", "Menu.Search.Find", () => { if (ActiveHex is not null) _ = HexFindAsync(); else ShowFindBar(replace: false); }, ["Ctrl+F"], () => _active is not null || _diffView is not null);
         Add("search.replace", "Menu.Search.Replace", () => ShowFindBar(replace: true), ["Ctrl+H"], () => CanReplaceInSearchEditor);
         Add("search.findInFiles", "Menu.Search.FindInFiles", () => ShowFilesDialog(), ["Ctrl+Shift+F"]);
-        Add("search.replaceInFiles", "Menu.Search.ReplaceInFiles", () => ShowFilesDialog(), ["Ctrl+Shift+H"]);
+        Add("search.replaceInFiles", "Menu.Search.ReplaceInFiles", () => ShowFilesDialog(replace: true), ["Ctrl+Shift+H"]);
         Add("edit.columnHelp", "Menu.Edit.ColumnSelection", () => _ = Dialogs.Info(this, Loc.T("Menu.Edit.ColumnSelection").TrimEnd('…'), Loc.T("Help.ColumnSelection")));
         Add("edit.eolCrLf", "Menu.Edit.EolCrLf", () => ConvertEol(EolKind.CrLf), null, () => _active is not null, isChecked: () => _active is { EolMixed: false, Eol: EolKind.CrLf });
         Add("edit.eolLf", "Menu.Edit.EolLf", () => ConvertEol(EolKind.Lf), null, () => _active is not null, isChecked: () => _active is { EolMixed: false, Eol: EolKind.Lf });

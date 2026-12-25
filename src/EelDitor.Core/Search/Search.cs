@@ -82,6 +82,36 @@ public sealed record SearchOptions(
         return sb.ToString();
     }
 
+    /// <summary>
+    /// The pattern that finds <paramref name="text"/> as it is in this mode: a selection taken as the pattern while
+    /// "Regular expression" is on is not an expression ("a.b(" was an invalid one).
+    /// </summary>
+    public static string Literal(string text, SearchMode mode) => mode switch
+    {
+        SearchMode.Regex => System.Text.RegularExpressions.Regex.Replace(text, @"[\\*+?|{}\[\]()^$.]", @"\$0"),
+        SearchMode.Extended => text.Replace(@"\", @"\\"),
+        _ => text,
+    };
+
+    /// <summary>
+    /// The regex for bytes read as Latin-1 (a character is a byte): a text is looked for as it is written in UTF-8 and
+    /// in the system's code page, with ASCII letters in either case unless the case counts.
+    /// </summary>
+    internal Regex ToBytesRegex()
+    {
+        if (Mode == SearchMode.Regex) return ToRegex();
+        TextEncoding.EnsureInitialized();
+        string literal = Mode == SearchMode.Extended ? Unescape(Pattern) : Pattern;
+        var written = new[] { Encoding.UTF8, Encoding.GetEncoding(TextEncoding.AnsiCodePage) }
+            .Select(e => Encoding.Latin1.GetString(e.GetBytes(literal))).Distinct()
+            .Select(s => string.Concat(s.Select(c => !MatchCase && char.IsAsciiLetter(c)
+                ? $"[{char.ToLowerInvariant(c)}{char.ToUpperInvariant(c)}]" : System.Text.RegularExpressions.Regex.Escape(c.ToString()))));
+        string pattern = "(?:" + string.Join('|', written) + ")";
+        const string w = "[A-Za-z0-9_]";
+        if (WholeWord) pattern = $"(?:(?<!{w})|(?!{w})){pattern}(?:(?!{w})|(?<!{w}))";
+        return new Regex(pattern, RegexOptions.CultureInvariant, Timeout);
+    }
+
     /// <summary>Expands replacement text for the current mode (regex substitutions stay as-is).</summary>
     public string PrepareReplacement(string replacement) => Mode switch
     {
@@ -128,6 +158,12 @@ public sealed record SearchHit(string? FilePath, int Offset, int Length, int Lin
 {
     /// <summary>Identifies the open document when <see cref="FilePath"/> is null (untitled buffers).</summary>
     public object? DocumentKey { get; init; }
+
+    /// <summary>In a binary file: <see cref="Offset"/> and <see cref="Length"/> are bytes, there are no lines.</summary>
+    public bool IsBytes { get; init; }
+
+    /// <summary>What the match becomes, when it was looked for to be replaced (shortened for display).</summary>
+    public string? Replacement { get; init; }
 }
 
 public static class TextSearch
@@ -196,8 +232,9 @@ public static class TextSearch
         ranges.Where(r => r.End > r.Start).SelectMany(r => MatchesIn(regex, text, r.Start, r.End));
 
     public static List<SearchHit> FindAll(string text, SearchOptions options, string? filePath = null, object? key = null,
-        CancellationToken ct = default, IReadOnlyList<(int Start, int End)>? ranges = null)
+        CancellationToken ct = default, IReadOnlyList<(int Start, int End)>? ranges = null, string? replacement = null)
     {
+        string? repl = replacement is null ? null : options.PrepareReplacement(replacement);
         var hits = new List<SearchHit>();
         if (options.Pattern.Length == 0) return hits;
         var regex = options.ToRegex();
@@ -221,21 +258,51 @@ public static class TextSearch
             string preview = text[previewStart..previewEnd].Replace('\t', ' ');
             int ms = offset - previewStart;
             int ml = Math.Min(m.Length, Math.Max(0, previewEnd - offset));
-            hits.Add(new SearchHit(filePath, offset, m.Length, line + 1, col + 1, preview, ms, ml) { DocumentKey = key });
+            hits.Add(new SearchHit(filePath, offset, m.Length, line + 1, col + 1, preview, ms, ml)
+            {
+                DocumentKey = key,
+                Replacement = repl is null ? null : m.Result(repl) is { Length: > MaxPreview } r ? r[..MaxPreview] + "…" : m.Result(repl),
+            });
             if (hits.Count >= MaxHitsPerFile) break;
         }
         return hits;
     }
 
+    /// <summary>Finds the matches in a binary file's bytes (see <see cref="SearchOptions.ToBytesRegex"/>).</summary>
+    public static List<SearchHit> FindAllBytes(ReadOnlySpan<byte> bytes, SearchOptions options, string? filePath = null, object? key = null, CancellationToken ct = default)
+    {
+        var hits = new List<SearchHit>();
+        if (options.Pattern.Length == 0) return hits;
+        string text = Encoding.Latin1.GetString(bytes);
+        foreach (Match m in MatchesIn(options.ToBytesRegex(), text, 0, text.Length))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (m.Length == 0) continue;
+            int from = Math.Max(0, m.Index - 24), to = Math.Min(text.Length, Math.Max(m.Index + Math.Min(m.Length, MaxPreview), from + 120));
+            // Only ASCII is shown: other bytes have no one meaning.
+            string preview = string.Concat(text[from..to].Select(c => c is >= ' ' and <= '~' ? c : '·'));
+            hits.Add(new SearchHit(filePath, m.Index, m.Length, 0, 0, preview, m.Index - from, Math.Min(m.Length, to - m.Index)) { DocumentKey = key, IsBytes = true });
+            if (hits.Count >= MaxHitsPerFile) break;
+        }
+        return hits;
+    }
+
+    /// <summary>
+    /// The text still has the matches found before (in the same places, in the same lines): what was chosen among them
+    /// can be replaced. The search may have stopped at its limit, so there may be more of them now.
+    /// </summary>
+    public static bool StillThere(string text, SearchOptions options, IReadOnlyList<SearchHit> found)
+    {
+        var now = FindAll(text, options);
+        return now.Count >= found.Count && found.Zip(now).All(p =>
+            (p.First.Offset, p.First.Length, p.First.LineText) == (p.Second.Offset, p.Second.Length, p.Second.LineText));
+    }
+
     /// <summary>Replaces all matches; returns the new text and the count.</summary>
     public static (string Text, int Count) ReplaceAll(string text, SearchOptions options, string replacement)
     {
-        if (options.Pattern.Length == 0) return (text, 0);
-        var regex = options.ToRegex();
-        int count = 0;
-        string repl = options.PrepareReplacement(replacement);
-        string result = regex.Replace(text, m => { count++; return m.Result(repl); });
-        return (result, count);
+        int caret = 0;
+        return ReplaceIn(text, options, replacement, 0, text.Length, ref caret);
     }
 
     /// <summary>
@@ -244,18 +311,35 @@ public static class TextSearch
     /// </summary>
     public static (string Text, int Count) ReplaceIn(string text, SearchOptions options, string replacement, int start, int end)
     {
+        int caret = 0;
+        return ReplaceIn(text, options, replacement, start, end, ref caret);
+    }
+
+    /// <summary>
+    /// As above; <paramref name="caret"/> (an offset in the whole text) is moved to where its text is after the
+    /// replacement: to the end of the replacement if it was inside a match. With <paramref name="only"/>, only the
+    /// matches at these offsets are replaced.
+    /// </summary>
+    public static (string Text, int Count) ReplaceIn(string text, SearchOptions options, string replacement, int start, int end, ref int caret,
+        IReadOnlySet<int>? only = null)
+    {
         if (options.Pattern.Length == 0) return (text[start..end], 0);
         var regex = options.ToRegex();
         string repl = options.PrepareReplacement(replacement);
         var sb = new StringBuilder(end - start);
-        int pos = start, count = 0;
+        int pos = start, count = 0, moved = caret;
         foreach (Match m in MatchesIn(regex, text, start, end))
         {
-            sb.Append(text, pos, m.Index - pos).Append(m.Result(repl));
+            if (only?.Contains(m.Index) == false) continue;
+            string r = m.Result(repl);
+            sb.Append(text, pos, m.Index - pos).Append(r);
             pos = m.Index + m.Length;
             count++;
+            if (pos <= caret && m.Index < caret) moved += r.Length - m.Length;
+            else if (m.Index < caret) moved = start + sb.Length;
         }
         sb.Append(text, pos, end - pos);
+        caret = moved;
         return (sb.ToString(), count);
     }
 
@@ -304,15 +388,29 @@ public sealed record FileSearchOptions(
     string Include = "*.*",
     string Exclude = "bin;obj;.git;node_modules;.vs",
     bool Recursive = true,
-    bool IncludeHidden = false);
+    bool IncludeHidden = false,
+    bool IncludeBinary = false)
+{
+    /// <summary>Files left out and counted as skipped (confidential documents, ones that cannot be edited).</summary>
+    public IReadOnlySet<string>? LeaveOut { get; init; }
+}
 
-/// <summary>Searches files on disk in parallel. Binary files are skipped; encodings are detected per file.</summary>
+/// <summary>
+/// What a search in files did. Skipped: files left out, that could not be read, are too large, or took the expression
+/// too long. Limited: it stopped at <see cref="FileSearch.MaxHits"/>.
+/// </summary>
+public readonly record struct FileSearchOutcome(int Files, int Hits, int Skipped, bool Limited);
+
+/// <summary>Searches files on disk in parallel. Binary files are skipped unless asked for; encodings are detected per file.</summary>
 public static class FileSearch
 {
+    /// <summary>A search stops here: "e" in a large folder has millions of matches, which nobody reads and which fill the memory.</summary>
+    public const int MaxHits = 10_000;
+
     public static IEnumerable<string> EnumerateFiles(FileSearchOptions options, CancellationToken ct)
     {
         var include = Globs(options.Include);
-        var exclude = options.Exclude.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        var exclude = options.Exclude.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(GlobToRegex).ToList();
         var pending = new Stack<string>();
         pending.Push(options.Directory);
@@ -363,10 +461,23 @@ public static class FileSearch
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    private static List<Regex> Globs(string patterns) =>
-        patterns.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(p => p is not ("*" or "*.*"))
-            .Select(GlobToRegex).ToList();
+    /// <summary>The filters; none (every file) also when "all files" is one of several ("*.cs;*.*" found only *.cs).</summary>
+    private static List<Regex> Globs(string patterns)
+    {
+        var list = patterns.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return list.Any(p => p is "*" or "*.*") ? [] : list.Select(GlobToRegex).ToList();
+    }
+
+    /// <summary>The bytes of a file, also of one another program has open for writing (a log), as grep reads it.</summary>
+    private static async Task<byte[]> ReadSharedAsync(string path, CancellationToken ct)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            1 << 16, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        // It may grow meanwhile: read up to its length now; if it was cut short, what there is.
+        var bytes = new byte[stream.Length];
+        int read = await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, ct);
+        return read == bytes.Length ? bytes : bytes[..read];
+    }
 
     public static Regex GlobToRegex(string glob) =>
         new("^" + Regex.Escape(glob).Replace(@"\*", ".*").Replace(@"\?", ".") + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -374,41 +485,69 @@ public static class FileSearch
     /// <summary>
     /// Searches files in parallel and reports hits per file as they are found.
     /// <paramref name="openDocumentText"/> supplies the current buffer for files open in the editor.
+    /// With <paramref name="replacement"/> the hits say what they become.
     /// </summary>
-    public static async Task<(int Files, int Hits)> SearchAsync(
+    public static async Task<FileSearchOutcome> SearchAsync(
         FileSearchOptions fileOptions,
         SearchOptions searchOptions,
         Func<string, string?> openDocumentText,
         Action<IReadOnlyList<SearchHit>> onHits,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? replacement = null)
     {
         searchOptions.ToRegex(); // validate early
-        int files = 0, hits = 0;
-        await Parallel.ForEachAsync(EnumerateFiles(fileOptions, ct),
-            new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) },
-            async (path, token) =>
-            {
-                Interlocked.Increment(ref files);
-                string? text = openDocumentText(path);
-                if (text is null)
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var gate = new object();
+        bool limited = false;
+        int files = 0, hits = 0, skipped = 0;
+        try
+        {
+            await Parallel.ForEachAsync(EnumerateFiles(fileOptions, stop.Token),
+                new ParallelOptions { CancellationToken = stop.Token, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) },
+                async (path, token) =>
                 {
-                    byte[] bytes;
+                    if (fileOptions.LeaveOut?.Contains(path) == true) { Interlocked.Increment(ref skipped); return; }
+                    Interlocked.Increment(ref files);
+                    byte[]? binary = null;
+                    string? text = openDocumentText(path);
+                    if (text is null)
+                    {
+                        byte[] bytes;
+                        try
+                        {
+                            var info = new FileInfo(path);
+                            if (info.Length > 256L * 1024 * 1024) { Interlocked.Increment(ref skipped); return; }
+                            bytes = await ReadSharedAsync(path, token);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Interlocked.Increment(ref skipped); return; }
+                        var decoded = TextFile.Decode(bytes);
+                        if (decoded.LooksBinary && !fileOptions.IncludeBinary) return;
+                        if (decoded.LooksBinary) binary = bytes;
+                        text = decoded.Text;
+                    }
+                    List<SearchHit> found;
                     try
                     {
-                        var info = new FileInfo(path);
-                        if (info.Length > 256L * 1024 * 1024) return;
-                        bytes = await File.ReadAllBytesAsync(path, token);
+                        found = binary is not null ? TextSearch.FindAllBytes(binary, searchOptions, path, ct: token)
+                            : TextSearch.FindAll(text, searchOptions, path, ct: token, replacement: replacement);
                     }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
-                    var decoded = TextFile.Decode(bytes);
-                    if (decoded.LooksBinary) return;
-                    text = decoded.Text;
-                }
-                var found = TextSearch.FindAll(text, searchOptions, path, ct: token);
-                if (found.Count == 0) return;
-                Interlocked.Add(ref hits, found.Count);
-                onHits(found);
-            });
-        return (files, hits);
+                    catch (RegexMatchTimeoutException) { Interlocked.Increment(ref skipped); return; }
+                    if (found.Count == 0) return;
+                    lock (gate)
+                    {
+                        if (limited) return;
+                        if (found.Count >= MaxHits - hits)
+                        {
+                            found = found.GetRange(0, MaxHits - hits);
+                            limited = true;
+                        }
+                        hits += found.Count;
+                        onHits(found);
+                        if (limited) stop.Cancel();
+                    }
+                });
+        }
+        catch (OperationCanceledException) when (limited && !ct.IsCancellationRequested) { }
+        return new(files, hits, skipped, limited);
     }
 }

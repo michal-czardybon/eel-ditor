@@ -117,6 +117,7 @@ public partial class MainWindow
     /// <summary>A moment after typing stops: what is derived from the whole text.</summary>
     private void OnTextSettled()
     {
+        RefreshFindCount();
         RefreshEolState();
         UpdateParagraphTools();
     }

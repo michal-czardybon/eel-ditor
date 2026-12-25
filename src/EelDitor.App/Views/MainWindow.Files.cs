@@ -209,6 +209,7 @@ public partial class MainWindow
         doc.PropertyChanged += OnDocumentPropertyChanged;
         WatchDirtyState(doc);
         _files.Add(doc);
+        _results?.NoteOpened(full, textDocument);
         _backups?.Track(doc);
         _monitor.Watch(full);
         if (!temporary) AddRecent(full);

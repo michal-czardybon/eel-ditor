@@ -3,6 +3,22 @@
 ## Unreleased
 
 - **FIXED:** After switching to another program and back with Alt+Tab (to copy something, for example), the menu bar took the keyboard: the arrow keys went into the menu instead of moving the cursor in the text.
+- **NEW:** Up and Down in the find bar bring back what you searched for (or replaced with) before.
+- **NEW:** Replace all in files and in all open documents first shows every match with what it becomes; uncheck those (or whole files) you want to keep.
+- **NEW:** The find bar says when the search went past the end and on from the beginning (or the other way).
+- **NEW:** Find in files can search binary files (**Search binary files**); a result selects its bytes in the hex view.
+- **CHANGED:** Confidential documents are left out when many files are searched, unless you check **Search confidential documents**.
+- **CHANGED:** A search of many files stops at 10 000 matches and says so.
+- **CHANGED:** Search results lead to their text after you edit the file, not to its old line.
+- **CHANGED:** Ctrl+F with text selected while "Regular expression" is on searches for that text as it is; "Find in files" opened from the find bar takes its options too; Ctrl+Shift+H starts in the "Replace with" field.
+- **FIXED:** Replace all changed the whole document instead of the selection when replace was opened (Ctrl+H) from the find bar after going to a match in the selection.
+- **FIXED:** Replace all from the "Find and replace in files" window changed a document shown in Cyrillic, which is read-only.
+- **FIXED:** After Replace all the cursor stays at its text.
+- **FIXED:** The find bar: the number of matches follows the text as you edit it; typing searches from where you put the cursor; F3 after Ctrl+F3 goes on with the same word; Ctrl+H at a match keeps the regular expression that found it; matches of `^` and `$`, and of `\n` in files with Windows line endings, can be replaced one by one.
+- **FIXED:** A regular expression that takes too long no longer freezes the window again and again, and in a folder it no longer ends the search of the other files.
+- **FIXED:** Find in files finds text in files another program is writing (logs) and in files shown as bytes; `*.*` among several filters means all files; excluded names can be separated by commas, as the filters can. It says how many files were skipped.
+- **FIXED:** Replace in files says when the folder does not exist, and Stop stops it while it looks for matches.
+- **FIXED:** Search results in new, unsaved documents are listed under each document's name (they were all under "EelDitor.App.Documents.EditorDocument").
 
 ## 1.2.0
 

@@ -27,10 +27,20 @@ public sealed class FindBar : Border
     private readonly ToggleButton _showReplace = new() { Content = "›", Classes = { "findToggle" }, VerticalAlignment = VerticalAlignment.Stretch, Width = 22 };
     private readonly TextBlock _count = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 64, TextAlignment = TextAlignment.Center, FontSize = 12 };
     private readonly ComboBox _scope = new() { FontSize = 12, MinWidth = 190 };
+    private readonly CheckBox _confidential = new() { Content = Loc.T("Find.InConfidential"), FontSize = 12, MinHeight = 0, Margin = new Thickness(0, 4, 0, 0), IsVisible = false };
+    private readonly TextBlock _notice = new() { FontSize = 12, Margin = new Thickness(0, 4, 0, 0), IsVisible = false, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly DockPanel _replaceRow = new() { LastChildFill = true };
 
-    public FindBar()
+    private readonly TextHistory _findHistory, _replaceHistory;
+
+    /// <param name="findHistory">The texts searched for (newest first), which Up and Down bring back.</param>
+    /// <param name="replaceHistory">The same for the replacement.</param>
+    public FindBar(IReadOnlyList<string> findHistory, IReadOnlyList<string> replaceHistory)
     {
+        _findHistory = new(_find, findHistory);
+        _replaceHistory = new(_replace, replaceHistory);
+        ToolTip.SetTip(_find, Loc.T("Find.HistoryTip"));
+        ToolTip.SetTip(_replace, Loc.T("Find.HistoryTip"));
         Classes.Add("findBar");
         Padding = new Thickness(4);
         BorderThickness = new Thickness(1);
@@ -88,8 +98,11 @@ public sealed class FindBar : Border
             _scope, findAll, inFiles,
         ]);
 
+        ToolTip.SetTip(_confidential, Loc.T("Find.InConfidentialTip"));
+        _notice.Res(TextBlock.ForegroundProperty, "AccentTextBrush");
+
         var rows = new StackPanel();
-        rows.Children.AddRange([row1, _replaceRow, row3]);
+        rows.Children.AddRange([row1, _notice, _replaceRow, row3, _confidential]);
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
         grid.Children.Add(_showReplace);
         Grid.SetColumn(rows, 1);
@@ -140,11 +153,33 @@ public sealed class FindBar : Border
         set => _scope.SelectedIndex = (int)value;
     }
 
+    /// <summary>Confidential documents are searched with the other open ones only when the user says so.</summary>
+    internal bool InConfidential { get => _confidential.IsChecked == true; set => _confidential.IsChecked = value; }
+
+    internal bool OffersConfidential { get => _confidential.IsVisible; set => _confidential.IsVisible = value; }
+
+    /// <summary>A line under the search text: the search went on from the other end. Null: none.</summary>
+    internal string? Notice
+    {
+        get => _notice.IsVisible ? _notice.Text : null;
+        set { _notice.Text = value; _notice.IsVisible = value is not null; }
+    }
+
     public SearchOptions Options => new(
         FindText,
         _matchCase.IsChecked == true,
         _wholeWord.IsChecked == true,
         _regex.IsChecked == true ? SearchMode.Regex : _extended.IsChecked == true ? SearchMode.Extended : SearchMode.Normal);
+
+    /// <summary>Shows a search started elsewhere (Ctrl+F3) as the bar's own.</summary>
+    internal void Show(SearchOptions options)
+    {
+        FindText = options.Pattern;
+        _matchCase.IsChecked = options.MatchCase;
+        _wholeWord.IsChecked = options.WholeWord;
+        _regex.IsChecked = options.Mode == SearchMode.Regex;
+        _extended.IsChecked = options.Mode == SearchMode.Extended;
+    }
 
     /// <summary>"3 of 17", "No results", or an error (invalid regex).</summary>
     public void SetStatus(string text, bool error = false)
@@ -189,6 +224,9 @@ public sealed class FindBar : Border
         }
         switch (e.Key)
         {
+            case Key.Up or Key.Down when e.KeyModifiers == KeyModifiers.None && (_find.IsFocused || _replace.IsFocused):
+                (_find.IsFocused ? _findHistory : _replaceHistory).Go(older: e.Key == Key.Up);
+                return true;
             case Key.Enter when e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift:
                 if (_replace.IsFocused && !shift) ReplaceRequested?.Invoke();
                 else NextRequested?.Invoke(!shift);
@@ -198,6 +236,26 @@ public sealed class FindBar : Border
                 return true;
         }
         return false;
+    }
+
+    /// <summary>Up and Down in a text box, as in a console: older and newer texts, and past the newest what was being typed.</summary>
+    private sealed class TextHistory(TextBox box, IReadOnlyList<string> texts)
+    {
+        private int _at = -1;
+        private string _typed = "", _shown = "";
+
+        public void Go(bool older)
+        {
+            string now = box.Text ?? "";
+            if (_at < 0 || now != _shown) (_at, _typed) = (-1, now); // typed since: from the newest again
+            int next = _at + (older ? 1 : -1);
+            while (older && next < texts.Count && texts[next] == now) next++; // the text already there is not a step
+            if (next >= texts.Count || next < -1) return;
+            _at = next;
+            _shown = next < 0 ? _typed : texts[next];
+            box.Text = _shown;
+            box.SelectAll();
+        }
     }
 
     private static void Flip(ToggleButton t) => t.IsChecked = t.IsChecked != true;

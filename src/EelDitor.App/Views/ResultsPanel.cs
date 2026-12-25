@@ -1,11 +1,13 @@
 using System.Collections.ObjectModel;
 using Avalonia;
+using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using EelDitor.App.Documents;
 using EelDitor.App.Services;
 using EelDitor.Core.Search;
 
@@ -22,11 +24,18 @@ public sealed class ResultRow
 public sealed class ResultSet
 {
     public required string Title { get; init; }
-    public ObservableCollection<ResultRow> Rows { get; } = [];
+    /// <summary>The hits of a file are added at once, as one change of the list (one by one, 200 000 took seconds).</summary>
+    public AvaloniaList<ResultRow> Rows { get; } = [];
     public int HitCount { get; set; }
 
-    /// <summary>The header row of each file, by its key: a search still running adds to its own set only.</summary>
-    internal Dictionary<string, ResultRow> Headers { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The header row of each file, by its path or document: a search still running adds to its own set only.</summary>
+    internal Dictionary<object, ResultRow> Headers { get; } = [];
+
+    /// <summary>
+    /// The documents' texts as they were searched, by version: a result is found again after edits by moving its place
+    /// through the changes made since, when it is chosen. Nothing is done while typing (10 000 anchors would be).
+    /// </summary>
+    internal System.Runtime.CompilerServices.ConditionalWeakTable<AvaloniaEdit.Document.TextDocument, AvaloniaEdit.Document.ITextSourceVersion> Versions { get; } = [];
 
     /// <summary>What the search said when it ended (its time, files searched); null while it runs.</summary>
     public string? Summary { get; set; }
@@ -93,6 +102,14 @@ public sealed class ResultsPanel : DockPanel
 
     internal string SummaryText => _summary.Text ?? "";
 
+    /// <summary>A file with results was opened: its results follow the text from here.</summary>
+    internal void NoteOpened(string path, AvaloniaEdit.Document.TextDocument document)
+    {
+        foreach (var set in _sets)
+            if (set.Headers.Keys.Any(k => k is string p && EelDitor.Core.Files.FolderFiles.PathComparer.Equals(p, path)))
+                set.Versions.AddOrUpdate(document, document.Version);
+    }
+
     public ResultSet Begin(string title)
     {
         var set = new ResultSet { Title = title };
@@ -106,14 +123,18 @@ public sealed class ResultsPanel : DockPanel
 
     public void AddHits(ResultSet set, IReadOnlyList<SearchHit> hits)
     {
-        foreach (var group in hits.GroupBy(h => h.FilePath ?? h.DocumentKey?.ToString() ?? ""))
+        foreach (var group in hits.GroupBy(h => h.FilePath ?? h.DocumentKey ?? ""))
         {
-            string key = group.Key;
+            object key = group.Key;
             if (!set.Headers.TryGetValue(key, out var header))
             {
-                header = new ResultRow { FileHeader = group.First().FilePath ?? key };
+                // Untitled documents by their names (they were all under one header, the name of the class).
+                header = new ResultRow { FileHeader = key is EditorDocument d ? d.FileName : key.ToString(), Count = group.Count() };
                 set.Headers[key] = header;
                 set.Rows.Add(header);
+                set.Rows.AddRange(group.Select(h => new ResultRow { Hit = h }).ToList());
+                set.HitCount += header.Count;
+                continue;
             }
             int insertAt = set.Rows.IndexOf(header) + 1 + header.Count;
             foreach (var h in group)
@@ -140,7 +161,7 @@ public sealed class ResultsPanel : DockPanel
     private void UpdateSummary(ResultSet set)
     {
         if (!ReferenceEquals(Current, set)) return;
-        _summary.Text = set.Summary ?? Loc.T("Results.Summary", set.HitCount, set.Rows.Count(r => r.FileHeader is not null));
+        _summary.Text = set.Summary ?? Loc.T("Results.Summary", set.HitCount, set.Headers.Count);
     }
 
     /// <summary>Moves the selection to the next/previous hit and activates it (F4 / Shift+F4).</summary>
@@ -176,7 +197,7 @@ public sealed class ResultsPanel : DockPanel
         }
         var hit = row.Hit!;
         var tb = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
-        tb.Inlines!.Add(new Run($"{hit.Line,7}:{hit.Column,-5} ").Res(TextElement.ForegroundProperty, "DimTextBrush"));
+        tb.Inlines!.Add(new Run(hit.IsBytes ? $"{hit.Offset,12:X}h " : $"{hit.Line,7}:{hit.Column,-5} ").Res(TextElement.ForegroundProperty, "DimTextBrush"));
         string text = hit.LineText;
         int s = Math.Clamp(hit.LineMatchStart, 0, text.Length), l = Math.Clamp(hit.LineMatchLength, 0, text.Length - s);
         tb.Inlines.Add(new Run(text[..s].TrimStart()));

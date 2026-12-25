@@ -78,7 +78,7 @@ public class AltGrTests
         Assert.False(KeyMap.IsOptionText(Option(Key.Z, "ż"), macOS: false));           // Windows: Alt+Z is a shortcut
 
         // The find bar leaves such a key to its text box.
-        var bar = new EelDitor.App.Views.FindBar();
+        var bar = new EelDitor.App.Views.FindBar([], []);
         bool wasChecked = bar.Options.MatchCase;
         Assert.Equal(!OperatingSystem.IsMacOS(), bar.HandleKey(Option(Key.C, OperatingSystem.IsMacOS() ? "ć" : "c")));
         Assert.Equal(!OperatingSystem.IsMacOS(), bar.Options.MatchCase != wasChecked);

@@ -199,7 +199,7 @@ public class SearchEdgeCaseTests
             File.WriteAllText(Path.Combine(dir, "long.json"), "{\"a\":\"" + new string('x', 2_000_000) + " żółw\"}");
 
             var hits = new List<SearchHit>();
-            var (files, count) = await FileSearch.SearchAsync(new FileSearchOptions(dir), new SearchOptions("ŻÓŁW", WholeWord: true),
+            var (files, count, _, _) = await FileSearch.SearchAsync(new FileSearchOptions(dir), new SearchOptions("ŻÓŁW", WholeWord: true),
                 _ => null, found => { lock (hits) hits.AddRange(found); }, CancellationToken.None);
             Assert.Equal(7, files);
             var byFile = hits.GroupBy(h => Path.GetFileName(h.FilePath!)).ToDictionary(g => g.Key, g => g.ToList());
