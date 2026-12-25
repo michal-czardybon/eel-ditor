@@ -7,6 +7,14 @@
 - **NEW:** Typing in a selected table cell can replace its text, as in a spreadsheet: turn it on in the settings (it is off by default; suggested by a macOS user).
 - **FIXED:** On macOS the program's menu is named "Eel-ditor", not "Avalonia Application", and has About and Settings of Eel-ditor instead of "About Avalonia" (thanks to marekasf).
 - **FIXED:** On macOS Cmd+F (and other shortcuts) did nothing until the menu with the command had been opened, so the text typed next went into the document. In the find box and other text boxes, Cmd+X, Cmd+C, Cmd+V and Cmd+Z act on the box, not on the document.
+- **CHANGED:** The match you are at stands out: it has an amber box, the other matches stay blue.
+- **NEW:** An arrow beside Back and Forward lists the ten documents shown last; while search results are open, the document you started the search in comes first.
+- **CHANGED:** The search results use the editor's font and size (Ctrl+wheel over either changes both), and the default size is 14 instead of 13; a size already saved in your settings stays.
+- **CHANGED:** Escape in the search results (or a file's history) closes the panel and goes back to the text; **Clear all** removes the results of all searches at once.
+- **CHANGED:** "Find and replace in files": where to look comes first, the choices are radio buttons, the options fit in two rows, and the outcome has its own box under the buttons.
+- **CHANGED:** "Look in: Selection" in the find bar is off when nothing is selected.
+- **FIXED:** The arrows and the ✕ in the document's header stand in one line and have one size, and so does the fold arrow of the find bar, folded or not.
+- **FIXED:** When the text typed in the find bar is not found, the match of the text typed before no longer stays marked.
 - **NEW:** Up and Down in the find bar bring back what you searched for (or replaced with) before.
 - **NEW:** Replace all in files and in all open documents first shows every match with what it becomes; uncheck those (or whole files) you want to keep.
 - **NEW:** The find bar says when the search went past the end and on from the beginning (or the other way).

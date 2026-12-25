@@ -100,7 +100,7 @@ public sealed class SettingsWindow : Window
             LanguageChanged = newLang != s.Language;
             s.Language = newLang;
             if (Selected is { } f) s.FontFamily = f.Name;
-            s.FontSize = (double)(_fontSize.Value ?? 13);
+            s.FontSize = (double)(_fontSize.Value ?? (decimal)AppSettings.DefaultFontSize);
             s.LargeFileThresholdMb = (int)(threshold.Value ?? 10);
             s.TypeToEditTableCell = _typeToEdit.IsChecked == true;
             Saved = true;
@@ -219,7 +219,7 @@ public sealed class SettingsWindow : Window
     {
         if (Selected is not { } f) return;
         var family = new FontFamily(f.Name);
-        double size = (double)(_fontSize.Value ?? 13);
+        double size = (double)(_fontSize.Value ?? (decimal)AppSettings.DefaultFontSize);
         _preview.Inlines!.Clear();
         _preview.FontFamily = family;
         _preview.FontSize = size;

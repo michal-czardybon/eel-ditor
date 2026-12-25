@@ -22,6 +22,8 @@ public partial class MainWindow
 
     private void InitNavigation()
     {
+        DocHeader.RecentButton.Click += (_, _) => RecentMenu().ShowAt(DocHeader.RecentButton);
+        InitResultsPanel();
         DocHeader.BackButton.Click += (_, _) => NavigateDocuments(back: true);
         DocHeader.ForwardButton.Click += (_, _) => NavigateDocuments(back: false);
         AddHandler(PointerPressedEvent, (_, e) =>
@@ -60,5 +62,44 @@ public partial class MainWindow
         }
         Set(DocHeader.BackButton, back: true);
         Set(DocHeader.ForwardButton, back: false);
+        DocHeader.RecentButton.IsVisible = _active is not null;
+        DocHeader.RecentButton.IsEnabled = _diffView is null && _files.Documents.Any(d => !ReferenceEquals(d, _active));
+    }
+
+    /// <summary>
+    /// The ten documents shown last, the latest first. While search results are shown, the document the search was started
+    /// in comes before them: going through the results of many files pushes it far back in Back and in this list.
+    /// </summary>
+    internal MenuFlyout RecentMenu()
+    {
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        MenuItem Item(EditorDocument doc, string text)
+        {
+            // Not a string as the header: its "_" would be taken for an access key.
+            var name = new TextBlock { Text = text };
+            // The folder's own name tells files of one name apart; the whole path (in the tooltip) was cut by the menu.
+            string path = doc.DirectoryPath ?? "";
+            var folder = new TextBlock { Text = System.IO.Path.GetFileName(path.TrimEnd('/', '\\')), Margin = new Avalonia.Thickness(12, 0, 0, 0) }
+                .Res(TextBlock.ForegroundProperty, "DimTextBrush");
+            var item = new MenuItem { Header = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Children = { name, folder } }, Tag = doc };
+            ToolTip.SetTip(item, doc.FilePath);
+            item.Click += (_, _) =>
+            {
+                if (!_files.Documents.Contains(doc)) return;
+                Activate(doc);
+                FocusEditor();
+            };
+            return item;
+        }
+        EditorDocument? first = null;
+        if (ResultsHost.IsVisible && ReferenceEquals(ResultsHost.Child, _results) && _results?.Current?.Origin is { } origin
+            && !ReferenceEquals(origin, _active) && _files.Documents.Contains(origin))
+        {
+            first = origin;
+            menu.Items.Add(Item(origin, Loc.T("Nav.SearchOrigin", origin.FileName)));
+            menu.Items.Add(new Separator());
+        }
+        foreach (var doc in _files.MostRecentlyUsed().Where(d => !ReferenceEquals(d, _active) && !ReferenceEquals(d, first)).Take(10)) menu.Items.Add(Item(doc, doc.FileName));
+        return menu;
     }
 }

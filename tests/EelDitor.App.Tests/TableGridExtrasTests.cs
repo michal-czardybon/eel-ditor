@@ -485,6 +485,8 @@ public class TableGridExtrasTests
     {
         string text = string.Join(" ", Enumerable.Range(0, 120).Select(i => "słowo" + i));
         var (w, _) = Open("| a | b |\n|---|---|\n| " + text + " | x |\n");
+        w.Editor.FontSize = 13; // larger, the text reaches the limit (3/4 of the view), where it scrolls
+        w.UpdateLayout();
         w.EditTableCell(3, 0);
         Dispatcher.UIThread.RunJobs();
         var editor = w.CellEditor!;

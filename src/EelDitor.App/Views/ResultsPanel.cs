@@ -28,6 +28,9 @@ public sealed class ResultSet
     public AvaloniaList<ResultRow> Rows { get; } = [];
     public int HitCount { get; set; }
 
+    /// <summary>The document the search was started in: the way back after going through the results.</summary>
+    public EditorDocument? Origin { get; init; }
+
     /// <summary>The header row of each file, by its path or document: a search still running adds to its own set only.</summary>
     internal Dictionary<object, ResultRow> Headers { get; } = [];
 
@@ -56,15 +59,11 @@ public sealed class ResultsPanel : DockPanel
 
     public ResultsPanel()
     {
-        var close = new Button { Content = "✕", Padding = new Thickness(8, 0), Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Stretch };
+        var close = new Button { Content = Glyph.Of("GlyphClose"), Padding = new Thickness(8, 0), Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Stretch };
         close.Click += (_, _) => CloseRequested?.Invoke();
         var clear = new Button { Content = Loc.T("Results.Clear"), Padding = new Thickness(8, 0), FontSize = 12, Background = Brushes.Transparent };
-        clear.Click += (_, _) =>
-        {
-            if (_history.SelectedItem is ResultSet s) _sets.Remove(s);
-            _history.SelectedIndex = _sets.Count - 1;
-            if (_sets.Count == 0) { _list.ItemsSource = null; _summary.Text = ""; }
-        };
+        ToolTip.SetTip(clear, Loc.T("Results.ClearTip"));
+        clear.Click += (_, _) => Clear();
         _history.ItemsSource = _sets;
         _history.SelectionChanged += (_, _) =>
         {
@@ -85,14 +84,44 @@ public sealed class ResultsPanel : DockPanel
         Children.Add(header);
 
         _list.Background = Brushes.Transparent;
-        _list.FontFamily = new FontFamily("Consolas, Menlo, DejaVu Sans Mono, Cascadia Mono, monospace");
-        _list.FontSize = 12;
+        _list.Focusable = true; // only its rows were: a click beside them left the keyboard elsewhere
         // A container that the list takes back while it scrolls is given no row (null): Avalonia builds the template for it
         // too. That threw during layout (F4 through thousands of hits), and a frame left half done drew the window as garbage.
         _list.ItemTemplate = new FuncDataTemplate<ResultRow?>((row, _) => row is null ? new TextBlock() : BuildRow(row), supportsRecycling: false);
         _list.DoubleTapped += (_, _) => Navigate();
         _list.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Navigate(); e.Handled = true; } };
         Children.Add(_list);
+        // A click on the header brings the keyboard here too (Escape, the zoom keys).
+        header.PointerPressed += (_, _) => _list.Focus();
+        _list.AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            if (!Shortcuts.HasCommand(e.KeyModifiers) || e.Delta.Y == 0) return;
+            ZoomRequested?.Invoke(e.Delta.Y > 0 ? 1 : -1);
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+    }
+
+    /// <summary>The editor's font and size: one setting for the text and its search results.</summary>
+    public void SetFont(FontFamily family, double size) => (_list.FontFamily, _list.FontSize) = (family, size);
+
+    /// <summary>Ctrl+wheel over the results: a step larger or smaller, for the editor too.</summary>
+    public event Action<int>? ZoomRequested;
+
+    /// <summary>All searches were cleared while one was still running.</summary>
+    public event Action? ClearedWhileSearching;
+
+    /// <summary>
+    /// Forgets the results of every search. It took away only the one shown and put the one before in its place, which
+    /// looked like clearing piece by piece.
+    /// </summary>
+    internal void Clear()
+    {
+        bool running = _sets.Any(s => s.Summary is null);
+        _sets.Clear();
+        _history.SelectedIndex = -1;
+        _list.ItemsSource = null;
+        _summary.Text = "";
+        if (running) ClearedWhileSearching?.Invoke();
     }
 
     public event Action<SearchHit>? HitActivated;
@@ -110,9 +139,9 @@ public sealed class ResultsPanel : DockPanel
                 set.Versions.AddOrUpdate(document, document.Version);
     }
 
-    public ResultSet Begin(string title)
+    public ResultSet Begin(string title, EditorDocument? origin = null)
     {
-        var set = new ResultSet { Title = title };
+        var set = new ResultSet { Title = title, Origin = origin };
         _sets.Add(set);
         while (_sets.Count > 15) _sets.RemoveAt(0);
         _history.SelectedItem = set;

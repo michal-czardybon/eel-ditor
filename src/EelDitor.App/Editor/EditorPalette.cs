@@ -18,6 +18,10 @@ public sealed class EditorPalette
     public required IBrush LineNumbers { get; init; }
     public required IBrush Whitespace { get; init; }
     public required IBrush SearchHighlight { get; init; }
+
+    /// <summary>The match the user is at (the others are <see cref="SearchHighlight"/>): opaque, over the selection.</summary>
+    public required IBrush CurrentMatch { get; init; }
+    public required IBrush CurrentMatchFrame { get; init; }
     public required IBrush TableSelection { get; init; }
     public required IBrush DiffAdded { get; init; }
     public required IBrush DiffRemoved { get; init; }
@@ -53,6 +57,8 @@ public sealed class EditorPalette
         LineNumbers = B(0xFF5C6370),
         Whitespace = B(0xFF4B5263),
         SearchHighlight = B(0x6646A0FF),
+        CurrentMatch = B(0xFF7A4A00),
+        CurrentMatchFrame = B(0xFFF0A030),
         TableSelection = B(0x5546A0FF),
         DiffAdded = B(0x3326A148),
         DiffRemoved = B(0x33E5534B),
@@ -78,6 +84,8 @@ public sealed class EditorPalette
         LineNumbers = B(0xFF8C959F),
         Whitespace = B(0xFFC0C6CC),
         SearchHighlight = B(0x660969DA),
+        CurrentMatch = B(0xFFFFC857),
+        CurrentMatchFrame = B(0xFFC26A00),
         TableSelection = B(0x440969DA),
         DiffAdded = B(0x3326A148),
         DiffRemoved = B(0x33CF222E),

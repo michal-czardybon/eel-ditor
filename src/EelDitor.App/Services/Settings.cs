@@ -17,7 +17,12 @@ public sealed class AppSettings
 
     /// <summary>Set once Cascadia (a variable font whose bold is not drawn) has been replaced by the default.</summary>
     public bool BoldFontChecked { get; set; }
-    public double FontSize { get; set; } = 13;
+    /// <summary>
+    /// Font size of the editor and the search results, in Avalonia's units (1/96 inch, scaled with the screen: 14 = 10.5 pt).
+    /// </summary>
+    public double FontSize { get; set; } = DefaultFontSize;
+
+    public const double DefaultFontSize = 14;
     public int TabSize { get; set; } = 4;
     /// <summary>Off by default: the Tab key types a tab. (Pasted text keeps its tabs either way.)</summary>
     public bool UseSpaces { get; set; }

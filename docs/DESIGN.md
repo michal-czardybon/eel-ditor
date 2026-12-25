@@ -324,6 +324,11 @@ test builds away from the running app's folder.
   like a browser's (Back, then Forward goes again where Back came from; showing another document clears Forward;
   closed documents drop out), not the most-recently-used order of Ctrl+Tab. Alt+Left/Right in a table still move
   columns (that binding comes first); elsewhere they go back and forward. The tooltips say where the buttons lead.
+  Beside them a small arrow opens the ten documents shown last (order of Ctrl+Tab); while search results are shown, the
+  document the search was started in stands first. **Why:** each result clicked is one more step of Back, so the way to
+  the document one came from was long. The arrows stay arrows (a browser's meaning; the user wondered about other icons).
+- **The signs on the chrome's buttons are drawn** (`Glyph`, strokes in a 12×12 box in Styles.axaml), not characters. **Why:**
+  ← → ✕ come from different fonts, so they had different sizes and stood at different heights.
 - **Confidential documents** (Open files menu → Confidential, kept in the session): their text is hidden after a
   minute without keyboard or mouse input (the system's idle time, so a user who walked away is covered) and when a
   Teams call starts (Teams using the microphone, from Windows' CapabilityAccessManager records, new and classic Teams).
@@ -1181,6 +1186,21 @@ diff-friendly mode.
   open bar, so that F3 goes on with it; Ctrl+H (or Ctrl+F again) at a match inside the remembered selection keeps the
   selection and the pattern that found the match. **Why:** each went on with something older than what was on the screen,
   and Replace All after Ctrl+F, Enter, Ctrl+H changed the whole document instead of the selection.
+- **The current match has a mark of its own** (`CurrentMatchMark`: an opaque amber box with a frame, over the selection and
+  under the text, also in table cells). **Why:** the blue of the selection beside the pale blue of the other matches did
+  not show where F3 had gone, least of all within one line. When what is typed is not found, the match selected before is
+  no longer selected (it looked like a result beside "No results"); the search still starts from where it began.
+- **"Look in: Selection" is off without a selection**, not hidden (the list keeps its order, a tooltip says why). The match
+  the search itself selected does not count as a selection; a remembered range does.
+- **The bottom panel** (search results, a file's history) closes with Escape when the keyboard is in it, and the keyboard
+  goes back to the text; Escape in the text leaves it open. "Clear all" forgets all searches: "Clear" removed only the one
+  shown and put the one before in its place, which looked like clearing piece by piece. The results have the
+  editor's font and size: one setting for both (user's decision: few settings), changed in the settings, by Ctrl+plus /
+  minus / 0 and by Ctrl+wheel over either. The repository log and git's console keep their own, shared by the two. Menus
+  and trees follow the system's scaling. The default is 14 (10.5 pt; it was 13, small beside other editors).
+- **"Find and replace in files"**: where to look is the first row, since it decides what the rest means; it and the mode
+  are radio buttons (all choices in sight). The window is as wide as its rows need in the language used. What the search
+  says goes into a box of fixed height under the buttons, so the window does not jump; the text can be copied.
 - **Empty matches** (`^`, `$`) are counted, found and replaced one by one, as Replace All replaces them (the bar said "No
   results"). The editor selects "\r\n" only whole: a match of its "\n" alone is remembered beside the selection
   (`_searchMatch`), or Replace never took it for a match.

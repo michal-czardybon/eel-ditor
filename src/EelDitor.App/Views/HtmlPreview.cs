@@ -43,7 +43,7 @@ public sealed partial class HtmlPreview : Border
         _viewport = new PreviewViewport(OffsetForSourceLine, () => _extraOffset, UpdateOverflow) { Child = _content, ClipToBounds = true };
         _viewport.LayoutUpdated += (_, _) => QueueVisibleSections();
         // A bar with the preview's name and ✕ to close it, like the bar of the current file.
-        _close = new Button { Content = "✕", Padding = new Thickness(10, 0), Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Stretch };
+        _close = new Button { Content = Glyph.Of("GlyphClose"), Padding = new Thickness(10, 0), Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Stretch };
         ToolTip.SetTip(_close, Services.Loc.T("Preview.Close"));
         _close.Click += (_, _) => CloseRequested?.Invoke();
         var title = new TextBlock { Text = Services.Loc.T("Menu.View.Preview"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0) };

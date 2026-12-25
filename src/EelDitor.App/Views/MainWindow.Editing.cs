@@ -463,12 +463,12 @@ public partial class MainWindow
 
     private void Zoom(int step)
     {
-        Editor.FontSize = step == 0 ? 13 : Math.Clamp(Editor.FontSize + step, 6, 48);
+        Editor.FontSize = step == 0 ? AppSettings.DefaultFontSize : Math.Clamp(Editor.FontSize + step, 6, 48);
         _settings.FontSize = Editor.FontSize;
         SchedulePreview();
         _diffView?.SetFontSize(Editor.FontSize);
         _diffLinePanel?.SetFont(Editor.FontFamily, Editor.FontSize);
-        SetStatusMessage($"{Editor.FontSize:0} pt");
+        SetStatusMessage($"{Editor.FontSize:0} px");
     }
 
     private void CycleVisual(int direction)

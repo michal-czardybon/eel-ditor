@@ -581,13 +581,13 @@ public class SearchReviewTests
         w.Editor.Select(5, 4);
         var bar = Bar(w, "zzz");
         bar.FindText = "";
+        w.Editor.Select(5, 4); // the text typed since took it away
         w.RunCommand("search.find");
         Assert.Equal("a.b(", bar.FindText);
         Alt(bar, Key.E);
         Assert.Equal("a.b(", bar.FindText); // the user's text stays as it is
-        w.Editor.Select(0, 0);
-        w.Editor.Select(5, 4);
         bar.FindText = "";
+        w.Editor.Select(5, 4);
         w.RunCommand("search.find");
         Assert.Equal(@"a\.b\(", bar.FindText);
         Dispatcher.UIThread.RunJobs();

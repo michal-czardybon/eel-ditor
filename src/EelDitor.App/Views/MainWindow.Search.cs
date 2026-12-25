@@ -1,11 +1,13 @@
 using System.Text.RegularExpressions;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Rendering;
 using EelDitor.App.Documents;
+using EelDitor.App.Editor;
 using EelDitor.App.Services;
 using EelDitor.Core.Files;
 using EelDitor.Core.Search;
@@ -19,6 +21,14 @@ public partial class MainWindow
     private FindBar? _findBar;
     private ResultsPanel? _results;
     private SearchHighlighter? _searchHighlighter;
+    private CurrentMatchMark? _currentMatch;
+
+    /// <summary>The selection made by the search itself (a match), not by the user.</summary>
+    private (int Start, int Length) _foundSelection;
+
+    /// <summary>The user's selection whose text the bar took as what to search for.</summary>
+    private (int Start, int Length) _takenSelection;
+    private string _takenText = "";
     private TextView? _searchHighlightedView;
     private TextDocument? _searchScopeDocument;
     private SearchOptions? _lastSearch;
@@ -55,10 +65,13 @@ public partial class MainWindow
             if (_findBar is not null) return _findBar;
             var bar = _findBar = new FindBar(_settings.FindHistory, _settings.ReplaceHistory) { IsVisible = false, ZIndex = 1 };
             bar.OptionsChanged += () => UpdateFindBar(incremental: true);
+            bar.HasSelection = () => SearchEditor.SelectionLength > 0 && CurrentSelection != _foundSelection
+                || ReferenceEquals(_searchScopeDocument, SearchEditor.Document) && _scope is { Count: > 0 };
             // Choosing "Selection" by hand takes the editor's selection as the scope (an empty one keeps the remembered scope).
             bar.ScopeChanged += () =>
             {
-                if (bar.Scope == SearchScope.Selection && SearchEditor.SelectionLength > 0) SetSearchScopeFromSelection();
+                if (bar.Scope == SearchScope.Selection && SearchEditor.SelectionLength > 0
+                    && (CurrentSelection != _foundSelection || _scope is null)) SetSearchScopeFromSelection();
             };
             bar.NextRequested += forward => FindFromBar(forward);
             bar.ReplaceRequested += ReplaceFromBar;
@@ -81,6 +94,9 @@ public partial class MainWindow
         {
             if (_results is not null) return _results;
             _results = new ResultsPanel();
+            _results.SetFont(Editor.FontFamily, Editor.FontSize);
+            _results.ZoomRequested += Zoom;
+            _results.ClearedWhileSearching += () => _fileSearchCts?.Cancel();
             _results.HitActivated += hit => _ = GoToHitAsync(hit);
             _results.CloseRequested += () => SetResultsVisible(false);
             ResultsHost.Child = _results;
@@ -97,6 +113,15 @@ public partial class MainWindow
             visible ? new Avalonia.Controls.GridLength(220) : new Avalonia.Controls.GridLength(0);
         RefreshCommandStates();
     }
+
+    /// <summary>Escape in the bottom panel (search results, a file's history) closes it, as in the find bar.</summary>
+    private void InitResultsPanel() => ResultsHost.KeyDown += (_, e) =>
+    {
+        if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
+        SetResultsVisible(false);
+        FocusEditor();
+        e.Handled = true;
+    };
 
     private void ToggleResults() => SetResultsVisible(!ResultsHost.IsVisible);
 
@@ -131,7 +156,12 @@ public partial class MainWindow
         bar.ReplaceVisible = replace && bar.AllowReplace;
         bar.IsVisible = true;
         bar.Notice = null;
-        if (selected.Length > 0 && !multiLine && !ownMatch) bar.FindText = SearchOptions.Literal(selected, bar.Options.Mode);
+        _takenSelection = default;
+        if (selected.Length > 0 && !multiLine && !ownMatch)
+        {
+            bar.FindText = SearchOptions.Literal(selected, bar.Options.Mode);
+            (_takenSelection, _takenText) = (CurrentSelection, bar.FindText);
+        }
         bar.FocusFind(replace && bar.FindText.Length > 0);
         UpdateFindBar(incremental: false);
     }
@@ -182,8 +212,7 @@ public partial class MainWindow
         _findBar.IsVisible = false;
         _scope = null;
         _searchScopeDocument = null;
-        if (_searchHighlighter is not null) _searchHighlighter.Regex = null;
-        _searchHighlightedView?.InvalidateLayer(KnownLayer.Selection);
+        ShowNoMarks();
         SearchEditor.TextArea.Focus();
     }
 
@@ -210,6 +239,7 @@ public partial class MainWindow
         if (options.Pattern.Length == 0)
         {
             bar.SetStatus("");
+            if (incremental) DropOldMatch(bar);
             Highlight(options);
             return;
         }
@@ -217,6 +247,7 @@ public partial class MainWindow
         try { regex = options.ToRegex(); }
         catch (ArgumentException)
         {
+            if (incremental) DropOldMatch(bar);
             Highlight(options);
             bar.SetStatus(Loc.T("Find.InvalidRegexShort"), error: true);
             return;
@@ -236,6 +267,7 @@ public partial class MainWindow
                 var m = FirstMatch(regex, text, [.. ranges.Where(r => r.End > from).Select(r => (Math.Max(r.Start, from), r.End))])
                     ?? FirstMatch(regex, text, ranges);
                 if (m is not null) SelectMatch(m.Index, m.Length);
+                else DropOldMatch(bar);
                 if (m is not null && m.Index < from) NoteWrapped(forward: true);
             }
             UpdateCount(regex);
@@ -243,12 +275,25 @@ public partial class MainWindow
         catch (RegexMatchTimeoutException) { ShowTooSlow(options); }
     }
 
+    /// <summary>
+    /// Nothing is found for what is typed now: the match of the text typed before is no longer selected (it stayed, and
+    /// looked like a result beside "No results"). The caret stays there, and the search goes on from where it started.
+    /// A selection the user made is left alone, unless the bar took it as the text to find and that text was changed since
+    /// (only another mode: it stays).
+    /// </summary>
+    private void DropOldMatch(FindBar bar)
+    {
+        var now = CurrentSelection;
+        if (!bar.IsFocusWithin || now.Length == 0 || now != _foundSelection && (now != _takenSelection || bar.FindText == _takenText)) return;
+        SearchEditor.Select(now.Start, 0);
+        _searchSelection = _searchMatch = CurrentSelection;
+    }
+
     /// <summary>The expression took too long: said once, its matches are not marked (each drawn frame tried it again).</summary>
     private void ShowTooSlow(SearchOptions options)
     {
         _slowSearch = options;
-        if (_searchHighlighter is not null) _searchHighlighter.Regex = null;
-        _searchHighlightedView?.InvalidateLayer(KnownLayer.Selection);
+        ShowNoMarks();
         if (_findBar is { IsVisible: true } bar && bar.Options == options) bar.SetStatus(Loc.T("Find.Timeout"), error: true);
         else SetStatusMessage(Loc.T("Find.Timeout"));
     }
@@ -297,7 +342,7 @@ public partial class MainWindow
     private void SelectMatch(int index, int length)
     {
         SearchEditor.Select(index, length);
-        (_searchSelection, _searchMatch) = (CurrentSelection, (index, length));
+        (_searchSelection, _searchMatch, _foundSelection) = (CurrentSelection, (index, length), CurrentSelection);
         var loc = SearchEditor.Document.GetLocation(index);
         SearchEditor.ScrollTo(loc.Line, loc.Column);
     }
@@ -405,7 +450,7 @@ public partial class MainWindow
             bool more = hits.Count >= TextSearch.MaxHitsPerFile;
             FindWindow.Push(_settings.FindHistory, options.Pattern);
             ShowSearchResults();
-            var set = Results.Begin(Loc.T("Results.Header", options.Pattern, target.Title));
+            var set = Results.Begin(Loc.T("Results.Header", options.Pattern, target.Title), _active);
             Results.AddHits(set, hits);
             set.Versions.AddOrUpdate(SearchEditor.Document, SearchEditor.Document.Version);
             Results.Finish(set, Loc.T("Results.Summary", CountText(hits.Count, more), hits.Count > 0 ? 1 : 0));
@@ -678,7 +723,7 @@ public partial class MainWindow
     {
         FindWindow.Push(_settings.FindHistory, options.Pattern);
         ShowSearchResults();
-        var set = Results.Begin(Loc.T("Results.Header", options.Pattern, docs.Count == 1 && !openDocuments ? docs[0].FileName : Loc.T("Results.OpenDocs")));
+        var set = Results.Begin(Loc.T("Results.Header", options.Pattern, docs.Count == 1 && !openDocuments ? docs[0].FileName : Loc.T("Results.OpenDocs")), _active);
         bool more = false;
         foreach (var d in docs)
         {
@@ -713,7 +758,7 @@ public partial class MainWindow
         _fileSearchCts?.Cancel();
         var cts = _fileSearchCts = new CancellationTokenSource();
         ShowSearchResults();
-        var set = Results.Begin(Loc.T("Results.Header", options.Pattern, fileOptions.Directory));
+        var set = Results.Begin(Loc.T("Results.Header", options.Pattern, fileOptions.Directory), _active);
         FindDialog.ShowMessage(Loc.T("Find.Searching"));
 
         // Buffer hits from worker threads and push them to the UI in batches.
@@ -934,25 +979,48 @@ public partial class MainWindow
 
     private void Highlight(SearchOptions options)
     {
-        _searchHighlighter ??= new SearchHighlighter(Palette.SearchHighlight,
-            (textView, line, ranges) => _markdown is { } md && md.Editor.TextArea.TextView == textView
-                ? md.GridSelection.SourceRects(textView, line, ranges) : null);
+        _searchHighlighter ??= new SearchHighlighter(Palette.SearchHighlight, GridRects);
         var view = SearchEditor.TextArea.TextView;
         if (!ReferenceEquals(view, _searchHighlightedView))
         {
             DetachSearchHighlighter();
             _searchHighlightedView = view;
             view.BackgroundRenderers.Add(_searchHighlighter);
+            _currentMatch = new CurrentMatchMark(SearchEditor.TextArea, () => SelectedMatch, GridRects);
+            ApplyCurrentMatchPalette();
         }
         try { _searchHighlighter.Regex = options.Pattern.Length == 0 ? null : options.ToRegex(); }
         catch (ArgumentException) { _searchHighlighter.Regex = null; }
+        _currentMatch!.Regex = _searchHighlighter.Regex;
         view.InvalidateLayer(KnownLayer.Selection);
     }
+
+    private List<Avalonia.Rect>? GridRects(TextView textView, int line, IReadOnlyList<(int Start, int End)> ranges) =>
+        _markdown is { } md && md.Editor.TextArea.TextView == textView ? md.GridSelection.SourceRects(textView, line, ranges) : null;
+
+    private void ApplyCurrentMatchPalette()
+    {
+        if (_currentMatch is null) return;
+        (_currentMatch.Fill, _currentMatch.Frame) = (Palette.CurrentMatch, Palette.CurrentMatchFrame);
+        _currentMatch.InvalidateVisual();
+    }
+
+    private void ShowNoMarks()
+    {
+        if (_searchHighlighter is not null) _searchHighlighter.Regex = null;
+        if (_currentMatch is not null) _currentMatch.Regex = null;
+        _searchHighlightedView?.InvalidateLayer(KnownLayer.Selection);
+    }
+
+    /// <summary>Where the current match is marked (tests).</summary>
+    internal IReadOnlyList<Avalonia.Rect> CurrentMatchRects => _currentMatch?.Rects() ?? [];
 
     private void DetachSearchHighlighter()
     {
         if (_searchHighlightedView is not { } view || _searchHighlighter is null) return;
         view.BackgroundRenderers.Remove(_searchHighlighter);
+        _currentMatch?.Detach();
+        _currentMatch = null;
         view.InvalidateLayer(KnownLayer.Selection);
         _searchHighlightedView = null;
     }
@@ -963,6 +1031,7 @@ public partial class MainWindow
         _searchScopeDocument = null;
         DetachSearchHighlighter();
         _slowSearch = null;
+        _foundSelection = _takenSelection = default;
         _searchSelection = _searchMatch = CurrentSelection;
         _incrementalFrom = SearchEditor.SelectionStart;
         if (_findBar is { } bar) bar.AllowReplace = CanReplaceInSearchEditor;

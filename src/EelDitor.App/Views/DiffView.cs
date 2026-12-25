@@ -101,7 +101,7 @@ public sealed partial class DiffView : Grid
         // The commands are on the main toolbar; here only the titles, the summary (right side) and ✕.
         LeftIsBase = !leftEditable && rightEditable;
         // Like the file's ✕ (which is hidden while comparing, so this one is the only ✕ there).
-        var close = new Button { Content = "✕", Padding = new Thickness(10, 0), Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center };
+        var close = new Button { Content = Glyph.Of("GlyphClose"), Padding = new Thickness(10, 0), Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(close, Loc.T("Diff.Close") + " (Shift+Esc)");
         close.Click += (_, _) => CloseRequested?.Invoke();
         _summary.TextTrimming = TextTrimming.CharacterEllipsis;

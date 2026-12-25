@@ -24,9 +24,10 @@ public sealed class FindBar : Border
     private readonly ToggleButton _wholeWord = Toggle("ab", "Find.WholeWord", "Alt+W", underline: true);
     private readonly ToggleButton _regex = Toggle(".*", "Find.ModeRegex", "Alt+E");
     private readonly ToggleButton _extended = Toggle("\\n", "Find.ModeExtended", "Alt+X");
-    private readonly ToggleButton _showReplace = new() { Content = "›", Classes = { "findToggle" }, VerticalAlignment = VerticalAlignment.Stretch, Width = 22 };
+    private readonly ToggleButton _showReplace = new() { Content = Glyph.Of("TreeArrowCollapsed"), Padding = default, Classes = { "findToggle" }, VerticalAlignment = VerticalAlignment.Stretch, Width = 22 };
     private readonly TextBlock _count = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 64, TextAlignment = TextAlignment.Center, FontSize = 12 };
     private readonly ComboBox _scope = new() { FontSize = 12, MinWidth = 190 };
+    private readonly ComboBoxItem _selectionItem = new() { Content = Loc.T("Find.Scope.Selection") };
     private readonly CheckBox _confidential = new() { Content = Loc.T("Find.InConfidential"), FontSize = 12, MinHeight = 0, Margin = new Thickness(0, 4, 0, 0), IsVisible = false };
     private readonly TextBlock _notice = new() { FontSize = 12, Margin = new Thickness(0, 4, 0, 0), IsVisible = false, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly DockPanel _replaceRow = new() { LastChildFill = true };
@@ -55,14 +56,15 @@ public sealed class FindBar : Border
         _showReplace.IsCheckedChanged += (_, _) =>
         {
             _replaceRow.IsVisible = _showReplace.IsChecked == true;
-            _showReplace.Content = _showReplace.IsChecked == true ? "⌄" : "›";
+            ((Avalonia.Controls.Shapes.Path)_showReplace.Content!).Res(Avalonia.Controls.Shapes.Path.DataProperty,
+                _showReplace.IsChecked == true ? "TreeArrowExpanded" : "TreeArrowCollapsed"); // the arrow of the trees: one size both ways
         };
 
         // Row 1: find text, options, n of m, previous / next, close.
         var row1 = new DockPanel();
-        Dock(row1, Button("✕", "Button.Close", "Esc", () => CloseRequested?.Invoke()), Avalonia.Controls.Dock.Right);
-        Dock(row1, Button("↓", "Find.FindNext", "Enter, F3", () => NextRequested?.Invoke(true)), Avalonia.Controls.Dock.Right);
-        Dock(row1, Button("↑", "Menu.Search.FindPrevious", "Shift+Enter, Shift+F3", () => NextRequested?.Invoke(false)), Avalonia.Controls.Dock.Right);
+        Dock(row1, Button("GlyphClose", "Button.Close", "Esc", () => CloseRequested?.Invoke()), Avalonia.Controls.Dock.Right);
+        Dock(row1, Button("GlyphDown", "Find.FindNext", "Enter, F3", () => NextRequested?.Invoke(true)), Avalonia.Controls.Dock.Right);
+        Dock(row1, Button("GlyphUp", "Menu.Search.FindPrevious", "Shift+Enter, Shift+F3", () => NextRequested?.Invoke(false)), Avalonia.Controls.Dock.Right);
         Dock(row1, _count, Avalonia.Controls.Dock.Right);
         var toggles = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1, Margin = new Thickness(2, 0) };
         toggles.Children.AddRange([_matchCase, _wholeWord, _regex, _extended]);
@@ -83,7 +85,10 @@ public sealed class FindBar : Border
         _replaceRow.IsVisible = false;
 
         // Row 3: scope, find all, link to the files window.
-        _scope.ItemsSource = new[] { Loc.T("Find.Scope.Document"), Loc.T("Find.Scope.Selection"), Loc.T("Find.Scope.Open") };
+        ToolTip.SetShowOnDisabled(_selectionItem, true);
+        foreach (var item in new[] { new ComboBoxItem { Content = Loc.T("Find.Scope.Document") }, _selectionItem, new ComboBoxItem { Content = Loc.T("Find.Scope.Open") } })
+            _scope.Items.Add(item);
+        _scope.DropDownOpened += (_, _) => RefreshScopes();
         _scope.SelectedIndex = 0;
         _scope.SelectionChanged += (_, _) => { ScopeChanged?.Invoke(); OptionsChanged?.Invoke(); };
         var findAll = new Button { Content = Loc.T("Find.FindAll"), FontSize = 12, Padding = new Thickness(8, 2) };
@@ -114,7 +119,7 @@ public sealed class FindBar : Border
             t.IsCheckedChanged += (_, _) => OptionsChanged?.Invoke();
         _regex.IsCheckedChanged += (_, _) => { if (_regex.IsChecked == true) _extended.IsChecked = false; };
         _extended.IsCheckedChanged += (_, _) => { if (_extended.IsChecked == true) _regex.IsChecked = false; };
-        AddHandler(KeyDownEvent, (_, e) => { if (HandleKey(e)) e.Handled = true; }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, (_, e) => { RefreshScopes(); if (HandleKey(e)) e.Handled = true; }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }
 
     public event Action? OptionsChanged;
@@ -151,6 +156,21 @@ public sealed class FindBar : Border
     {
         get => (SearchScope)Math.Max(0, _scope.SelectedIndex);
         set => _scope.SelectedIndex = (int)value;
+    }
+
+    /// <summary>Whether there is a selection to search in (the user's own, or one remembered); asked when the choice is opened.</summary>
+    internal Func<bool>? HasSelection { get; set; }
+
+    /// <summary>"Selection" can be chosen (tests).</summary>
+    internal bool OffersSelection { get { RefreshScopes(); return _selectionItem.IsEnabled; } }
+
+    /// <summary>"Selection" is off, not gone, without one: the list keeps its order, and a tooltip says what is missing.</summary>
+    private void RefreshScopes()
+    {
+        bool enabled = Scope == SearchScope.Selection || HasSelection?.Invoke() != false;
+        if (_selectionItem.IsEnabled == enabled) return;
+        _selectionItem.IsEnabled = enabled;
+        ToolTip.SetTip(_selectionItem, enabled ? null : Loc.T("Find.NoSelectionTip"));
     }
 
     /// <summary>Confidential documents are searched with the other open ones only when the user says so.</summary>
@@ -274,9 +294,9 @@ public sealed class FindBar : Border
         return t;
     }
 
-    private static Button Button(string text, string tipKey, string gesture, Action action)
+    private static Button Button(string glyph, string tipKey, string gesture, Action action)
     {
-        var b = new Button { Content = text, Padding = new Thickness(7, 1), Background = Brushes.Transparent, Focusable = false };
+        var b = new Button { Content = Glyph.Of(glyph), Padding = new Thickness(7, 1), Background = Brushes.Transparent, Focusable = false, VerticalAlignment = VerticalAlignment.Stretch };
         ToolTip.SetTip(b, $"{Loc.T(tipKey)} ({gesture})");
         b.Click += (_, _) => action();
         return b;

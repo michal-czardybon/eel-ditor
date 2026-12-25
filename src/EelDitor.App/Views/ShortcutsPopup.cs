@@ -26,7 +26,7 @@ public sealed class ShortcutsPopup
             .OrderBy(r => GroupOrder.IndexOf(r.Group))
             .ToList();
 
-        var close = new Button { Content = "✕", Padding = new Thickness(8, 2), Background = Brushes.Transparent };
+        var close = new Button { Content = Glyph.Of("GlyphClose"), Padding = new Thickness(8, 2), Background = Brushes.Transparent };
         close.Click += (_, _) => _popup!.IsOpen = false;
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
         DockPanel.SetDock(close, Dock.Right);

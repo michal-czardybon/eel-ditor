@@ -5,13 +5,20 @@
              x:Class="EelDitor.App.Views.DocumentPaneHeader">
   <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
     <DockPanel Height="34">
-      <Button x:Name="CloseButton" DockPanel.Dock="Right" Content="✕" Padding="10,0" Background="Transparent"
-              VerticalAlignment="Stretch" ToolTip.Tip="{loc:T Menu.File.Close}" />
-      <!-- The main pane: back to the document shown before and forward again (like undo and redo). -->
-      <Button x:Name="ForwardButton" DockPanel.Dock="Right" Content="→" Padding="8,0" Background="Transparent"
-              VerticalAlignment="Stretch" IsVisible="False" />
-      <Button x:Name="BackButton" DockPanel.Dock="Right" Content="←" Padding="8,0" Background="Transparent"
-              VerticalAlignment="Stretch" IsVisible="False" />
+      <Button x:Name="CloseButton" DockPanel.Dock="Right" Classes="header" Padding="10,0" ToolTip.Tip="{loc:T Menu.File.Close}">
+        <Path Classes="glyph" Data="{StaticResource GlyphClose}" />
+      </Button>
+      <!-- The main pane: back to the document shown before and forward again (like undo and redo), and a menu of the latest ones. -->
+      <Button x:Name="RecentButton" DockPanel.Dock="Right" Classes="header" Padding="4,0" IsVisible="False"
+              ToolTip.Tip="{loc:T Nav.Recent}">
+        <Path Classes="glyph" Data="{StaticResource GlyphMenu}" />
+      </Button>
+      <Button x:Name="ForwardButton" DockPanel.Dock="Right" Classes="header" IsVisible="False">
+        <Path Classes="glyph" Data="{StaticResource GlyphForward}" />
+      </Button>
+      <Button x:Name="BackButton" DockPanel.Dock="Right" Classes="header" IsVisible="False">
+        <Path Classes="glyph" Data="{StaticResource GlyphBack}" />
+      </Button>
       <!-- Words, not a padlock: the padlock was not clear (user's feedback). -->
       <Border x:Name="ReadOnlyIndicator" DockPanel.Dock="Right" IsVisible="False" Margin="8,0,0,0" Padding="6,1"
               VerticalAlignment="Center" CornerRadius="3" BorderThickness="1" BorderBrush="{DynamicResource BorderSubtleBrush}">

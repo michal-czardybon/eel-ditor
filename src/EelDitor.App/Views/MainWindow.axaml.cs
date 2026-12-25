@@ -406,6 +406,7 @@ public partial class MainWindow : Window
             if (e.Property == AvaloniaEdit.TextEditor.FontSizeProperty || e.Property == AvaloniaEdit.TextEditor.ShowLineNumbersProperty) ApplyLineNumberFont(Editor);
             if (e.Property == TextEditor.FontSizeProperty || e.Property == TextEditor.FontFamilyProperty
                 || e.Property == TextEditor.ShowLineNumbersProperty) SyncSecondaryOptions();
+            if (e.Property == TextEditor.FontSizeProperty || e.Property == TextEditor.FontFamilyProperty) _results?.SetFont(Editor.FontFamily, Editor.FontSize);
             if (e.Property == TextEditor.IsReadOnlyProperty)
             {
                 Palette.ApplyEditorBackground(Editor);
@@ -456,6 +457,7 @@ public partial class MainWindow : Window
         _documentMap?.ApplyPalette(p);
         SchedulePreview();
         _searchHighlighter?.SetBrush(p.SearchHighlight);
+        ApplyCurrentMatchPalette();
         StyleHexView();
     }
 

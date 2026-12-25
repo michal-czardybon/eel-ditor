@@ -414,7 +414,7 @@ public sealed class HistoryPanel : DockPanel
     public HistoryPanel(EditorDocument doc, string root, string relativePath, IReadOnlyList<GitCommit> commits)
     {
         var header = new DockPanel { Height = 26 }.Res(BackgroundProperty, "ChromeBrush");
-        var close = new Button { Content = "✕", Padding = new Thickness(8, 0), Background = Brushes.Transparent };
+        var close = new Button { Content = Glyph.Of("GlyphClose"), Padding = new Thickness(8, 0), Background = Brushes.Transparent };
         close.Click += (_, _) => CloseRequested?.Invoke();
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);

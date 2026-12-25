@@ -22,19 +22,19 @@ public sealed class FindWindow : Window
     private readonly AppSettings _settings;
     private readonly AutoCompleteBox _find = new() { FilterMode = AutoCompleteFilterMode.StartsWith, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly AutoCompleteBox _replace = new() { FilterMode = AutoCompleteFilterMode.StartsWith, HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ComboBox _scope = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly RadioRow _scope = new("Find.Scope.Document", "Find.Scope.Open", "Find.Scope.Folder");
     private readonly TextBox _directory = new();
     private readonly Button _browse = new() { Content = Loc.T("Find.Browse"), Margin = new Thickness(6, 0, 0, 0) };
     private readonly TextBox _include = new();
     private readonly TextBox _exclude = new();
-    private readonly ComboBox _mode = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly RadioRow _mode = new("Find.ModeNormal", "Find.ModeExtended", "Find.ModeRegex");
     private readonly CheckBox _matchCase = new() { Content = Loc.T("Find.MatchCase") };
     private readonly CheckBox _wholeWord = new() { Content = Loc.T("Find.WholeWord") };
     private readonly CheckBox _recursive = new() { Content = Loc.T("Find.Subfolders"), IsChecked = true };
     private readonly CheckBox _hidden = new() { Content = Loc.T("Find.Hidden") };
     private readonly CheckBox _confidential = new() { Content = Loc.T("Find.InConfidential") };
     private readonly CheckBox _binary = new() { Content = Loc.T("Find.InBinary") };
-    private readonly TextBlock _message = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly SelectableTextBlock _message = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(8, 5) };
     private readonly List<Control> _folderOnly = [];
 
     public FindWindow(AppSettings settings)
@@ -43,7 +43,7 @@ public sealed class FindWindow : Window
         Title = Loc.T("Find.InFilesTitle");
         this.Res(BackgroundProperty, "ChromeBrush"); // the window grey, not the theme's near-black
         MinWidth = 560;
-        Width = 640;
+        Width = 700;
         SizeToContent = SizeToContent.Height;
         CanResize = true;
         ShowInTaskbar = false;
@@ -54,11 +54,9 @@ public sealed class FindWindow : Window
         _directory.Text = settings.FindInFilesDirectory;
         _include.Text = settings.FindInFilesFilter;
         _exclude.Text = settings.FindInFilesExclude;
-        _scope.ItemsSource = new[] { Loc.T("Find.Scope.Document"), Loc.T("Find.Scope.Open"), Loc.T("Find.Scope.Folder") };
-        _scope.SelectedIndex = 2;
-        _scope.SelectionChanged += (_, _) => UpdateFolderControls();
-        _mode.ItemsSource = new[] { Loc.T("Find.ModeNormal"), Loc.T("Find.ModeExtended"), Loc.T("Find.ModeRegex") };
-        _mode.SelectedIndex = 0;
+        _scope.Selected = 2;
+        _scope.SelectedChanged += UpdateFolderControls;
+        _mode.Selected = 0;
         _browse.Click += async (_, _) =>
         {
             var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false });
@@ -80,9 +78,9 @@ public sealed class FindWindow : Window
             if (folderOnly) { _folderOnly.Add(l); _folderOnly.Add(control); }
             row++;
         }
+        Field(Loc.T("Find.LookIn"), _scope); // first: it decides what the rest of the window is about
         Field(Loc.T("Find.FindWhat"), _find);
         Field(Loc.T("Find.ReplaceWith"), _replace);
-        Field(Loc.T("Find.LookIn"), _scope);
         var dirRow = new DockPanel();
         DockPanel.SetDock(_browse, Avalonia.Controls.Dock.Right);
         dirRow.Children.Add(_browse);
@@ -91,11 +89,15 @@ public sealed class FindWindow : Window
         Field(Loc.T("Find.Filters"), _include, folderOnly: true);
         Field(Loc.T("Find.Exclude"), _exclude, folderOnly: true);
         Field(Loc.T("Find.Mode"), _mode);
-        var checks = new WrapPanel { Orientation = Orientation.Horizontal };
-        foreach (var c in new[] { _matchCase, _wholeWord, _recursive, _hidden, _confidential, _binary })
+        // Two rows of three: how to match, what of the folder, which files besides.
+        var checks = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto") };
+        CheckBox[] boxes = [_matchCase, _wholeWord, _recursive, _hidden, _confidential, _binary];
+        for (int i = 0; i < boxes.Length; i++)
         {
-            c.Margin = new Thickness(0, 0, 16, 0);
-            checks.Children.Add(c);
+            boxes[i].Margin = new Thickness(0, 0, 20, 0);
+            Grid.SetColumn(boxes[i], i / 2);
+            Grid.SetRow(boxes[i], i % 2);
+            checks.Children.Add(boxes[i]);
         }
         ToolTip.SetTip(_confidential, Loc.T("Find.InConfidentialTip"));
         ToolTip.SetTip(_binary, Loc.T("Find.InBinaryTip"));
@@ -118,12 +120,31 @@ public sealed class FindWindow : Window
         close.Click += (_, _) => Hide();
         buttons.Children.Add(close);
 
-        var bottom = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
-        DockPanel.SetDock(buttons, Avalonia.Controls.Dock.Right);
-        bottom.Children.Add(buttons);
-        bottom.Children.Add(_message);
+        buttons.Margin = new Thickness(0, 12, 0, 0);
 
-        Content = new StackPanel { Margin = new Thickness(14), Children = { form, bottom } };
+        // What the search said, in a box of its own under the buttons (beside them it was squeezed into a narrow column).
+        // Always there and of one height, so the window does not jump when a message comes; the text can be copied.
+        var console = new Border
+        {
+            Margin = new Thickness(0, 12, 0, 0), Height = 60, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3),
+            Child = new ScrollViewer { Content = _message },
+        }.Res(Border.BackgroundProperty, "PanelBrush").Res(Border.BorderBrushProperty, "BorderSubtleBrush");
+
+        Content = new StackPanel { Margin = new Thickness(Edge), Children = { form, buttons, console } };
+        // As wide as the choices need in the language used: no row of them is cut.
+        Opened += (_, _) =>
+        {
+            double labels = form.ColumnDefinitions[0].ActualWidth;
+            double widest = 0;
+            foreach (var panel in new Control[] { _scope, _mode, checks })
+            {
+                panel.Measure(Size.Infinity);
+                widest = Math.Max(widest, panel.DesiredSize.Width);
+                panel.InvalidateMeasure();
+            }
+            MinWidth = Math.Max(MinWidth, Math.Ceiling(labels + widest) + 2 * Edge);
+            if (Width < MinWidth) Width = MinWidth;
+        };
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { Hide(); e.Handled = true; }
@@ -139,6 +160,8 @@ public sealed class FindWindow : Window
         UpdateFolderControls();
     }
 
+    private const double Edge = 14;
+
     public event Action<FindAction>? ActionRequested;
 
     public string FindText { get => _find.Text ?? ""; set => _find.Text = value; }
@@ -147,8 +170,8 @@ public sealed class FindWindow : Window
 
     public FilesScope Scope
     {
-        get => (FilesScope)Math.Max(0, _scope.SelectedIndex);
-        set => _scope.SelectedIndex = (int)value;
+        get => (FilesScope)_scope.Selected;
+        set => _scope.Selected = (int)value;
     }
 
     public string Directory { get => _directory.Text ?? ""; set => _directory.Text = value; }
@@ -157,7 +180,7 @@ public sealed class FindWindow : Window
         FindText,
         _matchCase.IsChecked == true,
         _wholeWord.IsChecked == true,
-        _mode.SelectedIndex switch { 1 => SearchMode.Extended, 2 => SearchMode.Regex, _ => SearchMode.Normal });
+        _mode.Selected switch { 1 => SearchMode.Extended, 2 => SearchMode.Regex, _ => SearchMode.Normal });
 
     public FileSearchOptions FileOptions => new(Directory, _include.Text ?? "*.*", _exclude.Text ?? "", _recursive.IsChecked == true, _hidden.IsChecked == true, InBinary);
 
@@ -171,7 +194,7 @@ public sealed class FindWindow : Window
         FindText = options.Pattern;
         _matchCase.IsChecked = options.MatchCase;
         _wholeWord.IsChecked = options.WholeWord;
-        _mode.SelectedIndex = options.Mode switch { SearchMode.Extended => 1, SearchMode.Regex => 2, _ => 0 };
+        _mode.Selected = options.Mode switch { SearchMode.Extended => 1, SearchMode.Regex => 2, _ => 0 };
     }
 
     public void ShowMessage(string text) => _message.Text = text;
@@ -225,5 +248,44 @@ public sealed class FindWindow : Window
         if (action is not FindAction.Cancel && string.IsNullOrEmpty(FindText)) { FocusFind(); return; }
         Remember();
         ActionRequested?.Invoke(action);
+    }
+}
+
+/// <summary>A few choices side by side, all in sight (a drop-down list hid them); the arrow keys go between them.</summary>
+internal sealed class RadioRow : StackPanel
+{
+    private readonly RadioButton[] _buttons;
+
+    public RadioRow(params string[] keys)
+    {
+        Orientation = Orientation.Horizontal;
+        Spacing = 18;
+        _buttons = [.. keys.Select(k => new RadioButton { Content = Loc.T(k) })];
+        foreach (var b in _buttons)
+        {
+            b.IsCheckedChanged += (_, _) => { if (b.IsChecked == true) SelectedChanged?.Invoke(); };
+            Children.Add(b);
+        }
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            int step = e.Key switch { Key.Left or Key.Up => -1, Key.Right or Key.Down => 1, _ => 0 };
+            if (step == 0 || e.KeyModifiers != KeyModifiers.None) return;
+            Selected = Math.Clamp(Selected + step, 0, _buttons.Length - 1);
+            _buttons[Selected].Focus(NavigationMethod.Directional);
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+    }
+
+    public event Action? SelectedChanged;
+
+    public int Selected
+    {
+        get => Math.Max(0, Array.FindIndex(_buttons, b => b.IsChecked == true));
+        set
+        {
+            _buttons[value].IsChecked = true;
+            // Said, not left to the group: it works only in a window that is shown.
+            for (int i = 0; i < _buttons.Length; i++) if (i != value) _buttons[i].IsChecked = false;
+        }
     }
 }
