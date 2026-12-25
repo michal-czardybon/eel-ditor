@@ -136,6 +136,73 @@ public class SearchLookTests
     }
 
     [AvaloniaFact]
+    public void ReplaceAll_WithItsFieldHidden_ShowsTheField_AndChangesNothing()
+    {
+        // Alt+A in the bar opened with Ctrl+F replaced every match with the hidden (empty) text: it deleted them.
+        var w = Open();
+        var doc = New(w, "cat and cat");
+        var bar = Bar(w, "cat");
+        Press(w, Key.A, RawInputModifiers.Alt);
+        Assert.Equal("cat and cat", doc.Document.Text);
+        Assert.True(bar.ReplaceVisible);
+        bar.ReplaceText = "dog";
+        Press(w, Key.A, RawInputModifiers.Alt);
+        Assert.Equal("dog and dog", doc.Document.Text);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void AltGrLetters_InTheFindBar_AreText_NotItsShortcuts()
+    {
+        // AltGr is Ctrl+Alt on Windows: "ą" typed in the bar ran Replace all, "ć", "ę" and "ź" flipped the options.
+        var w = Open();
+        var doc = New(w, "cat and cat");
+        var bar = Bar(w, "cat");
+        bar.ReplaceVisible = true;
+        bar.ReplaceText = "dog";
+        bar.FocusFind();
+        var options = bar.Options;
+        foreach (var (key, letter) in new[] { (Key.A, "ą"), (Key.C, "ć"), (Key.E, "ę"), (Key.X, "ź") })
+        {
+            var e = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = KeyModifiers.Control | KeyModifiers.Alt, KeySymbol = letter };
+            ((InputElement)w.FocusManager!.GetFocusedElement()!).RaiseEvent(e);
+            Jobs();
+            Assert.False(e.Handled, letter);
+        }
+        Assert.Equal("cat and cat", doc.Document.Text);
+        Assert.Equal(options, bar.Options);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheFilesWindow_HasTheAltKeysOfTheFindBar()
+    {
+        var w = Open();
+        var doc = New(w, "cat and cat");
+        w.RunCommand("search.findInFiles");
+        Jobs();
+        var dlg = w.OwnedWindows.OfType<FindWindow>().Single();
+        dlg.Scope = FilesScope.CurrentDocument;
+        dlg.FindText = "cat";
+        dlg.GetVisualDescendants().OfType<AutoCompleteBox>().Last().Text = "dog";
+        Press(dlg, Key.C, RawInputModifiers.Alt);
+        Press(dlg, Key.W, RawInputModifiers.Alt);
+        Press(dlg, Key.E, RawInputModifiers.Alt);
+        Assert.Equal(new EelDitor.Core.Search.SearchOptions("cat", true, true, EelDitor.Core.Search.SearchMode.Regex), dlg.Options);
+        Press(dlg, Key.X, RawInputModifiers.Alt);
+        Assert.Equal(EelDitor.Core.Search.SearchMode.Extended, dlg.Options.Mode);
+        Press(dlg, Key.X, RawInputModifiers.Alt);
+        Assert.Equal(EelDitor.Core.Search.SearchMode.Normal, dlg.Options.Mode);
+        Press(dlg, Key.Enter, RawInputModifiers.Alt);
+        Assert.Equal(2, w.ResultsControl!.Current!.HitCount);
+        Press(dlg, Key.A, RawInputModifiers.Alt | RawInputModifiers.Control); // AltGr
+        Assert.Equal("cat and cat", doc.Document.Text);
+        Press(dlg, Key.A, RawInputModifiers.Alt);
+        Assert.Equal("dog and dog", doc.Document.Text);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void TheFoldArrow_HasOneSize_FoldedAndUnfolded()
     {
         var w = Open();

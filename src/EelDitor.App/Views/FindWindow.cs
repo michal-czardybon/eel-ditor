@@ -99,6 +99,10 @@ public sealed class FindWindow : Window
             Grid.SetRow(boxes[i], i % 2);
             checks.Children.Add(boxes[i]);
         }
+        ToolTip.SetTip(_matchCase, Loc.T("Find.MatchCase") + " (Alt+C)");
+        ToolTip.SetTip(_wholeWord, Loc.T("Find.WholeWord") + " (Alt+W)");
+        _mode.SetTip(1, Loc.T("Find.ModeExtended") + " (Alt+X)");
+        _mode.SetTip(2, Loc.T("Find.ModeRegex") + " (Alt+E)");
         ToolTip.SetTip(_confidential, Loc.T("Find.InConfidentialTip"));
         ToolTip.SetTip(_binary, Loc.T("Find.InBinaryTip"));
         Field("", checks);
@@ -106,15 +110,16 @@ public sealed class FindWindow : Window
         _folderOnly.Add(_hidden);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
-        void B(string key, FindAction action, bool accent = false)
+        void B(string key, FindAction action, bool accent = false, string? gesture = null)
         {
             var b = new Button { Content = Loc.T(key), Padding = new Thickness(12, 4) };
             if (accent) b.Classes.Add("accent");
             b.Click += (_, _) => Raise(action);
+            if (gesture is not null) ToolTip.SetTip(b, $"{Loc.T(key)} ({gesture})");
             buttons.Children.Add(b);
         }
-        B("Find.FindAll", FindAction.FindAll, accent: true);
-        B("Find.ReplaceAll", FindAction.ReplaceAll);
+        B("Find.FindAll", FindAction.FindAll, accent: true, gesture: "Enter, Alt+Enter");
+        B("Find.ReplaceAll", FindAction.ReplaceAll, gesture: "Alt+A");
         B("Find.Cancel", FindAction.Cancel);
         var close = new Button { Content = Loc.T("Button.Close"), Padding = new Thickness(12, 4) };
         close.Click += (_, _) => Hide();
@@ -145,6 +150,7 @@ public sealed class FindWindow : Window
             MinWidth = Math.Max(MinWidth, Math.Ceiling(labels + widest) + 2 * Edge);
             if (Width < MinWidth) Width = MinWidth;
         };
+        AddHandler(KeyDownEvent, (_, e) => { if (HandleAltKey(e)) e.Handled = true; }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { Hide(); e.Handled = true; }
@@ -243,6 +249,22 @@ public sealed class FindWindow : Window
         _confidential.IsEnabled = _binary.IsEnabled = Scope != FilesScope.CurrentDocument;
     }
 
+    /// <summary>The Alt keys of the find bar do the same here.</summary>
+    private bool HandleAltKey(KeyEventArgs e)
+    {
+        if (!KeyMap.IsAltShortcut(e)) return false;
+        switch (e.Key)
+        {
+            case Key.C: _matchCase.IsChecked = _matchCase.IsChecked != true; return true;
+            case Key.W: _wholeWord.IsChecked = _wholeWord.IsChecked != true; return true;
+            case Key.X: _mode.Selected = _mode.Selected == 1 ? 0 : 1; return true;
+            case Key.E: _mode.Selected = _mode.Selected == 2 ? 0 : 2; return true;
+            case Key.A: Raise(FindAction.ReplaceAll); return true;
+            case Key.Enter: Raise(FindAction.FindAll); return true;
+        }
+        return false;
+    }
+
     private void Raise(FindAction action)
     {
         if (action is not FindAction.Cancel && string.IsNullOrEmpty(FindText)) { FocusFind(); return; }
@@ -277,6 +299,8 @@ internal sealed class RadioRow : StackPanel
     }
 
     public event Action? SelectedChanged;
+
+    public void SetTip(int index, string text) => ToolTip.SetTip(_buttons[index], text);
 
     public int Selected
     {

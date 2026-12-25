@@ -59,7 +59,7 @@ public sealed class KeyMap
     public bool Handle(KeyEventArgs e, Func<AppCommand, bool>? allowed = null)
     {
         bool Can(AppCommand c) => (allowed?.Invoke(c) ?? true) && (c.CanExecute?.Invoke() ?? true);
-        if (IsAltGrText(e) || IsOptionText(e)) return false;
+        if (IsAltGrText(e) || IsAltGrHeld(e) || IsOptionText(e)) return false;
         if (e.Key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt
             or Key.LWin or Key.RWin) return false;
 
@@ -112,11 +112,29 @@ public sealed class KeyMap
     }
 
     /// <summary>
+    /// The key is pressed with AltGr itself (the right Alt of a layout that types with it), also one that types nothing:
+    /// Backspace pressed right after "ą", with AltGr not released yet, deleted a table row (Ctrl+Alt+Backspace). The left
+    /// Ctrl and Alt still make such a shortcut.
+    /// </summary>
+    public static bool IsAltGrHeld(KeyEventArgs e) =>
+        e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.KeyModifiers.HasFlag(KeyModifiers.Alt) && AltGrIsDown();
+
+    /// <summary>Asks Windows, whose modifiers do not tell AltGr from Ctrl+Alt (tests replace it).</summary>
+    internal static Func<bool> AltGrIsDown { get; set; } = WindowsKeyboard.AltGrIsDown;
+
+    /// <summary>
     /// Option is macOS's AltGr: Option (+ Shift) + a key types a character in nearly every layout (Polish ż ć ę, US
     /// Ω ≈ ç), so there it is text, never an Alt shortcut (user's report: Option+Z ran a command instead of typing ż).
     /// Option with a key that types nothing (arrows, Enter) is still a shortcut.
     /// </summary>
     public static bool IsOptionText(KeyEventArgs e) => IsOptionText(e, OperatingSystem.IsMacOS());
+
+    /// <summary>
+    /// Alt held for a shortcut of a search form (Alt+A: Replace all). Not AltGr, which Windows reports as Ctrl+Alt: "ą" typed
+    /// in the find bar replaced every match, and "ć", "ę", "ź" flipped its options.
+    /// </summary>
+    public static bool IsAltShortcut(KeyEventArgs e) =>
+        e.KeyModifiers.HasFlag(KeyModifiers.Alt) && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) == 0 && !IsOptionText(e);
 
     internal static bool IsOptionText(KeyEventArgs e, bool macOS) =>
         macOS && e.KeyModifiers.HasFlag(KeyModifiers.Alt)
@@ -171,6 +189,18 @@ internal static unsafe partial class WindowsKeyboard
             return false;
         }
     }
+
+    /// <summary>The right Alt is held, in a layout where it types characters (in the US one it is an ordinary Alt).</summary>
+    public static bool AltGrIsDown()
+    {
+        if (!OperatingSystem.IsWindows() || GetKeyState(0xA5) >= 0) return false; // VK_RMENU
+        for (var key = Key.A; key <= Key.Z; key++) if (TypesCharacterWithAltGr(key, shift: false)) return true;
+        for (var key = Key.D0; key <= Key.D9; key++) if (TypesCharacterWithAltGr(key, shift: false)) return true;
+        return false;
+    }
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    private static partial short GetKeyState(int key);
 
     [System.Runtime.InteropServices.LibraryImport("user32.dll")]
     private static partial IntPtr GetKeyboardLayout(uint thread);

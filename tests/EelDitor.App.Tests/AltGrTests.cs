@@ -113,6 +113,29 @@ public class AltGrTests
         Assert.False(KeyMap.IsAltGrText(new KeyEventArgs { Key = Key.L, KeyModifiers = KeyModifiers.Control, KeySymbol = "\f" }));
     }
 
+    [Fact]
+    public void AltGrWithAKeyThatTypesNothing_IsNoShortcutEither_ButTheLeftCtrlAndAltAre()
+    {
+        // "ą" and at once Backspace, with AltGr still down, deleted a table row (Ctrl+Alt+Backspace).
+        var before = KeyMap.AltGrIsDown;
+        try
+        {
+            int ran = 0;
+            var map = new KeyMap();
+            map.Register(new AppCommand { Id = "test", LabelKey = "test", Execute = () => ran++, Gestures = ["Ctrl+Alt+Back", "Ctrl+Alt+Left"] });
+            KeyEventArgs Key_(Key key) => new() { Key = key, KeyModifiers = KeyModifiers.Control | KeyModifiers.Alt };
+            KeyMap.AltGrIsDown = () => true;
+            Assert.False(map.Handle(Key_(Key.Back)));
+            Assert.False(map.Handle(Key_(Key.Left)));
+            Assert.Equal(0, ran);
+            KeyMap.AltGrIsDown = () => false;
+            Assert.True(map.Handle(Key_(Key.Back)));
+            Assert.Equal(1, ran);
+        }
+        finally { KeyMap.AltGrIsDown = before; }
+        Assert.False(WindowsKeyboard.AltGrIsDown()); // asking the system works, and nobody holds it
+    }
+
     [AvaloniaFact]
     public void OnMacOS_OptionWithALetter_IsText_NotAShortcut()
     {

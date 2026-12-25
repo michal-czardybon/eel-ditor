@@ -228,7 +228,7 @@ public sealed class FindBar : Border
         bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if (e.KeyModifiers.HasFlag(KeyModifiers.Alt))
         {
-            if (KeyMap.IsOptionText(e)) return false; // macOS: Option+letter types (ż, ć), it does not flip an option
+            if (!KeyMap.IsAltShortcut(e)) return false; // AltGr (macOS: Option) + letter types ż, ć
 
             switch (e.Key)
             {

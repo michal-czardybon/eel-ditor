@@ -1109,7 +1109,9 @@ diff-friendly mode.
   with Visual Studio-style two-step chords supported.
 - **AltGr always types.** On Windows AltGr = Ctrl+Alt; when Ctrl+Alt+key produces a character in the current layout,
   the character is typed and no shortcut fires (`KeyMap.IsAltGrText`). Commands therefore have non-Ctrl+Alt shortcuts
-  (Ctrl+Shift+…, F-keys); Ctrl+Alt remains only as an alias and for non-character keys (arrows, Backspace, Delete).
+  (Ctrl+Shift+…, F-keys); Ctrl+Alt remains only as an alias and for non-character keys (arrows, Backspace, Delete), and
+  only from the left Ctrl and Alt: with AltGr itself held (`KeyMap.IsAltGrHeld`) no shortcut fires at all. **Why:** "ą" and
+  at once Backspace deleted a table row. New code that looks at Alt asks `KeyMap` (`IsAltShortcut`), not the modifier.
 - **macOS: Cmd for Ctrl, the menu at the top, Finder** (a macOS user's report; `Shortcuts`, `MacMenu`). The commands
   are written with Ctrl and on macOS every Ctrl in them is Cmd (also in the menus and the shortcuts list, shown as
   ⌘ ⌥ ⇧), so there is one list of shortcuts, not two that drift apart; moving and deleting by words and copying a
@@ -1201,6 +1203,10 @@ diff-friendly mode.
 - **"Find and replace in files"**: where to look is the first row, since it decides what the rest means; it and the mode
   are radio buttons (all choices in sight). The window is as wide as its rows need in the language used. What the search
   says goes into a box of fixed height under the buttons, so the window does not jump; the text can be copied.
+- **Alt keys of the search forms** (Alt+A Replace all, as in Visual Studio and Notepad++; Alt+Enter Find all; Alt+C / W / E / X
+  the options) are the same in the bar and in the files window (`KeyMap.IsAltShortcut`: never AltGr). Replace all with the
+  replacement field hidden only shows the field. **Why:** it replaced with the hidden, usually empty text, and "ą" typed
+  in the bar ran it too.
 - **Empty matches** (`^`, `$`) are counted, found and replaced one by one, as Replace All replaces them (the bar said "No
   results"). The editor selects "\r\n" only whole: a match of its "\n" alone is remembered beside the selection
   (`_searchMatch`), or Replace never took it for a match.

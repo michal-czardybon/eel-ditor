@@ -15,6 +15,9 @@
 - **CHANGED:** "Look in: Selection" in the find bar is off when nothing is selected.
 - **FIXED:** The arrows and the ✕ in the document's header stand in one line and have one size, and so does the fold arrow of the find bar, folded or not.
 - **FIXED:** When the text typed in the find bar is not found, the match of the text typed before no longer stays marked.
+- **FIXED:** Typing ą in the find bar (AltGr+A) ran Replace all, and ć, ę, ź switched its options instead of being typed. Alt+A in the bar opened with Ctrl+F deleted every match: now it shows the replacement field first.
+- **FIXED:** AltGr with a key that types nothing (Backspace or an arrow pressed right after ą) ran Ctrl+Alt shortcuts: in a table it deleted the row or added a column.
+- **NEW:** The Alt shortcuts of the find bar work in "Find and replace in files" too: Alt+A replaces all, Alt+Enter finds all, Alt+C, W, E and X switch the options.
 - **NEW:** Up and Down in the find bar bring back what you searched for (or replaced with) before.
 - **NEW:** Replace all in files and in all open documents first shows every match with what it becomes; uncheck those (or whole files) you want to keep.
 - **NEW:** The find bar says when the search went past the end and on from the beginning (or the other way).

@@ -376,6 +376,8 @@ public partial class MainWindow
     private async Task ReplaceAllFromBarAsync()
     {
         if (!CanReplaceInSearchEditor || _findBar is null || _findBar.FindText.Length == 0) return;
+        // Never with a replacement out of sight: Alt+A in the bar opened to find deleted every match.
+        if (!_findBar.ReplaceVisible) { _findBar.ReplaceVisible = true; _findBar.FocusFind(replace: true); return; }
         var options = _findBar.Options;
         try { options.ToRegex(); } catch (ArgumentException) { return; }
         RememberBarTexts(replacement: true);
