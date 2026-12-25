@@ -13,6 +13,7 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        if (Shortcuts.IsMac) Avalonia.Controls.NativeMenu.SetMenu(this, MacMenu.ProgramMenu());
         Editor.MarkdownParagraphs.Register();
     }
 

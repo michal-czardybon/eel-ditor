@@ -1111,7 +1111,10 @@ diff-friendly mode.
   dragged selection use Option there, as Mac programs do. Ctrl+Tab stays Ctrl (Cmd+Tab is the system's). The window's
   menu is hidden and mirrored into the bar at the top of the screen: one menu built once, whose native items click
   the window's items and are built again from them before they open (states, encodings, recent files); About and
-  Settings are in the program's menu. Files opened from Finder come as an activation (`App.FinderFiles`), not as
+  Settings are in the program's menu, set in `App.Initialize`, before Avalonia makes its own. macOS takes a shortcut
+  from the menu before the window sees the key, and not from a disabled item, so items with a shortcut are enabled
+  while their menu is closed (Find stayed disabled from the start, and the text went into the document: user's report);
+  in a text box the menu's clipboard and undo act on the box and the editor's commands do nothing (`DoneInTextBox`). Files opened from Finder come as an activation (`App.FinderFiles`), not as
   arguments; the bundle declares text and any file in `CFBundleDocumentTypes` for Open With. Untested on a Mac by us:
   the reporter tests it.
 - **Option types on macOS** (macOS's AltGr): Option (+ Shift) + a key that gives a character (ż, ć, Ω) is text, never

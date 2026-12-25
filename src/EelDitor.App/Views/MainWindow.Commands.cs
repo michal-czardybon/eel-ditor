@@ -561,6 +561,7 @@ public partial class MainWindow
     {
         var cmd = _commands[id];
         var item = new MenuItem { Header = cmd.Label };
+        _menuCommands.Add(item, cmd);
         if (cmd.TooltipKey is { } tip) ToolTip.SetTip(item, Loc.T(tip));
         if (cmd.CanExecute is not null)
         {
@@ -598,27 +599,36 @@ public partial class MainWindow
     private static Separator Sep() => new();
 
     /// <summary>
-    /// macOS: the menu in the bar at the top of the screen (a mirror of the window's menu, which is hidden), and About
-    /// and Settings in the program's menu, where Mac programs have them.
+    /// macOS: the menu in the bar at the top of the screen, a mirror of the window's menu, which is hidden (the
+    /// program's own menu: <see cref="MacMenu.ProgramMenu"/>).
     /// </summary>
     private void UseMacMenu()
     {
-        NativeMenu.SetMenu(this, MacMenu.Mirror(MainMenu));
+        NativeMenu.SetMenu(this, MacMenu.Mirror(MainMenu, item => _menuCommands.TryGetValue(item, out var cmd) && DoneInTextBox(cmd.Id)));
         MainMenu.IsVisible = false;
-        if (Avalonia.Application.Current is not { } app || NativeMenu.GetMenu(app) is not null) return;
-        var programMenu = new NativeMenu();
-        foreach (var id in new[] { "help.about", "settings.open" })
+    }
+
+    /// <summary>The commands of the menu items (<see cref="Item"/>).</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<MenuItem, AppCommand> _menuCommands = [];
+
+    /// <summary>
+    /// macOS runs a shortcut from its menu, before the window's keys: in a text box (the find bar, the filter) Cmd+X
+    /// would cut from the document behind it and Cmd+D duplicate its line. As with the keys elsewhere
+    /// (<see cref="ActsOnTheEditorsText"/>), the clipboard and undo act in the box, the editor's other commands not at all.
+    /// </summary>
+    private bool DoneInTextBox(string id)
+    {
+        if (FocusManager?.GetFocusedElement() is not TextBox box) return false;
+        switch (id)
         {
-            var cmd = _commands[id];
-            var item = new NativeMenuItem(cmd.Label);
-            if (cmd.GestureText is { } g && !g.Contains(','))
-                try { item.Gesture = Shortcuts.ForSystem(KeyGesture.Parse(g)); } catch (ArgumentException) { }
-            // The program's menu is one for all windows: the command runs in the active one.
-            item.Click += (_, _) => ((app.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?
-                .Windows.OfType<MainWindow>().OrderByDescending(w => w.IsActive).FirstOrDefault() ?? this).RunCommand(id);
-            programMenu.Add(item);
+            case "edit.cut": box.Cut(); return true;
+            case "edit.copy": box.Copy(); return true;
+            case "edit.paste" or "edit.pastePlain": box.Paste(); return true;
+            case "edit.selectAll": box.SelectAll(); return true;
+            case "edit.undo": box.Undo(); return true;
+            case "edit.redo": box.Redo(); return true;
+            default: return ActsOnTheEditorsText(id);
         }
-        NativeMenu.SetMenu(app, programMenu);
     }
 
     private void BuildMenu()

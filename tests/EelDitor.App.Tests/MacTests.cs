@@ -104,10 +104,95 @@ public class MacTests
             ((INativeMenuItemExporterEventsImplBridge)duplicate).RaiseClicked();
             Pump(50);
             Assert.Equal("one\none\n", doc.Document.Text);
-            // About and Settings are in the program's menu.
-            var program = NativeMenu.GetMenu(Avalonia.Application.Current!);
-            Assert.Contains(program!.Items.OfType<NativeMenuItem>(), i => i.Header == Loc.T("Menu.Help.About"));
             doc.Document.UndoStack.MarkAsOriginalFile();
+            w.Close();
+        }
+        finally { Shortcuts.MacForTests = previous; }
+    }
+
+    [AvaloniaFact]
+    public void OnMacOS_TheProgramsMenu_IsThereBeforeAvaloniaMakesItsOwn()
+    {
+        // Reported by a macOS user: "About Avalonia". Avalonia makes a menu right after App.Initialize if there is none.
+        bool? previous = Shortcuts.MacForTests;
+        Shortcuts.MacForTests = true;
+        try
+        {
+            var app = new App();
+            app.Initialize();
+            Assert.Equal("Eel-ditor", app.Name);
+            Assert.Equal([Loc.T("Menu.Help.About").Replace("_", ""), Loc.T("Menu.Settings.Open").Replace("_", "")],
+                NativeMenu.GetMenu(app)!.Items.OfType<NativeMenuItem>().Select(i => i.Header));
+        }
+        finally { Shortcuts.MacForTests = previous; }
+    }
+
+    private static IEnumerable<NativeMenuItem> Leaves(NativeMenu menu) => menu.Items.OfType<NativeMenuItem>()
+        .SelectMany(i => i.Menu is { } sub ? Leaves(sub) : [i]);
+
+    /// <summary>What macOS does with a shortcut: the enabled menu item with it is chosen, and the window does not see the key.</summary>
+    private static void Shortcut(MainWindow w, Key key, KeyModifiers more = KeyModifiers.None)
+    {
+        var item = Leaves(NativeMenu.GetMenu(w)!).Single(i => new KeyGesture(key, KeyModifiers.Meta | more).Equals(i.Gesture));
+        Assert.True(item.IsEnabled, item.Header);
+        ((INativeMenuItemExporterEventsImplBridge)item).RaiseClicked();
+        Pump(30);
+    }
+
+    [AvaloniaFact]
+    public void OnMacOS_AShortcutWorks_BeforeItsMenuIsOpened_AndAfterItWasOpenedWithTheItemDisabled()
+    {
+        // Reported by a macOS user: Cmd+F and typing put the text into the document. Find was disabled in the menu at
+        // the top since the start (no document yet), until the Search menu was opened.
+        bool? previous = Shortcuts.MacForTests;
+        Shortcuts.MacForTests = true;
+        try
+        {
+            var (w, doc) = Open("a.txt", "one\n");
+            w.Editor.TextArea.Focus();
+            Assert.All(Leaves(NativeMenu.GetMenu(w)!).Where(i => i.Gesture is not null), i => Assert.True(i.IsEnabled, i.Header));
+            Shortcut(w, Key.F);
+            w.KeyTextInput("two");
+            Pump(30);
+            Assert.Equal("two", w.FindBarControl!.FindText);
+            Assert.Equal("one\n", doc.Document.Text);
+
+            // An open menu shows what can run; closed again, its shortcuts work.
+            var edit = NativeMenu.GetMenu(w)!.Items.OfType<NativeMenuItem>().Single(i => i.Header == Loc.T("Menu.Edit")).Menu!;
+            NativeMenuItem Undo() => edit.Items.OfType<NativeMenuItem>().Single(i => i.Gesture is { Key: Key.Z, KeyModifiers: KeyModifiers.Meta });
+            Opening(edit);
+            Assert.False(Undo().IsEnabled);
+            typeof(NativeMenu).GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .Single(m => m.Name.EndsWith("RaiseClosed", StringComparison.Ordinal)).Invoke(edit, null);
+            Assert.True(Undo().IsEnabled);
+            doc.Document.Insert(0, "x");
+            w.Editor.TextArea.Focus();
+            Shortcut(w, Key.Z);
+            Assert.Equal("one\n", doc.Document.Text);
+            w.Close();
+        }
+        finally { Shortcuts.MacForTests = previous; }
+    }
+
+    [AvaloniaFact]
+    public void OnMacOS_ShortcutsInATextBox_ActOnTheBox_NotOnTheDocument()
+    {
+        bool? previous = Shortcuts.MacForTests;
+        Shortcuts.MacForTests = true;
+        try
+        {
+            var (w, doc) = Open("a.txt", "one\n");
+            w.Editor.TextArea.Focus();
+            Shortcut(w, Key.F);
+            w.KeyTextInput("two");
+            Pump(30);
+            Shortcut(w, Key.D);                             // Duplicate line: not from a text box
+            Shortcut(w, Key.A);
+            Shortcut(w, Key.X);
+            Assert.Equal("", w.FindBarControl!.FindText);
+            Shortcut(w, Key.V);
+            Assert.Equal("two", w.FindBarControl!.FindText);
+            Assert.Equal("one\n", doc.Document.Text);
             w.Close();
         }
         finally { Shortcuts.MacForTests = previous; }
