@@ -752,6 +752,16 @@ public partial class MainWindow
         }
     }
 
+    private void TypeIntoCurrentGridCell(string text)
+    {
+        if (!_settings.TypeToEditTableCell || Editor.IsReadOnly || text.Length == 0 || char.IsControl(text[0])) return;
+        if (_markdown is not { TablesAsGrid: true, CurrentCell: { } current }) return;
+        EditTableCell(current.Line, current.Cell);
+        if (CellEditor is not { } cell) return;
+        cell.Document.Replace(0, cell.Document.TextLength, text);
+        cell.CaretOffset = cell.Document.TextLength;
+    }
+
     private bool EnterGridFromAdjacentLine(MarkdownView view, Key key)
     {
         if (key is not (Key.Up or Key.Down) || Editor.SelectionLength > 0) return false;

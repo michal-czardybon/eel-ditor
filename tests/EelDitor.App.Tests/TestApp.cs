@@ -15,6 +15,7 @@ public sealed class TestApp : Application
         Styles.Add(new StyleInclude(new Uri("avares://EelDitor.App.Tests")) { Source = new Uri("avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml") });
         Styles.Add(new StyleInclude(new Uri("avares://EelDitor.App.Tests")) { Source = new Uri("avares://EelDitor/Views/Styles.axaml") });
         EelDitor.App.Services.Loc.Load("pl");
+        EelDitor.App.Services.Shortcuts.MacForTests = false;
         EelDitor.App.Editor.MarkdownParagraphs.Register();
     }
 

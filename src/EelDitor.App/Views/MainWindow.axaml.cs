@@ -630,6 +630,7 @@ public partial class MainWindow : Window
         view.TextModeCellRanges = () => _tableSelection?.Ranges ?? [];
         view.LinkActivated += url => _ = OpenLinkAsync(url, doc);
         view.CellEditRequested += EditTableCell;
+        view.GridTextTyped += TypeIntoCurrentGridCell;
         if (csv is not null) view.ModelChanged += (_, _) => OnCsvModelChanged(view);
         return view;
     }

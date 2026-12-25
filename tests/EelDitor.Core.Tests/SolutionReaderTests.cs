@@ -63,6 +63,10 @@ public class SolutionReaderTests
         var slnx = SolutionReader.Read(Path.Combine(dir, "S.slnx"));
         Assert.DoesNotContain("readme.md", Shape(slnx));
         Assert.All(slnx.Children, c => Assert.Null(c.Path));
+        Assert.True(FolderFiles.OnAnotherComputer("//server-a/share/a.cs", "/tmp/work"));
+        Assert.True(FolderFiles.OnAnotherComputer(@"\\server-a\share\a.cs", "/tmp/work"));
+        Assert.True(FolderFiles.OnAnotherComputer("//server-a/share/a.cs", "//server-b/share/dir"));
+        Assert.False(FolderFiles.OnAnotherComputer("//server-a/share/a.cs", "//SERVER-A/share/dir"));
     }
 
     [Fact]

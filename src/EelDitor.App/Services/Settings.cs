@@ -29,6 +29,8 @@ public sealed class AppSettings
     public bool HighlightCurrentLine { get; set; } = true;
     public bool AutoReloadUnmodified { get; set; } = true;
     public bool MarkdownRaw { get; set; }
+    /// <summary>Off by default: typing on a selected table cell starts editing it (replacing its text, one undo step).</summary>
+    public bool TypeToEditTableCell { get; set; }
     public bool DiffSyncScroll { get; set; } = true;
 
     /// <summary>How large images in Markdown are drawn (View → Images).</summary>

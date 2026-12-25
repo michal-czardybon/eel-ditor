@@ -7,7 +7,7 @@ public class SingleInstanceTests
     [Fact]
     public async Task SecondStart_HandsItsFilesToTheRunningInstance()
     {
-        string pipe = "EelDitorTest-" + Guid.NewGuid().ToString("N");
+        string pipe = "EelT-" + Guid.NewGuid().ToString("N")[..12];
         using var stop = new CancellationTokenSource();
         var received = new TaskCompletionSource<string[]>();
         SingleInstance.Listen(files => received.TrySetResult(files), stop.Token, pipe);
@@ -29,7 +29,7 @@ public class SingleInstanceTests
     {
         // One synchronous read without a time limit on the only pipe instance: a start that connected and sent
         // nothing (hung, a debugger) made every later start wait 3 s and open a window of its own.
-        string pipe = "EelDitorTest-" + Guid.NewGuid().ToString("N");
+        string pipe = "EelT-" + Guid.NewGuid().ToString("N")[..12];
         using var stop = new CancellationTokenSource();
         var received = new TaskCompletionSource<string[]>();
         SingleInstance.Listen(files => received.TrySetResult(files), stop.Token, pipe);

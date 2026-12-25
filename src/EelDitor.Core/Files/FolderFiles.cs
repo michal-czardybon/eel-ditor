@@ -82,10 +82,17 @@ public static class FolderFiles
     /// connects to it as soon as it is looked at and offers the user's sign-in (NTLM), so a file from anywhere naming
     /// one could make the editor send it anywhere. A path on the share the base itself is on is not another computer.
     /// </summary>
+    private static string? UncRoot(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        if (!path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith("//", StringComparison.Ordinal)) return null;
+        string[] parts = path[2..].Split(['\\', '/'], 3, StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2 ? parts[0] + "/" + parts[1] : null;
+    }
+
     public static bool OnAnotherComputer(string fullPath, string? baseDirectory) =>
-        (fullPath.StartsWith(@"\\", StringComparison.Ordinal) || fullPath.StartsWith("//", StringComparison.Ordinal))
-        && !(baseDirectory is not null
-             && string.Equals(Path.GetPathRoot(fullPath), Path.GetPathRoot(baseDirectory), StringComparison.OrdinalIgnoreCase));
+        UncRoot(fullPath) is { } root
+        && !string.Equals(root, UncRoot(baseDirectory), StringComparison.OrdinalIgnoreCase);
 
     public static StringComparer PathComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 }

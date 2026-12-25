@@ -8,6 +8,3 @@ allow it in System Settings > Privacy & Security ("Open Anyway"), or run in Term
 
 The program is self-contained: no .NET runtime is needed. Settings are in ~/Library/Application Support/Eel-ditor.
 Git features use the git command; PDF export uses Chrome, Edge or Chromium (if installed).
-
-Known limits: shortcuts use Ctrl (as on Windows), not Cmd; open files from the program (Ctrl+O, drag and drop) or
-with: open -a Eel-ditor --args /path/to/file   (double click in Finder is not connected yet).

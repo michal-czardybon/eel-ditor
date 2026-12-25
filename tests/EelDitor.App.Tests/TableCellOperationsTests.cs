@@ -1058,4 +1058,26 @@ public class TableCellOperationsTests
         Assert.Equal((3, 1), View(w).CurrentCell);
         CloseEditor(w);
     }
+
+    [AvaloniaFact]
+    public void TypingOnASelectedGridCell_StartsEditingOnlyWhenTypeToEditTableCellIsEnabled()
+    {
+        const string source = "| a | b |\n|---|---|\n| jeden | dwa |\n";
+        var (w, doc) = Open(source, wrap: true);
+        CaretIn(w, doc, 3, "dwa");
+        w.Editor.TextArea.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "x" });
+        Settle();
+        Assert.Null(w.CellEditor);
+        Assert.Equal(source, doc.Document.Text);
+
+        w.Settings.TypeToEditTableCell = true;
+        w.Editor.TextArea.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "x" });
+        Settle();
+        Assert.NotNull(w.CellEditor);
+        Assert.Equal("x", w.CellEditor!.Text);
+        Assert.Equal("| jeden | x |", Line(doc, 3));
+        CloseEditor(w);
+        doc.Document.UndoStack.Undo();
+        Assert.Equal(source, doc.Document.Text);
+    }
 }

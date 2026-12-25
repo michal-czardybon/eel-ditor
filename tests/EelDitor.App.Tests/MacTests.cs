@@ -54,6 +54,7 @@ public class MacTests
     [AvaloniaFact]
     public void OnMacOS_TheCommandsAreCmd_NotCtrl()
     {
+        bool? previous = Shortcuts.MacForTests;
         Shortcuts.MacForTests = true;
         try
         {
@@ -70,13 +71,19 @@ public class MacTests
             doc.Document.UndoStack.MarkAsOriginalFile();
             w.Close();
         }
-        finally { Shortcuts.MacForTests = null; }
-        Assert.Equal("Ctrl+Shift+V", ShortcutsPopup.Pretty("Ctrl+Shift+V"));
+        finally { Shortcuts.MacForTests = previous; }
+        Shortcuts.MacForTests = false;
+        try
+        {
+            Assert.Equal("Ctrl+Shift+V", ShortcutsPopup.Pretty("Ctrl+Shift+V"));
+        }
+        finally { Shortcuts.MacForTests = previous; }
     }
 
     [AvaloniaFact]
     public void OnMacOS_TheMenuIsInTheBarAtTheTop_AndItsItemsRunTheCommands()
     {
+        bool? previous = Shortcuts.MacForTests;
         Shortcuts.MacForTests = true;
         try
         {
@@ -103,12 +110,13 @@ public class MacTests
             doc.Document.UndoStack.MarkAsOriginalFile();
             w.Close();
         }
-        finally { Shortcuts.MacForTests = null; }
+        finally { Shortcuts.MacForTests = previous; }
     }
 
     [AvaloniaFact]
     public void OnMacOS_CmdAlone_KeepsASelectionOfCells_ForCmdC()
     {
+        bool? previous = Shortcuts.MacForTests;
         Shortcuts.MacForTests = true;
         try
         {
@@ -121,7 +129,7 @@ public class MacTests
             Assert.True(grid.HasSelection);
             w.Close();
         }
-        finally { Shortcuts.MacForTests = null; }
+        finally { Shortcuts.MacForTests = previous; }
     }
 
     [Fact]
