@@ -316,7 +316,7 @@ public static class SolutionReader
     {
         try
         {
-            if (FolderFiles.OnAnotherComputer(relative, dir)) return null;
+            if (FolderFiles.OnAnotherComputer(relative, dir)) return null; // before GetFullPath makes // one / (macOS, Linux)
             string full = System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, relative.Replace('\\', System.IO.Path.DirectorySeparatorChar)));
             return FolderFiles.OnAnotherComputer(full, dir) ? null : full;
         }

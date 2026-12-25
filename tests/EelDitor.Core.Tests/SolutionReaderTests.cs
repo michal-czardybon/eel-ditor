@@ -63,11 +63,33 @@ public class SolutionReaderTests
         var slnx = SolutionReader.Read(Path.Combine(dir, "S.slnx"));
         Assert.DoesNotContain("readme.md", Shape(slnx));
         Assert.All(slnx.Children, c => Assert.Null(c.Path));
-        Assert.True(FolderFiles.OnAnotherComputer("//server-a/share/a.cs", "/tmp/work"));
-        Assert.True(FolderFiles.OnAnotherComputer(@"\\server-a\share\a.cs", "/tmp/work"));
-        Assert.True(FolderFiles.OnAnotherComputer("//server-a/share/a.cs", "//server-b/share/dir"));
-        Assert.False(FolderFiles.OnAnotherComputer("//server-a/share/a.cs", "//SERVER-A/share/dir"));
     }
+
+    [Theory] // the same on Windows, macOS and Linux
+    [InlineData("//server-a/share/a.cs", "/tmp/work", true)]
+    [InlineData(@"\\server-a\share\a.cs", "/tmp/work", true)]
+    [InlineData(@"\\server-a\share\a.cs", @"C:\work", true)]
+    [InlineData(@"\/server-a/share/a.cs", @"C:\work", true)]
+    [InlineData("//server-a/share/a.cs", "//server-b/share/dir", true)]
+    [InlineData(@"\\server-a\other\a.cs", @"\\server-a\share\dir", true)]
+    [InlineData(@"\\server-a\share\a.cs", null, true)]
+    // A server without a share is another computer too, and "UNC" of the long form is not a server's share.
+    [InlineData(@"\\server-a", @"C:\work", true)]
+    [InlineData(@"\\server-a\", @"C:\work", true)]
+    [InlineData("//server-a", "/tmp/work", true)]
+    [InlineData(@"\\server-a", @"\\server-a\share", true)]
+    [InlineData(@"\\?\UNC\server-a\share\a.cs", @"C:\work", true)]
+    [InlineData(@"\\?\UNC\server-a\share\a.cs", @"\\?\UNC\server-b\share", true)]
+    [InlineData(@"\\.\UNC\server-a\share\a.cs", @"\\.\UNC\server-b\share", true)]
+    [InlineData(@"\\?\UNC\server-a", @"\\?\UNC\server-b", true)]
+    [InlineData("//server-a/share/a.cs", "//SERVER-A/share/dir", false)]
+    [InlineData(@"\\?\UNC\server-a\share\a.cs", @"\\server-a\share", false)]
+    [InlineData(@"\\?\C:\work\a.cs", @"\\?\C:\work", false)]
+    [InlineData(@"C:\work\a.cs", @"C:\work", false)]
+    [InlineData("/tmp/work/a.cs", "/tmp/work", false)]
+    [InlineData("a.cs", null, false)]
+    public void OnAnotherComputer(string path, string? baseDirectory, bool expected) =>
+        Assert.Equal(expected, FolderFiles.OnAnotherComputer(path, baseDirectory));
 
     [Fact]
     public void AnSdkProject_HasTheFilesOfItsFolder_WithoutBinObjHiddenFoldersAndOtherProjects_ButWithLinkedFiles()

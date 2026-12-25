@@ -4,6 +4,8 @@
 
 - **FIXED:** AltGr pressed and released without a letter (easy in fast typing of ą, ę, ł) moved you to the File menu: the cursor vanished and the next keys were lost. AltGr no longer opens the menu; the left Alt still does.
 - **FIXED:** After switching to another program and back with Alt+Tab (to copy something, for example), the menu bar took the keyboard: the arrow keys went into the menu instead of moving the cursor in the text.
+- **NEW:** Typing in a selected table cell can replace its text, as in a spreadsheet: turn it on in the settings (it is off by default; suggested by a macOS user).
+- **FIXED:** On macOS the program's menu is named "Eel-ditor", not "Avalonia Application" (thanks to marekasf).
 - **NEW:** Up and Down in the find bar bring back what you searched for (or replaced with) before.
 - **NEW:** Replace all in files and in all open documents first shows every match with what it becomes; uncheck those (or whole files) you want to keep.
 - **NEW:** The find bar says when the search went past the end and on from the beginning (or the other way).

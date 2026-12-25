@@ -1080,4 +1080,47 @@ public class TableCellOperationsTests
         doc.Document.UndoStack.Undo();
         Assert.Equal(source, doc.Document.Text);
     }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TypingAWordOnASelectedCell_KeepsItsFirstLetter(bool slowly)
+    {
+        // The cell editor opened with its text selected, so the second letter replaced the first.
+        const string source = "| a | b |\n|---|---|\n| jeden | dwa |\n";
+        var (w, doc) = Open(source, wrap: true);
+        w.Settings.TypeToEditTableCell = true;
+        CaretIn(w, doc, 3, "dwa");
+        w.Editor.TextArea.Focus();
+        foreach (string c in new[] { "x", "ż", "z" })
+        {
+            w.KeyTextInput(c);
+            if (slowly) Settle();
+        }
+        Settle();
+        Assert.Equal("xżz", w.CellEditor!.Text);
+        CloseEditor(w);
+        Assert.Equal("| jeden | xżz |", Line(doc, 3));
+        doc.Document.UndoStack.Undo();
+        Assert.Equal(source, doc.Document.Text);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TypingInASelectedCell_IsAnOptionInTheSettings(bool confirm)
+    {
+        EelDitor.App.Services.SettingsStore.UseDirectory(TestDirs.New());
+        var settings = new EelDitor.App.Services.AppSettings();
+        var dialog = new SettingsWindow(settings);
+        dialog.Show();
+        Settle();
+        var box = dialog.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "TypeToEdit");
+        Assert.False(box.IsChecked);
+        box.IsChecked = true;
+        string button = EelDitor.App.Services.Loc.T(confirm ? "Button.Ok" : "Button.Cancel");
+        dialog.GetVisualDescendants().OfType<Button>().Single(b => button.Equals(b.Content))
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(confirm, settings.TypeToEditTableCell);
+    }
 }

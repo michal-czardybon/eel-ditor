@@ -752,6 +752,10 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// Text typed on a selected grid cell (<see cref="AppSettings.TypeToEditTableCell"/>): it replaces the cell's text
+    /// and the edit goes on, as in a spreadsheet and as Backspace does. The whole edit is one undo step.
+    /// </summary>
     private void TypeIntoCurrentGridCell(string text)
     {
         if (!_settings.TypeToEditTableCell || Editor.IsReadOnly || text.Length == 0 || char.IsControl(text[0])) return;
@@ -759,7 +763,8 @@ public partial class MainWindow
         EditTableCell(current.Line, current.Cell);
         if (CellEditor is not { } cell) return;
         cell.Document.Replace(0, cell.Document.TextLength, text);
-        cell.CaretOffset = cell.Document.TextLength;
+        // Not only the caret: the editor opens with its text selected, and the next letter replaced the first one.
+        cell.Select(cell.Document.TextLength, 0);
     }
 
     private bool EnterGridFromAdjacentLine(MarkdownView view, Key key)

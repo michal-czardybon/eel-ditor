@@ -29,7 +29,7 @@ public sealed class AppSettings
     public bool HighlightCurrentLine { get; set; } = true;
     public bool AutoReloadUnmodified { get; set; } = true;
     public bool MarkdownRaw { get; set; }
-    /// <summary>Off by default: typing on a selected table cell starts editing it (replacing its text, one undo step).</summary>
+    /// <summary>Typing on a selected table cell replaces its text and edits it. Off by default: a key pressed by mistake would clear the cell.</summary>
     public bool TypeToEditTableCell { get; set; }
     public bool DiffSyncScroll { get; set; } = true;
 

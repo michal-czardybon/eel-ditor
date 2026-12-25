@@ -84,5 +84,6 @@ public class LocalizationTests
         Assert.Contains("Ctrl+Z", cyr["Convert.Tip"]);
         Assert.Contains("{0}", cyr["Find.Position"]);
         Assert.DoesNotMatch("[a-zA-Z]", cyr["Menu.File.Open"]);
+        foreach (var (key, text) in cyr) Assert.False(Regex.IsMatch(text, @"Ф\d"), $"{key}: a function key (F5) in Cyrillic letters");
     }
 }

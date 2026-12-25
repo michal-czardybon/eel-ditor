@@ -287,7 +287,7 @@ public sealed class MarkdownView : IDisposable
             || _editor.SelectionStart >= gridRow.Offset && _editor.SelectionStart + _editor.SelectionLength <= gridRow.EndOffset))
         {
             e.Handled = true;
-            GridTextTyped?.Invoke(e.Text);
+            if (e.Text is { Length: > 0 } typed) GridTextTyped?.Invoke(typed);
             return;
         }
         // CSV is not Markdown: no typing rules (its rows are a grid, edited through the cell editor).
@@ -484,6 +484,8 @@ public sealed class MarkdownView : IDisposable
 
     /// <summary>Double click on a table cell drawn as a grid (word wrap on): line number (1-based) and cell index.</summary>
     public event Action<int, int, int?>? CellEditRequested;
+
+    /// <summary>Text typed while the caret is on a grid row, which takes no text itself.</summary>
     public event Action<string>? GridTextTyped;
 
     /// <summary>Tables are drawn as grids with wrapping cells (the editor wraps lines).</summary>

@@ -19,6 +19,7 @@ public sealed class SettingsWindow : Window
     private readonly ComboBox _font = new() { HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 360 };
     private readonly CheckBox _allFonts = new() { Content = Loc.T("Settings.AllFonts") };
     private readonly NumericUpDown _fontSize;
+    private readonly CheckBox _typeToEdit = new() { Name = "TypeToEdit", Content = new TextBlock { Text = Loc.T("Settings.TypeToEditCell"), TextWrapping = TextWrapping.Wrap } };
     private readonly TextBlock _preview = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _fontNote = new() { FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
     private List<FontChoice> _installed = [];
@@ -63,6 +64,11 @@ public sealed class SettingsWindow : Window
             .Res(TextBlock.ForegroundProperty, "DimTextBrush");
         var largePanel = new StackPanel { Children = { threshold, largeNote } };
 
+        _typeToEdit.IsChecked = s.TypeToEditTableCell;
+        var typeNote = new TextBlock { Text = Loc.T("Settings.TypeToEditCellHelp"), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) }
+            .Res(TextBlock.ForegroundProperty, "DimTextBrush");
+        var tablePanel = new StackPanel { Children = { _typeToEdit, typeNote } };
+
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(20) };
         int row = 0;
         void Row(string label, Control c)
@@ -82,6 +88,7 @@ public sealed class SettingsWindow : Window
         Row(Loc.T("Settings.Font"), fontPanel);
         Row(Loc.T("Settings.FontSize"), _fontSize);
         Row(Loc.T("Settings.LargeFile"), largePanel);
+        Row(Loc.T("Settings.Tables"), tablePanel);
 
         var ok = new Button { Content = Loc.T("Button.Ok"), MinWidth = 90, IsDefault = true, HorizontalContentAlignment = HorizontalAlignment.Center };
         ok.Classes.Add("accent");
@@ -95,6 +102,7 @@ public sealed class SettingsWindow : Window
             if (Selected is { } f) s.FontFamily = f.Name;
             s.FontSize = (double)(_fontSize.Value ?? 13);
             s.LargeFileThresholdMb = (int)(threshold.Value ?? 10);
+            s.TypeToEditTableCell = _typeToEdit.IsChecked == true;
             Saved = true;
             Close();
         };

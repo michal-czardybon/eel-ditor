@@ -605,6 +605,9 @@ more text shrank it (a search over many tables found it often).
   skipped and past the table's edge the caret goes to the line before/after it; Enter edits the current cell. A double
   click edits the cell with the caret where it was clicked (nothing selected); F2 and Enter select the cell's text. Without this the row, being one element, sent the caret to its first or last cell.
   Backspace clears the current cell and edits it, Delete only clears (the spreadsheet convention; user's decision).
+  **Typing on a selected cell does nothing unless turned on in the settings** (`TypeToEditTableCell`, asked for by a
+  macOS user; user's decision): then the text replaces the cell's and the edit goes on. Off by default, because a key
+  pressed by mistake clears the cell, and Esc keeps the change (Ctrl+Z brings the text back).
   An editor always open in the current cell (the caret in a cell = editing, as in a Word table) was considered and
   not done: the arrows would move through the text instead of from cell to cell, and Shift+arrows, Delete, Copy and
   the style commands would act on the editor's text, not on the selected cells — two models in one table.
@@ -857,6 +860,10 @@ diff-friendly mode.
   there; with it literal, untracked files were stashed and left in place.
 - **Paths in solutions and projects on another computer are left out** (`SolutionReader.Resolve`), for the same
   reason: opening a .sln looks at its projects at once.
+- **What another computer is** (`FolderFiles.OnAnotherComputer`, one rule for images, solutions and git): any path
+  beginning with two slashes, unless it names the same server and share as the base. A server without a share
+  (`\\server`) counts too, and the long form `\\?\UNC\server\share` is read as its server and share. The paths are
+  compared as text, not by `Path.GetPathRoot`, which is `/` for all of them on macOS and Linux.
 - **Web addresses go to the browser written out by `Uri`** (`WebAddress.ForBrowser`): quotes and spaces escaped, so
   the address stays one argument of the browser's command line; a mail address loses `attach=` (some mail programs
   attached any file a link named).

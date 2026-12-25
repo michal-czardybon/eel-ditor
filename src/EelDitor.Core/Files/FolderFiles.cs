@@ -82,17 +82,25 @@ public static class FolderFiles
     /// connects to it as soon as it is looked at and offers the user's sign-in (NTLM), so a file from anywhere naming
     /// one could make the editor send it anywhere. A path on the share the base itself is on is not another computer.
     /// </summary>
-    private static string? UncRoot(string? path)
+    public static bool OnAnotherComputer(string fullPath, string? baseDirectory) =>
+        IsNetworkPath(fullPath)
+        && !(NetworkRoot(fullPath) is { } root && string.Equals(root, NetworkRoot(baseDirectory), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Two slashes of either kind: Windows takes them mixed too.</summary>
+    private static bool IsNetworkPath(string path) => path.Length >= 2 && path[0] is '\\' or '/' && path[1] is '\\' or '/';
+
+    /// <summary>
+    /// "server/share" of a network path, also of its long form (\\?\UNC\server\share), or null: a local path, or a path
+    /// that names no share (\\server), which is on no share the base is on. Not <see cref="Path.GetPathRoot(string)"/>:
+    /// on macOS and Linux it is "/" for every //server/share.
+    /// </summary>
+    private static string? NetworkRoot(string? path)
     {
-        if (string.IsNullOrEmpty(path)) return null;
-        if (!path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith("//", StringComparison.Ordinal)) return null;
-        string[] parts = path[2..].Split(['\\', '/'], 3, StringSplitOptions.RemoveEmptyEntries);
+        if (path is null || !IsNetworkPath(path)) return null;
+        var parts = path.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries).AsSpan();
+        if (parts.Length > 1 && parts[0] is "?" or "." && parts[1].Equals("UNC", StringComparison.OrdinalIgnoreCase)) parts = parts[2..];
         return parts.Length >= 2 ? parts[0] + "/" + parts[1] : null;
     }
-
-    public static bool OnAnotherComputer(string fullPath, string? baseDirectory) =>
-        UncRoot(fullPath) is { } root
-        && !string.Equals(root, UncRoot(baseDirectory), StringComparison.OrdinalIgnoreCase);
 
     public static StringComparer PathComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 }
