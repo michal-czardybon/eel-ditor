@@ -75,6 +75,7 @@ diakritičnymi
 drop
 e-mail
 Eel-ditor
+marekasf
 Emoji
 Enter
 escape
@@ -188,6 +189,9 @@ w
 
 # Release notes 1.2.0: examples from the Polish keyboard and from code (search texts, a Python keyword)
 ż
+ą
+ł
+ź
 inc
 b
 c
