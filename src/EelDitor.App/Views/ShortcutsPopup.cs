@@ -19,11 +19,10 @@ public sealed class ShortcutsPopup
     private readonly Grid _grid = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
     private readonly TextBox _filter = new() { Watermark = Loc.T("Shortcuts.Filter"), FontSize = 12, MinWidth = 220 };
 
-    public ShortcutsPopup(Control placementTarget, IEnumerable<AppCommand> commands)
+    public ShortcutsPopup(Control placementTarget, IEnumerable<(string Menu, List<AppCommand> Commands)> menus)
     {
-        _rows = commands.Where(c => c.Gestures.Length > 0)
-            .Select(c => (Group: GroupOf(c.Id), c.Label, Keys: string.Join("   ", c.Gestures.Select(Pretty))))
-            .OrderBy(r => GroupOrder.IndexOf(r.Group))
+        _rows = menus.SelectMany(m => m.Commands.Where(c => c.Gestures.Length > 0)
+                .Select(c => (Group: m.Menu, c.Label, Keys: string.Join("   ", c.Gestures.Select(Pretty)))))
             .ToList();
 
         var close = new Button { Content = Glyph.Of("GlyphClose"), Padding = new Thickness(8, 2), Background = Brushes.Transparent };
@@ -77,21 +76,6 @@ public sealed class ShortcutsPopup
         _filter.Focus();
     }
 
-    private static readonly List<string> GroupOrder =
-        ["Menu.File", "Menu.Edit", "Menu.Search", "Menu.View", "Menu.Markdown", "Menu.Compare", "Menu.Settings", "Menu.Help"];
-
-    private static string GroupOf(string id) => id.Split('.')[0] switch
-    {
-        "file" => "Menu.File",
-        "edit" => "Menu.Edit",
-        "search" => "Menu.Search",
-        "view" => "Menu.View",
-        "md" => "Menu.Markdown",
-        "diff" or "git" => "Menu.Compare",
-        "settings" => "Menu.Settings",
-        _ => "Menu.Help",
-    };
-
     /// <summary>Readable key names: "Ctrl+OemPlus" → "Ctrl++", "Ctrl+D1" → "Ctrl+1".</summary>
     internal static string Pretty(string gesture)
     {
@@ -135,7 +119,7 @@ public sealed class ShortcutsPopup
                      .GroupBy(r => r.Group))
         {
             _grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            var head = new TextBlock { Text = Loc.T(group.Key), FontWeight = FontWeight.SemiBold, FontSize = 12, Margin = new Thickness(0, row == 0 ? 0 : 12, 0, 4) }
+            var head = new TextBlock { Text = group.Key, FontWeight = FontWeight.SemiBold, FontSize = 12, Margin = new Thickness(0, row == 0 ? 0 : 12, 0, 4) }
                 .Res(TextBlock.ForegroundProperty, "AccentTextBrush");
             Grid.SetRow(head, row++);
             Grid.SetColumnSpan(head, 2);

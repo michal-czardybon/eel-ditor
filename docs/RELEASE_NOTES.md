@@ -22,6 +22,13 @@
 - **CHANGED:** "Find and replace in files" has the folder as the first place to look, the current document as the last.
 - **FIXED:** "Find all" in the current or all open documents did not say in the "Find and replace in files" window how much it found.
 - **FIXED:** Names of recent files in the menu lost their underscore (my_file.txt was shown as myfile.txt).
+- **NEW:** Help → **Quick introduction**: one page about what Eel-ditor does differently.
+- **NEW:** File → **Open files from folder…** (the same as dropping a folder on the window).
+- **NEW:** The **Navigate** menu: back and forward, open file, next and previous document, go to line, bookmarks (they were in View and Search).
+- **FIXED:** Ctrl+Shift+8 (show all characters) did not work; the program listened to Ctrl+Shift+CapsLock, which works too.
+- **FIXED:** The list of shortcuts (F1) showed Back, Forward, Alt+Q and the keys for merge conflicts under Help.
+- **CHANGED:** Toolbar buttons that cannot be used have no grey box, and the toolbar is narrower ("Line breaks").
+- **CHANGED:** In the View menu, "Open files list" is now **Side panel** (that is what it hides) and "Files list" is **Open files**.
 - **NEW:** Up and Down in the find bar bring back what you searched for (or replaced with) before.
 - **NEW:** Replace all in files and in all open documents first shows every match with what it becomes; uncheck those (or whole files) you want to keep.
 - **NEW:** The find bar says when the search went past the end and on from the beginning (or the other way).

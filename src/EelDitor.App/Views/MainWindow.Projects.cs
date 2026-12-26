@@ -144,6 +144,13 @@ public partial class MainWindow
     };
 
     /// <summary>File → Open solution or project: in a new window of its own.</summary>
+    /// <summary>File → Open files from folder: the same as dropping the folder on the window.</summary>
+    private async Task OpenFolderDialogAsync()
+    {
+        var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = Loc.T("Menu.File.OpenFolder"), AllowMultiple = false });
+        if (picked.FirstOrDefault()?.TryGetLocalPath() is { } path) await OpenFolderAsync(path);
+    }
+
     private async Task OpenSolutionDialogAsync()
     {
         var result = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions

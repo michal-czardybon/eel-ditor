@@ -390,7 +390,7 @@
   "Menu.View": "Widok",
   "Menu.View.CurrentLine": "Podświetlaj bieżącą linię",
   "Menu.View.DocumentMap": "Mapa dokumentu",
-  "Menu.View.FilesPanel": "Lista plików",
+  "Menu.View.FilesPanel": "Otwarte pliki",
   "Menu.View.FilterFiles": "Filtruj listę plików",
   "Menu.View.GitPanel": "Zmiany git",
   "Menu.View.GoToFile": "Idź do otwartego pliku…",
@@ -401,7 +401,7 @@
   "Menu.View.ShowAll": "Pokaż wszystkie znaki",
   "Menu.View.ShowEol": "Pokaż znaki końca wiersza",
   "Menu.View.ShowWhitespace": "Pokaż spacje i tabulatory",
-  "Menu.View.Sidebar": "Lista otwartych plików",
+  "Menu.View.Sidebar": "Panel boczny",
   "Menu.View.Images": "Obrazki",
   "Menu.View.ImagesLarge": "Duże (100%)",
   "Menu.View.ImagesMedium": "Średnie (75%)",
@@ -533,7 +533,7 @@
   "Table.PastedTable": "Wklejono tabelę: {0} wierszy, {1} kolumn",
   "Table.RowSelected": "Zaznaczono wiersz.",
   "Table.SizePrompt": "Rozmiar tabeli: kolumny x wiersze",
-  "Wrap.ComboLabel": "Łamanie przy edycji:",
+  "Wrap.ComboLabel": "Łamanie:",
   "Wrap.Join": "Konwertuj na jedną linię na akapit",
   "Wrap.Menu": "Łamanie przy edycji",
   "Wrap.NoParagraph": "Kursor nie stoi w akapicie tekstu.",
@@ -821,5 +821,10 @@
   "Diagram.TooManyTasks": "Wiersz {0}: rysowanych jest tylko pierwszych {1} zadań.",
   "Diagram.UnknownName": "Wiersz {0}: „{1}” nie jest zdefiniowane.",
   "Diagram.TooLarge": "Wiersz {0}: rysowanych jest tylko pierwszych {1} elementów.",
-  "Diagram.NotDrawn": "Wiersz {0}: nie udało się narysować diagramu {1}."
+  "Diagram.NotDrawn": "Wiersz {0}: nie udało się narysować diagramu {1}.",
+  "Menu.Navigate": "Nawiguj",
+  "Menu.File.OpenFolder": "Otwórz pliki z katalogu…",
+  "Menu.File.OpenFolderTip": "Otwiera wszystkie pliki katalogu i jego podkatalogów, tak jak po przeciągnięciu katalogu na okno. W repozytorium git pomija pliki ignorowane.",
+  "Menu.Help.Intro": "Szybkie wprowadzenie",
+  "Help.Intro.Text": "## Pliki\n- Otwarte pliki są na liście **{1}** po lewej stronie, a nie na kartach. **Ctrl+Tab** przełącza między ostatnio używanymi.\n- Plik lub cały katalog możesz przeciągnąć na okno albo otworzyć z menu **{0}**.\n- Niezapisany tekst nie ginie: po zamknięciu programu lub awarii wraca przy następnym uruchomieniu.\n\n## Markdown\n- Znaczniki Markdown są ukryte. Plik zmienia się tylko tam, gdzie go edytujesz.\n- **Ctrl+Shift+M** pokazuje zwykły tekst ze znacznikami, a **Ctrl+Shift+V** otwiera podgląd obok tekstu.\n- W tabeli kliknij komórkę i naciśnij **Enter** lub **F2**, żeby ją edytować. Możesz też kliknąć ją dwukrotnie.\n\n## Długie wiersze\n- **{2}** (**Alt+Z**) zawija długie wiersze do szerokości okna. Plik się nie zmienia.\n- **{3}** na pasku narzędzi określa, jak łamać nowe akapity podczas pisania. **Alt+Q** łamie na nowo istniejący akapit.\n\n## Szukanie\n- **Ctrl+F** szuka w dokumencie, a **Ctrl+Shift+F** w plikach katalogu.\n- **F3** przechodzi do następnego wyniku.\n\n## Porównywanie i git\n- **Ctrl+Shift+D** porównuje plik z ostatnim commitem, a **F7** przechodzi do następnej zmiany.\n- Karta **Git** w panelu bocznym pokazuje zmiany. Tam zrobisz też commit i push.\n\n## Skróty\n- **F1** pokazuje wszystkie skróty klawiszowe."
 }

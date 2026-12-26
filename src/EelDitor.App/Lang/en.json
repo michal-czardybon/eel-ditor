@@ -390,7 +390,7 @@
   "Menu.View": "View",
   "Menu.View.CurrentLine": "Highlight current line",
   "Menu.View.DocumentMap": "Document map",
-  "Menu.View.FilesPanel": "Files list",
+  "Menu.View.FilesPanel": "Open files",
   "Menu.View.FilterFiles": "Filter file list",
   "Menu.View.GitPanel": "Git changes",
   "Menu.View.GoToFile": "Go to open file…",
@@ -401,7 +401,7 @@
   "Menu.View.ShowAll": "Show all characters",
   "Menu.View.ShowEol": "Show line endings",
   "Menu.View.ShowWhitespace": "Show spaces and tabs",
-  "Menu.View.Sidebar": "Open files list",
+  "Menu.View.Sidebar": "Side panel",
   "Menu.View.Images": "Images",
   "Menu.View.ImagesLarge": "Large (100%)",
   "Menu.View.ImagesMedium": "Medium (75%)",
@@ -533,7 +533,7 @@
   "Table.PastedTable": "Pasted a table: {0} rows, {1} columns",
   "Table.RowSelected": "Row selected.",
   "Table.SizePrompt": "Table size: columns x rows",
-  "Wrap.ComboLabel": "Line breaks at edit:",
+  "Wrap.ComboLabel": "Line breaks:",
   "Wrap.Join": "Convert to one line per paragraph",
   "Wrap.Menu": "Line breaks at edit",
   "Wrap.NoParagraph": "The caret is not in a text paragraph.",
@@ -821,5 +821,10 @@
   "Diagram.TooManyTasks": "Line {0}: only the first {1} tasks are drawn.",
   "Diagram.UnknownName": "Line {0}: \"{1}\" is not defined.",
   "Diagram.TooLarge": "Line {0}: only the first {1} elements are drawn.",
-  "Diagram.NotDrawn": "Line {0}: the {1} diagram could not be drawn."
+  "Diagram.NotDrawn": "Line {0}: the {1} diagram could not be drawn.",
+  "Menu.Navigate": "Navigate",
+  "Menu.File.OpenFolder": "Open files from folder…",
+  "Menu.File.OpenFolderTip": "Opens all files of a folder and its subfolders, like dropping the folder on the window. In a git repository, ignored files are left out.",
+  "Menu.Help.Intro": "Quick introduction",
+  "Help.Intro.Text": "## Files\n- Open files are in the **{1}** list on the left, not in tabs. **Ctrl+Tab** switches between the ones used last.\n- Drop a file or a whole folder on the window, or open it from the **{0}** menu.\n- Unsaved text is not lost: after the program is closed or crashes, it comes back at the next start.\n\n## Markdown\n- The Markdown markers are hidden. The file changes only where you edit it.\n- **Ctrl+Shift+M** shows the plain text with its markers, and **Ctrl+Shift+V** opens a preview next to the text.\n- In a table, click a cell and press **Enter** or **F2** to edit it. You can also double-click it.\n\n## Long lines\n- **{2}** (**Alt+Z**) wraps long lines at the window's width. The file does not change.\n- **{3}** on the toolbar sets how new paragraphs are broken while you type. **Alt+Q** reflows an existing paragraph.\n\n## Searching\n- **Ctrl+F** searches the document, and **Ctrl+Shift+F** the files of a folder.\n- **F3** goes to the next match.\n\n## Comparing and git\n- **Ctrl+Shift+D** compares the file with the last commit, and **F7** goes to the next change.\n- The **Git** tab of the side panel shows the changes. You can also commit and push there.\n\n## Shortcuts\n- **F1** shows all keyboard shortcuts."
 }

@@ -65,7 +65,10 @@ public partial class MainWindow
     {
         int start = Toolbar.Children.Count;
         separator();
-        Toolbar.Children.Add(new TextBlock { Text = Loc.T("Wrap.ComboLabel"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 2, 0) });
+        // A short name: with the table's buttons the longer one ("Line breaks at edit") did not fit a window of 1100 px.
+        var label = new TextBlock { Text = Loc.T("Wrap.ComboLabel"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 2, 0) };
+        ToolTip.SetTip(label, Loc.T("Wrap.Tip"));
+        Toolbar.Children.Add(label);
         _wrapCombo = new ComboBox
         {
             ItemsSource = ParagraphModes.Select(ParagraphComboLabel).ToList(),

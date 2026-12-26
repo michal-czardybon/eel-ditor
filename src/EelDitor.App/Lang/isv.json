@@ -390,7 +390,7 @@
   "Menu.View": "Pogled",
   "Menu.View.CurrentLine": "Obsvětljaj aktualny redok",
   "Menu.View.DocumentMap": "Karta dokumenta",
-  "Menu.View.FilesPanel": "Spisok fajlov",
+  "Menu.View.FilesPanel": "Otvorjene fajly",
   "Menu.View.FilterFiles": "Filtruj spisok fajlov",
   "Menu.View.GitPanel": "Izměny git",
   "Menu.View.GoToFile": "Idi k otvorjenomu fajlu…",
@@ -401,7 +401,7 @@
   "Menu.View.ShowAll": "Pokaži vse znaky",
   "Menu.View.ShowEol": "Pokaži znaky konca redka",
   "Menu.View.ShowWhitespace": "Pokaži prostranne znaky i tabulatory",
-  "Menu.View.Sidebar": "Spisok otvorjenyh fajlov",
+  "Menu.View.Sidebar": "Bočny panel",
   "Menu.View.Images": "Obrazy",
   "Menu.View.ImagesLarge": "Velike (100%)",
   "Menu.View.ImagesMedium": "Srědnje (75%)",
@@ -533,7 +533,7 @@
   "Table.PastedTable": "Vstavjena tabela: redy: {0}, kolony: {1}",
   "Table.RowSelected": "Red jest označeny.",
   "Table.SizePrompt": "Razměr tabely: kolony x redy",
-  "Wrap.ComboLabel": "Lomjenje pri redaktovanju:",
+  "Wrap.ComboLabel": "Lomjenje:",
   "Wrap.Join": "Zaměni na jedin redok na paragraf",
   "Wrap.Menu": "Lomjenje pri redaktovanju",
   "Wrap.NoParagraph": "Kursor ne jest v paragrafu teksta.",
@@ -821,5 +821,10 @@
   "Diagram.TooManyTasks": "Redok {0}: rysuje se samo prvyh {1} zadanij.",
   "Diagram.UnknownName": "Redok {0}: „{1}“ ne jest oprěděljeno.",
   "Diagram.TooLarge": "Redok {0}: rysuje se samo prvyh {1} elementov.",
-  "Diagram.NotDrawn": "Redok {0}: ne bylo možno narysovati diagram {1}."
+  "Diagram.NotDrawn": "Redok {0}: ne bylo možno narysovati diagram {1}.",
+  "Menu.Navigate": "Navigacija",
+  "Menu.File.OpenFolder": "Otvori fajly iz kataloga…",
+  "Menu.File.OpenFolderTip": "Otvarja vse fajly kataloga i jego podkatalogov, kako po vlěčenju kataloga v okno. V repozitoriju git ignorovane fajly se ne otvarjajut.",
+  "Menu.Help.Intro": "Kratky vvod",
+  "Help.Intro.Text": "## Fajly\n- Otvorjene fajly sut v spisku **{1}** s lěvoj strany. **Ctrl+Tab** prěključaje fajly pokazane nedavno.\n- Fajl ili cěly katalog možno vlěkti v okno. Takože možno jego otvoriti: **{0}** → **Otvori…**\n- Nezapisany tekst se ne gubi: po zatvorjenju programa ili po avariji vračaje se pri slědujučem startu.\n\n## Markdown\n- Znaky Markdown sut ukryte. Fajl se izměnjaje samo tam, kde jego redaktuješ.\n- **Ctrl+Shift+M** pokazyvaje obyčny tekst so vsimi znakami, a **Ctrl+Shift+V** otvarja podgled pri tekstu.\n- V tabelě klikni klětku i natiskni **Enter** ili **F2**, aby ju redaktovati. Klětku takože otvarja dvojny klik.\n\n## Dolge redky\n- **{2}** (**Alt+Z**) ovivaje dolge redky do širiny okna. Fajl se ne izměnjaje.\n- **{3}** v panelu nad tekstom oprěděljaje, kako lomiti nove paragrafy pri pisanju. **Alt+Q** nanovo razlagaje jestvujuči paragraf.\n\n## Iskanje\n- **Ctrl+F** išče v dokumentu, a **Ctrl+Shift+F** v fajlah kataloga.\n- **F3** ide k slědujučemu rezultatu.\n\n## Sravnjanje i git\n- **Ctrl+Shift+D** sravnjaje fajl s poslědnjim commitom, a **F7** ide k slědujučej izměně.\n- **Git** v bočnom panelu pokazyvaje izměny. Tam takože možno dělati commit i push.\n\n## Kombinacije klaviš\n- **F1** pokazyvaje vse kombinacije klaviš."
 }

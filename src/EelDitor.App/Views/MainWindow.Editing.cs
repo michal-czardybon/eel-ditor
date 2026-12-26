@@ -857,10 +857,20 @@ public partial class MainWindow
     {
         if (_shortcuts is null)
         {
-            _shortcuts = new ShortcutsPopup(MainGrid, _commands.Values);
+            _shortcuts = new ShortcutsPopup(MainGrid, CommandsByMenu());
             EditorHost.Children.Add(_shortcuts.Popup);
         }
         _shortcuts.Show();
+    }
+
+    private QuickStartWindow? _quickStart;
+
+    private void ShowQuickStart()
+    {
+        if (_quickStart is { } open) { open.Activate(); return; }
+        _quickStart = new QuickStartWindow(Palette, new FontFamily(_settings.FontFamily));
+        _quickStart.Closed += (_, _) => _quickStart = null;
+        _quickStart.Show(this);
     }
 
     private async Task ShowSettingsAsync()

@@ -350,6 +350,7 @@ public partial class MainWindow
         // File
         Add("file.new", "Menu.File.New", NewDocument, ["Ctrl+N"]);
         Add("file.open", "Menu.File.Open", () => _ = OpenFilesDialogAsync(), ["Ctrl+O"]);
+        Add("file.openFolder", "Menu.File.OpenFolder", () => _ = OpenFolderDialogAsync(), null, tooltipKey: "Menu.File.OpenFolderTip");
         Add("file.openSolution", "Menu.File.OpenSolution", () => _ = OpenSolutionDialogAsync(), null, tooltipKey: "Menu.File.OpenSolutionTip");
         // Before "file.reload": the first command that can run takes F5, and while comparing it is this one.
         Add("diff.refresh", "Menu.Compare.Refresh", () => _ = RefreshDiffAsync(), ["F5"], () => _diffView is not null, tooltipKey: "Menu.Compare.RefreshTip");
@@ -454,7 +455,7 @@ public partial class MainWindow
             isChecked: () => CanToggleWrap && (_active is { IsLarge: false } && _markdown is not { Csv: not null } ? Editor.WordWrap : _settings.WordWrap), tooltipKey: "Menu.View.WordWrapTip");
         Add("view.whitespace", "Menu.View.ShowWhitespace", () => SetWhitespace(!ShowsSpaces, ShowsEndOfLine), null, () => true, () => ShowsSpaces);
         Add("view.eol", "Menu.View.ShowEol", () => SetWhitespace(ShowsSpaces, !ShowsEndOfLine), null, () => true, () => ShowsEndOfLine);
-        Add("view.allChars", "Menu.View.ShowAll", ToggleAllCharacters, ["Ctrl+Shift+8"], () => _active is not null || _diffView is not null,
+        Add("view.allChars", "Menu.View.ShowAll", ToggleAllCharacters, ["Ctrl+Shift+D8", "Ctrl+Shift+CapsLock"], () => _active is not null || _diffView is not null,
             isChecked: () => ShowsSpaces && ShowsEndOfLine);
         Add("view.lineNumbers", "Menu.View.LineNumbers", ToggleLineNumbers, null, isChecked: () => Editor.ShowLineNumbers);
         Add("view.currentLine", "Menu.View.CurrentLine", ToggleCurrentLine, null, isChecked: () => _settings.HighlightCurrentLine);
@@ -535,6 +536,7 @@ public partial class MainWindow
         // Settings / help
         Add("settings.open", "Menu.Settings.Open", () => _ = ShowSettingsAsync());
         Add("settings.autoReload", "Menu.Settings.AutoReload", () => _settings.AutoReloadUnmodified = !_settings.AutoReloadUnmodified, null, () => true, () => _settings.AutoReloadUnmodified);
+        Add("help.intro", "Menu.Help.Intro", ShowQuickStart);
         Add("help.shortcuts", "Menu.Help.Shortcuts", ShowShortcuts, ["F1"]);
         Add("file.console", "Menu.File.Console", () => OpenConsole(_active?.DirectoryPath), null, () => _active?.FilePath is not null);
         Add("view.filesPanel", "Menu.View.FilesPanel", () => ShowSideTab(FilesListTab), ["Ctrl+Alt+E"]); // Ctrl+Shift+E is the hex view
@@ -587,6 +589,31 @@ public partial class MainWindow
             if (track) _checkableItems.Add((item, cmd));
         }
         return item;
+    }
+
+    /// <summary>
+    /// The menus with their commands, for the list of shortcuts. <b>Why from the menus:</b> the list guessed the menu from
+    /// the command's id and showed Back, Forward and the conflict keys under Help.
+    /// </summary>
+    internal List<(string Menu, List<AppCommand> Commands)> CommandsByMenu()
+    {
+        var result = new List<(string, List<AppCommand>)>();
+        foreach (var top in MainMenu.Items.OfType<MenuItem>())
+        {
+            var commands = new List<AppCommand>();
+            Collect(top, commands);
+            result.Add(((string)top.Header!, commands));
+        }
+        return result;
+
+        void Collect(MenuItem menu, List<AppCommand> into)
+        {
+            foreach (var item in menu.Items.OfType<MenuItem>())
+            {
+                if (_menuCommands.TryGetValue(item, out var command)) into.Add(command);
+                Collect(item, into);
+            }
+        }
     }
 
     private static MenuItem Sub(string labelKey, params object[] items)
@@ -652,7 +679,7 @@ public partial class MainWindow
         indentMenu.Items.Add(new MenuItem { Header = "…" });
 
         MainMenu.Items.Add(Sub("Menu.File",
-            Item("file.new"), Item("file.open"), Item("file.openSolution"), _recentMenu, Item("file.reload"), Sep(),
+            Item("file.new"), Item("file.open"), Item("file.openFolder"), Item("file.openSolution"), _recentMenu, Item("file.reload"), Sep(),
             Item("file.save"), Item("file.saveAs"), Item("file.saveAll"), Sep(),
             Item("file.exportPdf"), Item("file.exportHtml"), Item("file.print"), Sep(),
             Item("file.close"), Item("file.closeOthers"), Item("file.closeAll"), Sep(),
@@ -684,8 +711,7 @@ public partial class MainWindow
             Item("search.findInFiles"), Item("search.replaceInFiles"), Sep(),
             Item("search.next"), Item("search.prev"), Item("search.nextSelected"), Item("search.prevSelected"), Sep(),
             Item("search.nextResult"), Item("search.prevResult"), Sep(),
-            Item("search.gotoLine"), Item("search.brace"), Sep(),
-            Sub("Menu.Search.Bookmarks", Item("search.bookmark"), Item("search.nextBookmark"), Item("search.prevBookmark"), Item("search.clearBookmarks"))));
+            Item("search.brace")));
 
         MainMenu.Items.Add(Sub("Menu.View",
             Item("view.wrap"), Item("md.raw"), Item("view.hex"), Sep(),
@@ -695,10 +721,16 @@ public partial class MainWindow
             Item("view.secondary"), Item("view.swapPanes"),
             Sub("Menu.View.SplitDirection", Item("view.splitAcross"), Item("view.splitStacked")),
             Sub("Menu.View.Images", Item("view.imagesLarge"), Item("view.imagesMedium"), Item("view.imagesSmall"), Item("view.imagesThumbnail")),
-            Item("view.results"), Item("view.filter"), Item("view.goToFile"), Item("view.nextDoc"), Item("view.prevDoc"),
-            Item("nav.back"), Item("nav.forward"), Sep(),
+            Item("view.results"), Sep(),
             Item("view.zoomIn"), Item("view.zoomOut"), Item("view.zoomReset"), Sep(),
             Sub("Menu.View.Theme", Item("view.themeDark"), Item("view.themeSystem"), Item("view.themeLight"))));
+
+        // Going to another document or place: they made View a list of thirty items.
+        MainMenu.Items.Add(Sub("Menu.Navigate",
+            Item("nav.back"), Item("nav.forward"), Sep(),
+            Item("view.goToFile"), Item("view.filter"), Item("view.nextDoc"), Item("view.prevDoc"), Sep(),
+            Item("search.gotoLine"),
+            Sub("Menu.Search.Bookmarks", Item("search.bookmark"), Item("search.nextBookmark"), Item("search.prevBookmark"), Item("search.clearBookmarks"))));
 
         MainMenu.Items.Add(encodingMenu);
 
@@ -727,7 +759,7 @@ public partial class MainWindow
             Item("git.log"), Item("git.repoLog"), Item("git.fileRepoLog"), Item("git.blame")));
 
         MainMenu.Items.Add(Sub("Menu.Settings", Item("settings.open"), indentMenu, Item("settings.autoReload")));
-        MainMenu.Items.Add(Sub("Menu.Help", Item("help.shortcuts"), Item("help.about")));
+        MainMenu.Items.Add(Sub("Menu.Help", Item("help.intro"), Item("help.shortcuts"), Item("help.about")));
         AccessKeys.MarkItems(MainMenu, _keyMap.AltLetters);
 
         foreach (var top in MainMenu.Items.OfType<MenuItem>())

@@ -1255,6 +1255,18 @@ diff-friendly mode.
 - Comparison commands say what they do: "Diff vs HEAD", "Diff vs version on disk", "Diff vs another file…".
 - **Menus are shallow where work happens often:** tables have a top-level Table menu; the Markdown menu lists the
   heading levels in place (no submenu); the plain-text view of Markdown is a View option.
+- **Navigate menu** (user's decision): going to another document or place (Back, Forward, open file, next and previous
+  document, line, bookmarks) has its own menu; View had thirty items.
+- **The list of shortcuts (F1) takes its groups from the menus** (`CommandsByMenu`), not from the commands' ids. **Why:** a
+  guess from the id put Back, Forward, Alt+Q and the conflict keys under Help. A command with a shortcut must be in a menu.
+- **A digit's key is written D8**, not 8: the key gesture parser reads a bare number as a key's number (8 is CapsLock), so
+  "Ctrl+Shift+8" was Ctrl+Shift+CapsLock. That one stays as a second shortcut (the user likes it).
+- **Toolbar buttons that cannot be used have no box**, only a dimmed icon: with the theme's grey box they stood out more than
+  the ones that can be used.
+- **Quick introduction** (Help): one page of what Eel-ditor does differently, not a manual. Its text is one Markdown string
+  in the translations, with the names of menus and options filled in, so they cannot differ from the window's.
+- **"Open files from folder…"**, not "Open folder": there is no folder view, its files are opened (as when it is dropped on
+  the window), and "Open folder" in the files list already means Explorer.
 - **One place per setting:** Preferences holds only what has no menu (theme, language, font, large files); tab width,
   spaces and automatic reload live in the Settings menu only. Every window and dialog uses the app's grey background
   (`ChromeBrush`), never the theme's near-black default.
