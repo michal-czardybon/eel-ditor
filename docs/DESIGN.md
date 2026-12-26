@@ -1444,6 +1444,13 @@ each match mapped every cell of its row: in a table of 3 000 columns a frame too
 
 ---
 
+**The Windows installer never asks for a restart.** Explorer keeps the Git menu extension (`EelDitorGitMenu.dll`)
+loaded, so replacing the file waited for a restart (`restartreplace`), and in an installation without administrator
+rights it failed. Each build of the extension is installed under a name with a part of its hash, beside the one in use,
+and the registry names the new one; older ones are deleted as soon as they are free (at the next installation).
+Uninstalling moves one still loaded to the temporary folder. **Rejected:** restarting Explorer (it closes the user's
+windows). Checked with test installers of the old and the new script while another process had the file loaded.
+
 **macOS package** (`build-macos.ps1`): an `.app` in a `.tar.gz`, built on Windows. **Why this form:** a `.dmg`, a
 Developer ID signature and notarization need a Mac and an Apple account. Untested on a Mac so far.
 

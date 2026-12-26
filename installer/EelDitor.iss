@@ -5,7 +5,6 @@
 #define AppAuthor "Michał Czardybon"
 #define AppExe "EelDitor.exe"
 #define SourceExe "..\publish\win-x64\" + AppExe
-#define GitMenuDll "EelDitorGitMenu.dll"
 #define GitMenuClsid "{{97A08EF1-70ED-467C-A525-681927453C90}"
 #define FileVersion GetFileVersion(SourceExe)
 #if FileVersion == ""
@@ -13,6 +12,10 @@
 #endif
 ; Three-part version (0.3.0): the fourth part of the file version is dropped.
 #define AppVersion Copy(FileVersion, 1, RPos(".", FileVersion) - 1)
+; Explorer keeps the menu extension loaded, so its file cannot be replaced without a restart. Each build of it is
+; installed under a name of its own (a part of its hash): the new one goes beside the one in use.
+#define GitMenuSource "..\publish\win-x64\EelDitorGitMenu.dll"
+#define GitMenuDll "EelDitorGitMenu-" + Copy(GetSHA1OfFile(GitMenuSource), 1, 8) + ".dll"
 
 [Setup]
 AppId={{C2EC2A29-C318-4512-8F26-5906B3AA7A52}
@@ -80,7 +83,8 @@ Name: "solutions"; Description: "{cm:TaskSolutions}"; GroupDescription: "{cm:Int
 [Files]
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceExe}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\publish\win-x64\{#GitMenuDll}"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete; Tasks: contextmenu
+; The same name is the same file: when it is there already (this version installed again), it stays.
+Source: "{#GitMenuSource}"; DestDir: "{app}"; DestName: "{#GitMenuDll}"; Flags: onlyifdoesntexist; Tasks: contextmenu
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -220,3 +224,38 @@ Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.vcxproj\shell\EelDi
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 ; Settings and the session (%APPDATA%\Eel-ditor) are left in place on uninstall.
+
+[Code]
+// The Explorer extensions of other versions. One that Explorer still has loaded cannot be deleted: it stays, unused,
+// until the next installation or the uninstallation, and nobody is asked to restart the computer.
+procedure RemoveGitMenus(const Keep: String; MoveAway: Boolean);
+var
+  Found: TFindRec;
+  Path: String;
+begin
+  if FindFirst(ExpandConstant('{app}\EelDitorGitMenu*.dll'), Found) then
+  try
+    repeat
+      Path := ExpandConstant('{app}\') + Found.Name;
+      if CompareText(Found.Name, Keep) <> 0 then
+        // A loaded file can be moved: uninstalling leaves it in the temporary folder, not in the program's.
+        if not DeleteFile(Path) and MoveAway then
+          RenameFile(Path, GenerateUniqueName(GetTempDir, '.dll'));
+    until not FindNext(Found);
+  finally
+    FindClose(Found);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  // Without the task the registry may still name the older file.
+  if (CurStep = ssPostInstall) and WizardIsTaskSelected('contextmenu') then
+    RemoveGitMenus('{#GitMenuDll}', False);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    RemoveGitMenus('', True);
+end;

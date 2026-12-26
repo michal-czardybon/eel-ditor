@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.3.1
+
+- **FIXED:** Installing a new version on Windows asked for a restart of the computer, because Explorer keeps the "Git" command of its folder menu loaded. The new version of that command is now installed beside the one in use, and uninstalling needs no restart either.
+
 ## 1.3.0
 
 - **FIXED:** AltGr pressed and released without a letter (easy in fast typing of ą, ę, ł) moved you to the File menu: the cursor vanished and the next keys were lost. AltGr no longer opens the menu; the left Alt still does.
