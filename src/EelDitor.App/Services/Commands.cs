@@ -39,6 +39,10 @@ public sealed class KeyMap
 
     public event Action<string?>? ChordStateChanged;
 
+    /// <summary>The letters that run a command with Alt alone (Alt+Z): the menu bar must not take them.</summary>
+    public IEnumerable<char> AltLetters => _bindings.Where(b => b.Steps[0].KeyModifiers == KeyModifiers.Alt && b.Steps[0].Key is >= Key.A and <= Key.Z)
+        .Select(b => (char)('A' + (b.Steps[0].Key - Key.A)));
+
     public void Register(AppCommand command)
     {
         foreach (var g in command.Gestures)
@@ -198,6 +202,19 @@ internal static unsafe partial class WindowsKeyboard
         for (var key = Key.D0; key <= Key.D9; key++) if (TypesCharacterWithAltGr(key, shift: false)) return true;
         return false;
     }
+
+    /// <summary>The accessibility setting "Underline access keys when available".</summary>
+    public static bool AlwaysUnderlinesAccessKeys
+    {
+        get
+        {
+            int on = 0;
+            return SystemParametersInfoW(0x100A, 0, &on, 0) != 0 && on != 0; // SPI_GETKEYBOARDCUES
+        }
+    }
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    private static partial int SystemParametersInfoW(uint action, uint param, int* value, uint update);
 
     [System.Runtime.InteropServices.LibraryImport("user32.dll")]
     private static partial short GetKeyState(int key);

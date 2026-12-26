@@ -443,7 +443,8 @@ public partial class MainWindow
     }
 
     /// <summary>"Find all" in what is shown: the comparison's editor while comparing, else the active document.</summary>
-    private void FindAllInView(SearchOptions options, IReadOnlyList<(int Start, int End)>? range)
+    /// <returns>What was found, for the window that asked.</returns>
+    private string FindAllInView(SearchOptions options, IReadOnlyList<(int Start, int End)>? range)
     {
         if (_diffView is { } diff)
         {
@@ -455,11 +456,12 @@ public partial class MainWindow
             var set = Results.Begin(Loc.T("Results.Header", options.Pattern, target.Title), _active);
             Results.AddHits(set, hits);
             set.Versions.AddOrUpdate(SearchEditor.Document, SearchEditor.Document.Version);
-            Results.Finish(set, Loc.T("Results.Summary", CountText(hits.Count, more), hits.Count > 0 ? 1 : 0));
+            string summary = Loc.T("Results.Summary", CountText(hits.Count, more), hits.Count > 0 ? 1 : 0);
+            Results.Finish(set, summary);
             Highlight(options);
+            return hits.Count > 0 ? summary : Loc.T("Find.NotFound", options.Pattern);
         }
-        else if (_active is not null)
-            ShowHitsForDocuments([_active], options, range);
+        return _active is null ? "" : ShowHitsForDocuments([_active], options, range);
     }
 
     /// <summary>"Replace all" in what is shown: the comparison's editor while comparing (if it can be edited), else the active document.</summary>
@@ -526,10 +528,10 @@ public partial class MainWindow
     /// "Find all" in the open documents: the confidential ones only when asked, so that their text does not get into the
     /// results (which stay when it is hidden); those shown as bytes only when binary files are asked for.
     /// </summary>
-    private void ShowHitsInOpenDocuments(SearchOptions options, bool inConfidential, bool inBinary)
+    private string ShowHitsInOpenDocuments(SearchOptions options, bool inConfidential, bool inBinary)
     {
         var docs = _files.Documents.Where(d => (inConfidential || !d.Confidential) && (inBinary || !d.IsHex)).ToList();
-        ShowHitsForDocuments(docs, options, skipped: _files.Documents.Count(d => d.Confidential && !inConfidential), openDocuments: true);
+        return ShowHitsForDocuments(docs, options, skipped: _files.Documents.Count(d => d.Confidential && !inConfidential), openDocuments: true);
     }
 
     private static string WithLimit(string message, bool limited) =>
@@ -583,10 +585,10 @@ public partial class MainWindow
         switch (action, dlg.Scope)
         {
             case (FindAction.FindAll, FilesScope.CurrentDocument):
-                FindAllInView(options, null);
+                dlg.ShowMessage(FindAllInView(options, null));
                 break;
             case (FindAction.FindAll, FilesScope.OpenDocuments):
-                ShowHitsInOpenDocuments(options, dlg.InConfidential, dlg.InBinary);
+                dlg.ShowMessage(ShowHitsInOpenDocuments(options, dlg.InConfidential, dlg.InBinary));
                 break;
             case (FindAction.FindAll, FilesScope.Folder):
                 await FindInFilesAsync(options, dlg.FileOptions with { LeaveOut = LeftOut(dlg.InConfidential) });
@@ -720,7 +722,8 @@ public partial class MainWindow
 
     // ---------------------------------------------------------------- find all / in files
 
-    private void ShowHitsForDocuments(IReadOnlyList<EditorDocument> docs, SearchOptions options, IReadOnlyList<(int Start, int End)>? range = null,
+    /// <returns>What was found, for the window that asked.</returns>
+    private string ShowHitsForDocuments(IReadOnlyList<EditorDocument> docs, SearchOptions options, IReadOnlyList<(int Start, int End)>? range = null,
         int skipped = 0, bool openDocuments = false)
     {
         FindWindow.Push(_settings.FindHistory, options.Pattern);
@@ -739,8 +742,10 @@ public partial class MainWindow
                 Results.AddHits(set, d.FilePath is null ? hits.Select(h => h with { FilePath = null, DocumentKey = d }).ToList() : hits);
             if (more) break;
         }
-        Results.Finish(set, WithLimit(WithSkipped(Loc.T("Results.Summary", CountText(set.HitCount, more), set.Headers.Count), skipped), more));
+        string summary = WithLimit(WithSkipped(Loc.T("Results.Summary", CountText(set.HitCount, more), set.Headers.Count), skipped), more);
+        Results.Finish(set, summary);
         Highlight(options);
+        return set.HitCount > 0 ? summary : WithSkipped(Loc.T("Find.NotFound", options.Pattern), skipped);
     }
 
     /// <summary>

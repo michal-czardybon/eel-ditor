@@ -15,6 +15,7 @@ public partial class App : Application
         AvaloniaXamlLoader.Load(this);
         if (Shortcuts.IsMac) Avalonia.Controls.NativeMenu.SetMenu(this, MacMenu.ProgramMenu());
         Editor.MarkdownParagraphs.Register();
+        Views.AccessKeys.Register();
     }
 
     public override void OnFrameworkInitializationCompleted()

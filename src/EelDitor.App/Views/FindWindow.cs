@@ -9,7 +9,8 @@ using EelDitor.Core.Search;
 
 namespace EelDitor.App.Views;
 
-public enum FilesScope { CurrentDocument, OpenDocuments, Folder }
+/// <summary>In the order shown: a folder first, the rest the find bar can do too.</summary>
+public enum FilesScope { Folder, OpenDocuments, CurrentDocument }
 
 public enum FindAction { FindAll, ReplaceAll, Cancel }
 
@@ -22,7 +23,7 @@ public sealed class FindWindow : Window
     private readonly AppSettings _settings;
     private readonly AutoCompleteBox _find = new() { FilterMode = AutoCompleteFilterMode.StartsWith, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly AutoCompleteBox _replace = new() { FilterMode = AutoCompleteFilterMode.StartsWith, HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly RadioRow _scope = new("Find.Scope.Document", "Find.Scope.Open", "Find.Scope.Folder");
+    private readonly RadioRow _scope = new("Find.Scope.Folder", "Find.Scope.Open", "Find.Scope.Document");
     private readonly TextBox _directory = new();
     private readonly Button _browse = new() { Content = Loc.T("Find.Browse"), Margin = new Thickness(6, 0, 0, 0) };
     private readonly TextBox _include = new();
@@ -54,40 +55,40 @@ public sealed class FindWindow : Window
         _directory.Text = settings.FindInFilesDirectory;
         _include.Text = settings.FindInFilesFilter;
         _exclude.Text = settings.FindInFilesExclude;
-        _scope.Selected = 2;
+        _scope.Selected = 0;
         _scope.SelectedChanged += UpdateFolderControls;
         _mode.Selected = 0;
-        _browse.Click += async (_, _) =>
-        {
-            var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false });
-            if (picked.FirstOrDefault()?.TryGetLocalPath() is { } p) _directory.Text = p;
-        };
+        _browse.Click += (_, _) => _ = BrowseAsync();
 
         // Labels in one column, fields stretch; nothing has a fixed width that could clip translated text.
         var form = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto") };
         int row = 0;
-        void Field(string label, Control control, bool folderOnly = false)
+        void Field(string label, Control control, bool folderOnly = false, Control? target = null, char letter = '\0')
         {
-            var l = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            // A field's label takes the keyboard to it (Alt+letter); choices have letters of their own.
+            Control l = target is null
+                ? new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) }
+                : new Label { Content = label, Target = target, Padding = default, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
             Grid.SetRow(l, row);
             Grid.SetRow(control, row);
             Grid.SetColumn(control, 1);
             control.Margin = new Thickness(0, 3);
             form.Children.Add(l);
             form.Children.Add(control);
+            if (target is not null) Letter(letter, l, () => target.Focus());
             if (folderOnly) { _folderOnly.Add(l); _folderOnly.Add(control); }
             row++;
         }
         Field(Loc.T("Find.LookIn"), _scope); // first: it decides what the rest of the window is about
-        Field(Loc.T("Find.FindWhat"), _find);
-        Field(Loc.T("Find.ReplaceWith"), _replace);
+        Field(Loc.T("Find.FindWhat"), _find, target: _find, letter: 'N');
+        Field(Loc.T("Find.ReplaceWith"), _replace, target: _replace, letter: 'P');
         var dirRow = new DockPanel();
         DockPanel.SetDock(_browse, Avalonia.Controls.Dock.Right);
         dirRow.Children.Add(_browse);
         dirRow.Children.Add(_directory);
-        Field(Loc.T("Find.Directory"), dirRow, folderOnly: true);
-        Field(Loc.T("Find.Filters"), _include, folderOnly: true);
-        Field(Loc.T("Find.Exclude"), _exclude, folderOnly: true);
+        Field(Loc.T("Find.Directory"), dirRow, folderOnly: true, target: _directory, letter: 'D');
+        Field(Loc.T("Find.Filters"), _include, folderOnly: true, target: _include, letter: 'I');
+        Field(Loc.T("Find.Exclude"), _exclude, folderOnly: true, target: _exclude, letter: 'U');
         Field(Loc.T("Find.Mode"), _mode);
         // Two rows of three: how to match, what of the folder, which files besides.
         var checks = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto") };
@@ -99,27 +100,39 @@ public sealed class FindWindow : Window
             Grid.SetRow(boxes[i], i % 2);
             checks.Children.Add(boxes[i]);
         }
-        ToolTip.SetTip(_matchCase, Loc.T("Find.MatchCase") + " (Alt+C)");
-        ToolTip.SetTip(_wholeWord, Loc.T("Find.WholeWord") + " (Alt+W)");
-        _mode.SetTip(1, Loc.T("Find.ModeExtended") + " (Alt+X)");
-        _mode.SetTip(2, Loc.T("Find.ModeRegex") + " (Alt+E)");
         ToolTip.SetTip(_confidential, Loc.T("Find.InConfidentialTip"));
         ToolTip.SetTip(_binary, Loc.T("Find.InBinaryTip"));
         Field("", checks);
         _folderOnly.Add(_recursive);
         _folderOnly.Add(_hidden);
 
+        // The letters go by the English labels and are the same in every language: Alt+A, C, W, E are those of Visual Studio.
+        // Alt+R (Replace there and in the find bar) does nothing here, so that it never does something else.
+        Letter('C', _matchCase, () => Flip(_matchCase));
+        Letter('W', _wholeWord, () => Flip(_wholeWord));
+        Letter('S', _recursive, () => Flip(_recursive));
+        Letter('H', _hidden, () => Flip(_hidden));
+        Letter('Y', _binary, () => Flip(_binary));
+        Letter('M', _mode[0], () => _mode.Selected = 0);
+        Letter('X', _mode[1], () => _mode.Selected = _mode.Selected == 1 ? 0 : 1);
+        Letter('E', _mode[2], () => _mode.Selected = _mode.Selected == 2 ? 0 : 2);
+        Letter('O', _scope[0], () => _scope.Selected = 0);
+        Letter('L', _scope[1], () => _scope.Selected = 1);
+        Letter('T', _scope[2], () => _scope.Selected = 2);
+        Letter('B', _browse, () => _ = BrowseAsync());
+        SetValue(AccessKeys.NoneProperty, true); // no others
+
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
-        void B(string key, FindAction action, bool accent = false, string? gesture = null)
+        void B(string key, FindAction action, bool accent = false, char? letter = null, string? gesture = null)
         {
             var b = new Button { Content = Loc.T(key), Padding = new Thickness(12, 4) };
             if (accent) b.Classes.Add("accent");
             b.Click += (_, _) => Raise(action);
-            if (gesture is not null) ToolTip.SetTip(b, $"{Loc.T(key)} ({gesture})");
+            if (letter is { } l) Letter(l, b, () => Raise(action), gesture);
             buttons.Children.Add(b);
         }
-        B("Find.FindAll", FindAction.FindAll, accent: true, gesture: "Enter, Alt+Enter");
-        B("Find.ReplaceAll", FindAction.ReplaceAll, gesture: "Alt+A");
+        B("Find.FindAll", FindAction.FindAll, accent: true, letter: 'F', gesture: "Enter, Alt+Enter");
+        B("Find.ReplaceAll", FindAction.ReplaceAll, letter: 'A');
         B("Find.Cancel", FindAction.Cancel);
         var close = new Button { Content = Loc.T("Button.Close"), Padding = new Thickness(12, 4) };
         close.Click += (_, _) => Hide();
@@ -249,20 +262,32 @@ public sealed class FindWindow : Window
         _confidential.IsEnabled = _binary.IsEnabled = Scope != FilesScope.CurrentDocument;
     }
 
-    /// <summary>The Alt keys of the find bar do the same here.</summary>
+    private readonly Dictionary<Key, (Control Control, Action Run)> _letters = [];
+
+    /// <summary>Alt + the letter runs this; underlined if the label has it, and always in the tooltip.</summary>
+    private void Letter(char letter, Control control, Action run, string? gesture = null)
+    {
+        _letters.Add(Key.A + (letter - 'A'), (control, run));
+        control.SetValue(AccessKeys.FixedProperty, letter);
+        string text = ToolTip.GetTip(control) as string ?? ((control as ContentControl)?.Content as string ?? "").TrimEnd(':', '…');
+        ToolTip.SetTip(control, $"{text} ({(gesture is null ? "" : gesture + ", ")}Alt+{letter})");
+    }
+
+    private static void Flip(CheckBox box) => box.IsChecked = box.IsChecked != true;
+
+    private async Task BrowseAsync()
+    {
+        var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false });
+        if (picked.FirstOrDefault()?.TryGetLocalPath() is { } p) _directory.Text = p;
+    }
+
     private bool HandleAltKey(KeyEventArgs e)
     {
         if (!KeyMap.IsAltShortcut(e)) return false;
-        switch (e.Key)
-        {
-            case Key.C: _matchCase.IsChecked = _matchCase.IsChecked != true; return true;
-            case Key.W: _wholeWord.IsChecked = _wholeWord.IsChecked != true; return true;
-            case Key.X: _mode.Selected = _mode.Selected == 1 ? 0 : 1; return true;
-            case Key.E: _mode.Selected = _mode.Selected == 2 ? 0 : 2; return true;
-            case Key.A: Raise(FindAction.ReplaceAll); return true;
-            case Key.Enter: Raise(FindAction.FindAll); return true;
-        }
-        return false;
+        if (e.Key == Key.Enter) { Raise(FindAction.FindAll); return true; } // as in the find bar
+        if (!_letters.TryGetValue(e.Key, out var letter)) return false;
+        if (letter.Control.IsEffectivelyEnabled) letter.Run();
+        return true;
     }
 
     private void Raise(FindAction action)
@@ -285,7 +310,13 @@ internal sealed class RadioRow : StackPanel
         _buttons = [.. keys.Select(k => new RadioButton { Content = Loc.T(k) })];
         foreach (var b in _buttons)
         {
-            b.IsCheckedChanged += (_, _) => { if (b.IsChecked == true) SelectedChanged?.Invoke(); };
+            b.IsCheckedChanged += (_, _) =>
+            {
+                if (b.IsChecked != true) return;
+                // Said, not left to the group: it works only in a window that is shown, and for a moment two are checked.
+                foreach (var other in _buttons) if (other != b) other.IsChecked = false;
+                SelectedChanged?.Invoke();
+            };
             Children.Add(b);
         }
         AddHandler(KeyDownEvent, (_, e) =>
@@ -300,16 +331,11 @@ internal sealed class RadioRow : StackPanel
 
     public event Action? SelectedChanged;
 
-    public void SetTip(int index, string text) => ToolTip.SetTip(_buttons[index], text);
+    public RadioButton this[int index] => _buttons[index];
 
     public int Selected
     {
         get => Math.Max(0, Array.FindIndex(_buttons, b => b.IsChecked == true));
-        set
-        {
-            _buttons[value].IsChecked = true;
-            // Said, not left to the group: it works only in a window that is shown.
-            for (int i = 0; i < _buttons.Length; i++) if (i != value) _buttons[i].IsChecked = false;
-        }
+        set => _buttons[value].IsChecked = true;
     }
 }

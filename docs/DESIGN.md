@@ -1134,6 +1134,16 @@ diff-friendly mode.
   **AltGr never opens the menu** either, by the same way: Windows sends it as Ctrl+Alt, and released without a letter in
   fast typing it moved the user to the File menu (user's report). The right Alt of a layout without AltGr comes without
   Ctrl and still opens it.
+- **Underlined letters** (`AccessKeys`; user's request) in the menus, context menus and dialogs. They are chosen from the
+  label shown (first letter, first of another word, any free one), not written in the translations: each language gets
+  its own, a new command needs nothing, and a label without a letter that a Latin keyboard types without AltGr (Cyrillic)
+  has none. **Not in "Find and replace in files"**: its letters go by the English labels and are the same in every
+  language (user's decision: Alt+A, C, W, E are known from Visual Studio), underlined where the label has them, always in the
+  tooltip; Alt+R, Replace in the find bar, is left without a meaning there. The bar
+  leaves out the letters of Alt shortcuts (Alt+Z, Alt+Q). As in Windows, the bar and the dialogs show them while Alt is
+  held (always with Windows' own setting for it), an open menu always. Lists of names (recent files, branches) have none.
+  An open menu is a window of its own on Windows, where Avalonia does not find its letters: `OnMenuKey` does; headless
+  tests do not show that difference. Not on macOS.
 - **In a text box** (the find bar, the filter, a dialog) the commands that edit or move in the document's text
   (`ActsOnTheEditorsText`: those not allowed while comparing, `edit.*`, copying a side of a comparison) do not run:
   Ctrl+D in the find box duplicated a line of the document behind it (user's report). The line commands (duplicate,
@@ -1200,7 +1210,8 @@ diff-friendly mode.
   editor's font and size: one setting for both (user's decision: few settings), changed in the settings, by Ctrl+plus /
   minus / 0 and by Ctrl+wheel over either. The repository log and git's console keep their own, shared by the two. Menus
   and trees follow the system's scaling. The default is 14 (10.5 pt; it was 13, small beside other editors).
-- **"Find and replace in files"**: where to look is the first row, since it decides what the rest means; it and the mode
+- **"Find and replace in files"**: where to look is the first row, since it decides what the rest means, and a folder is
+  its first choice (user's decision: the others repeat the find bar); it and the mode
   are radio buttons (all choices in sight). The window is as wide as its rows need in the language used. What the search
   says goes into a box of fixed height under the buttons, so the window does not jump; the text can be copied.
 - **Alt keys of the search forms** (Alt+A Replace all, as in Visual Studio and Notepad++; Alt+Enter Find all; Alt+C / W / E / X

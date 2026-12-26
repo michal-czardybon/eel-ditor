@@ -18,6 +18,10 @@
 - **FIXED:** Typing ą in the find bar (AltGr+A) ran Replace all, and ć, ę, ź switched its options instead of being typed. Alt+A in the bar opened with Ctrl+F deleted every match: now it shows the replacement field first.
 - **FIXED:** AltGr with a key that types nothing (Backspace or an arrow pressed right after ą) ran Ctrl+Alt shortcuts: in a table it deleted the row or added a column.
 - **NEW:** The Alt shortcuts of the find bar work in "Find and replace in files" too: Alt+A replaces all, Alt+Enter finds all, Alt+C, W, E and X switch the options.
+- **NEW:** Underlined letters in the menus and dialogs: hold Alt to see them, Alt+letter opens a menu or presses a button, and in an open menu the letter alone runs the command. In "Find and replace in files" they are the same in every language (Alt+A Replace all, Alt+F Find all, Alt+N what to find…); the tooltips name them.
+- **CHANGED:** "Find and replace in files" has the folder as the first place to look, the current document as the last.
+- **FIXED:** "Find all" in the current or all open documents did not say in the "Find and replace in files" window how much it found.
+- **FIXED:** Names of recent files in the menu lost their underscore (my_file.txt was shown as myfile.txt).
 - **NEW:** Up and Down in the find bar bring back what you searched for (or replaced with) before.
 - **NEW:** Replace all in files and in all open documents first shows every match with what it becomes; uncheck those (or whole files) you want to keep.
 - **NEW:** The find bar says when the search went past the end and on from the beginning (or the other way).

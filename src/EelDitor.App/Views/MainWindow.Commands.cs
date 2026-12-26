@@ -634,6 +634,7 @@ public partial class MainWindow
     private void BuildMenu()
     {
         _recentMenu = new MenuItem { Header = Loc.T("Menu.File.Recent"), Tag = MacMenu.SubmenuTag };
+        _recentMenu.SetValue(AccessKeys.NoneProperty, true);
         RebuildRecentMenu();
 
         var encodingMenu = new MenuItem { Header = Loc.T("Menu.Encoding") };
@@ -727,6 +728,7 @@ public partial class MainWindow
 
         MainMenu.Items.Add(Sub("Menu.Settings", Item("settings.open"), indentMenu, Item("settings.autoReload")));
         MainMenu.Items.Add(Sub("Menu.Help", Item("help.shortcuts"), Item("help.about")));
+        AccessKeys.MarkItems(MainMenu, _keyMap.AltLetters);
 
         foreach (var top in MainMenu.Items.OfType<MenuItem>())
             top.SubmenuOpened += (_, e) => { if (ReferenceEquals(e.Source, top)) RefreshCommandStates(); };

@@ -367,6 +367,29 @@ public class SearchLookTests
     }
 
     [AvaloniaFact]
+    public void FindAll_InTheFilesWindow_SaysWhatItFound_InEveryPlace()
+    {
+        // User's report: with "Current document" the box at the bottom stayed empty.
+        var w = Open();
+        New(w, "cat and cat");
+        w.RunCommand("search.findInFiles");
+        Jobs();
+        var dlg = w.OwnedWindows.OfType<FindWindow>().Single();
+        string Message() => dlg.GetVisualDescendants().OfType<ScrollViewer>().Select(s => s.Content).OfType<SelectableTextBlock>().Single().Text ?? "";
+        foreach (var scope in new[] { FilesScope.CurrentDocument, FilesScope.OpenDocuments })
+        {
+            dlg.Scope = scope;
+            dlg.FindText = "cat";
+            Press(dlg, Key.Enter, RawInputModifiers.Alt);
+            Assert.Equal(Loc.T("Results.Summary", 2, 1), Message());
+            dlg.FindText = "dog";
+            Press(dlg, Key.Enter, RawInputModifiers.Alt);
+            Assert.Equal(Loc.T("Find.NotFound", "dog"), Message());
+        }
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void TheChoicesOfTheFilesWindow_ExcludeOneAnother_AndGoByArrowKeys()
     {
         var w = Open();
@@ -380,7 +403,7 @@ public class SearchLookTests
             Assert.Equal(scope, dlg.Scope);
             Assert.Equal(2, dlg.GetVisualDescendants().OfType<RadioButton>().Count(r => r.IsChecked == true)); // one of each row
         }
-        dlg.Scope = FilesScope.CurrentDocument;
+        dlg.Scope = FilesScope.Folder; // the first
         dlg.GetVisualDescendants().OfType<RadioButton>().First().Focus();
         Press(dlg, Key.Right);
         Assert.Equal(FilesScope.OpenDocuments, dlg.Scope);
