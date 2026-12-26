@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Xml.Linq;
 using EelDitor.App.Services;
 
 namespace EelDitor.App.Tests;
@@ -17,4 +19,21 @@ public class EmbeddedResourceTests
                  })
             Assert.Contains(name, names);
     }
+
+    [Fact]
+    public void EveryEmbeddedResource_HasItsNameSetInTheProject_NotTakenFromThePath()
+    {
+        // Reported by a macOS user: a build started from a symbolic link (/tmp) embedded EelDitor.App.en.json instead of
+        // EelDitor.App.Lang.en.json. That build cannot be repeated on Windows, so the project file itself is checked.
+        var project = Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "..", "src", "EelDitor.App", "EelDitor.App.csproj");
+        var resources = XDocument.Load(project).Descendants("EmbeddedResource").ToList();
+        Assert.NotEmpty(resources);
+        Assert.All(resources, r =>
+        {
+            var folder = ((string)r.Attribute("Include")!).Split('/')[0];
+            Assert.Equal($"$(RootNamespace).{folder}.%(Filename)%(Extension)", (string?)r.Attribute("LogicalName"));
+        });
+    }
+
+    private static string ThisFile([CallerFilePath] string path = "") => path;
 }

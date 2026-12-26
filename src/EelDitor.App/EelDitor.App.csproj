@@ -29,9 +29,11 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Lang/*.json" />
-    <EmbeddedResource Include="Assets/unicode-names.txt" />
-    <EmbeddedResource Include="Syntax/*.tmLanguage.json" />
+    <!-- The code reads these by name. Without LogicalName the name comes from the path, and a build on macOS started from
+         a symbolic link (/tmp) loses the folder in it: the menus then show their keys instead of words. -->
+    <EmbeddedResource Include="Lang/*.json" LogicalName="$(RootNamespace).Lang.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets/unicode-names.txt" LogicalName="$(RootNamespace).Assets.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Syntax/*.tmLanguage.json" LogicalName="$(RootNamespace).Syntax.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="EelDitor.App.Tests" />
     <AvaloniaResource Include="Views/Styles.axaml" />
     <AvaloniaResource Include="Assets/app.ico" />
