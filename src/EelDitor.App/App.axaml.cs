@@ -47,11 +47,11 @@ public partial class App : Application
             // Listening starts before the window is made (restoring backups can take seconds): files handed over
             // meanwhile are posted to the UI thread, which runs them once the window exists.
             MainWindow? window = null;
-            // A solution, --new-window or --wait window takes no files from other starts: they go to the main window.
+            // A solution, folder, git, --new-window or --wait window takes no files from other starts: they go to the main window.
             if (SingleInstance.TakesFilesFromOtherStarts(Program.StartupArgs))
                 SingleInstance.Listen(files => Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = window?.OpenFromOtherInstanceAsync(files)), stop.Token);
             StartupTrace.Mark("main window: create");
-            window = new MainWindow(settings, Program.StartupArgs);
+            window = new MainWindow(settings, Program.StartupArgs) { GreetsNewUsers = true };
             StartupTrace.Mark("main window: created");
             desktop.MainWindow = window;
             // macOS hands the files opened from Finder (Open With, a double click, a drop on the Dock icon) to the

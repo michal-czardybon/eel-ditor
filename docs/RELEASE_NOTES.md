@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 1.3.0
 
 - **FIXED:** AltGr pressed and released without a letter (easy in fast typing of ą, ę, ł) moved you to the File menu: the cursor vanished and the next keys were lost. AltGr no longer opens the menu; the left Alt still does.
 - **FIXED:** After switching to another program and back with Alt+Tab (to copy something, for example), the menu bar took the keyboard: the arrow keys went into the menu instead of moving the cursor in the text.
@@ -22,12 +22,24 @@
 - **CHANGED:** "Find and replace in files" has the folder as the first place to look, the current document as the last.
 - **FIXED:** "Find all" in the current or all open documents did not say in the "Find and replace in files" window how much it found.
 - **FIXED:** Names of recent files in the menu lost their underscore (my_file.txt was shown as myfile.txt).
-- **NEW:** Help → **Quick introduction**: one page about what Eel-ditor does differently.
-- **NEW:** File → **Open files from folder…** (the same as dropping a folder on the window).
+- **NEW:** **Find a command** (Ctrl+Space; Cmd+Shift+P on macOS): type a part of a command's name and press Enter. **Clear formatting** is now Ctrl+Shift+Space.
+- **NEW:** The **Contents** tab of the side panel lists the headings of a Markdown document; a click goes to the heading.
+- **NEW:** Tabs of the documents shown lately, above the text: turn them on in the settings (off by default). The newest is always last; a click on a tab is the same as pressing Back or Forward several times. Close a file with the ✕ on its tab, a middle click, or the tab's context menu. The button in the document's header shows and hides the tabs.
+- **NEW:** A toolbar button changes the direction of the split (side by side or one above the other) when the secondary pane or the HTML preview is open.
+- **CHANGED:** Going back to an open document is immediate: its line heights are remembered, so the scrollbar no longer moves while they are measured again.
+- **CHANGED:** Back and Forward keep each document once, and opening another file no longer clears Forward.
+- **NEW:** File → **Open folder…** shows a folder's tree in a window of its own; a file opens when you click it. This window remembers nothing: it starts empty and asks about unsaved text when closed.
+- **CHANGED:** A folder dropped on the window, or given on the command line, opens in a window of its own; its files are no longer all opened in the main window.
+- **CHANGED:** "Git" in Explorer's menu of a folder (`--git=`) always opens a window of its own.
+- **NEW:** Windows beside the main one are easy to tell: the title names their folder or solution, and a coloured label by the window's buttons says "Folder mode", "Git mode" or "Solution mode".
+- **NEW:** A welcome screen with a short introduction, shown once; later in Help → **Quick introduction**.
+- **CHANGED:** Ctrl+P prints. "Go to open file" is Ctrl+Shift+O.
+- **CHANGED:** In a narrow window "Line breaks at edit" becomes a small button with a menu, so the table's buttons fit in half a screen.
+- **CHANGED:** The name of the selected file and the icons of options that are on are easier to read, most of all in the light theme.
 - **NEW:** The **Navigate** menu: back and forward, open file, next and previous document, go to line, bookmarks (they were in View and Search).
 - **FIXED:** Ctrl+Shift+8 (show all characters) did not work; the program listened to Ctrl+Shift+CapsLock, which works too.
 - **FIXED:** The list of shortcuts (F1) showed Back, Forward, Alt+Q and the keys for merge conflicts under Help.
-- **CHANGED:** Toolbar buttons that cannot be used have no grey box, and the toolbar is narrower ("Line breaks").
+- **CHANGED:** Toolbar buttons that cannot be used have no grey box.
 - **CHANGED:** In the View menu, "Open files list" is now **Side panel** (that is what it hides) and "Files list" is **Open files**.
 - **NEW:** Up and Down in the find bar bring back what you searched for (or replaced with) before.
 - **NEW:** Replace all in files and in all open documents first shows every match with what it becomes; uncheck those (or whole files) you want to keep.

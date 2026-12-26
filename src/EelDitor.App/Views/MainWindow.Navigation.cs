@@ -8,7 +8,7 @@ namespace EelDitor.App.Views;
 
 /// <summary>
 /// Back and Forward between the documents shown (user's request: after a look at another document, the way back to
-/// the one being edited was forgotten). The ← → buttons in the document's header, Alt+Left / Alt+Right outside a
+/// the one being edited was forgotten). The ← → buttons in the document's header, the tabs, Alt+Left / Alt+Right outside a
 /// table (in a table those keys move columns), and the mouse's back and forward buttons.
 /// </summary>
 public partial class MainWindow
@@ -24,6 +24,10 @@ public partial class MainWindow
     {
         DocHeader.RecentButton.Click += (_, _) => RecentMenu().ShowAt(DocHeader.RecentButton);
         InitResultsPanel();
+        DocTabs.MenuOf = doc => BuildFileContextMenu(() => _files.Documents.Contains(doc) ? doc : null);
+        DocTabs.Chosen += GoToDocument;
+        DocTabs.CloseRequested += CloseByUser;
+        DocHeader.TabsButton.Click += (_, _) => { ToggleDocumentTabs(); FocusEditor(); };
         DocHeader.BackButton.Click += (_, _) => NavigateDocuments(back: true);
         DocHeader.ForwardButton.Click += (_, _) => NavigateDocuments(back: false);
         AddHandler(PointerPressedEvent, (_, e) =>
@@ -39,8 +43,25 @@ public partial class MainWindow
     internal void NavigateDocuments(bool back)
     {
         if (_diffView is not null) return;
-        var target = back ? _history.Back(_active) : _history.Forward(_active);
-        if (target is null || !_files.Documents.Contains(target)) { UpdateNavigationButtons(); return; }
+        DropClosedFromHistory();
+        if ((back ? _history.Back() : _history.Forward()) is { } target) GoToDocument(target);
+        else UpdateNavigationButtons();
+    }
+
+    /// <summary>Documents opened only to compare them leave without being closed by the user.</summary>
+    private void DropClosedFromHistory()
+    {
+        foreach (var gone in _history.Items.Where(d => !_files.Documents.Contains(d)).ToList()) _history.Remove(gone);
+    }
+
+    /// <summary>
+    /// Shows a document of the row of Back and Forward, which stays as it is: a step of theirs, or a click on a tab (as many
+    /// steps). A tab closes a comparison, as choosing a file in the list does.
+    /// </summary>
+    private void GoToDocument(EditorDocument target)
+    {
+        if (!_history.GoTo(target)) return;
+        if (_diffView is not null) CloseDiff();
         _navigating = true;
         try { Activate(target); }
         finally { _navigating = false; }
@@ -48,9 +69,21 @@ public partial class MainWindow
         FocusEditor();
     }
 
+    private void ToggleDocumentTabs()
+    {
+        _settings.ShowDocumentTabs = !_settings.ShowDocumentTabs;
+        UpdateNavigationButtons();
+        RefreshCommandStates();
+    }
+
     /// <summary>The buttons show where they lead (in their tooltips) and are off when there is nowhere to go.</summary>
     private void UpdateNavigationButtons()
     {
+        DropClosedFromHistory();
+        DocTabs.IsVisible = _settings.ShowDocumentTabs && _history.Items.Count > 0;
+        if (DocTabs.IsVisible) DocTabs.Show(_history.Items, _active);
+        DocHeader.TabsButton.IsVisible = _active is not null;
+        ToolTip.SetTip(DocHeader.TabsButton, Loc.T(_settings.ShowDocumentTabs ? "Nav.HideTabs" : "Nav.ShowTabs"));
         void Set(Button button, bool back)
         {
             var target = back ? _history.BackTarget : _history.ForwardTarget;

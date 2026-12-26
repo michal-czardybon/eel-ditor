@@ -84,6 +84,7 @@ public partial class MainWindow
     /// <summary>The map was opened: its hint is no longer needed (nor shown later).</summary>
     private void OnSideTabShown(object? tab)
     {
+        if (ReferenceEquals(tab, OutlineTab)) UpdateOutline();
         if (ReferenceEquals(tab, MapTab))
         {
             HideHint();

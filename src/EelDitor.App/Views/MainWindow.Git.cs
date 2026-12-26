@@ -25,7 +25,6 @@ public partial class MainWindow
     private readonly Dictionary<string, int> _gitScans = new(RepositoryComparer);
     private int _gitScanVersion;
     private string? _selectedGitRoot, _launchedGitRoot;
-    private bool _gitOnlyStartup;
 
     private static string? RequestedGitRoot(IEnumerable<string> targets)
     {
@@ -42,6 +41,8 @@ public partial class MainWindow
         _documentMap = new DocumentMap(Editor);
         _documentMap.ApplyPalette(Palette);
         MapHost.Child = _documentMap;
+        SetupOutline();
+        FilterBox.Watermark = FilterHint;
 
         var panel = _gitPanel = new GitPanel
         {
@@ -54,6 +55,7 @@ public partial class MainWindow
         panel.RepositorySelected += root =>
         {
             _selectedGitRoot = root;
+            if (_gitWindow) { _launchedGitRoot = root; UpdateTitle(); }
             UpdateGitPanel(rescan: true);
         };
         panel.StageRequested += rows => _ = GitOnRowsAsync(rows, GitService.StageAsync);

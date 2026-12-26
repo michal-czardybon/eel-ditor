@@ -628,9 +628,16 @@ public partial class MainWindow
             CloseSecondaryPane();
             _secondaryDocument = null;
         }
-        if (ReferenceEquals(doc, _active)) Activate(next);
+        if (ReferenceEquals(doc, _active))
+        {
+            // Closing opens nothing: the next document keeps its place among the tabs.
+            _navigating = next is not null && _history.GoTo(next);
+            try { Activate(next); }
+            finally { _navigating = false; }
+        }
         _files.Remove(doc);
         _history.Remove(doc);
+        UpdateNavigationButtons();
         if (WaitIsOver)
         {
             Close(); // the waiting program goes on (other unsaved documents are asked about)
@@ -783,7 +790,7 @@ public partial class MainWindow
     /// (it is then the only one). Each window wrote its own list of files into the same session.json, and the last
     /// to write decided which files came back at the next start (user's decision; a solution window has its own).
     /// </summary>
-    private bool OwnsSession => !_waitMode && (!_newWindow || _solutionPath is not null || !SingleInstance.AnotherMainWindowRuns());
+    private bool OwnsSession => !_waitMode && !_remembersNothing && (!_newWindow || _solutionPath is not null || !SingleInstance.AnotherMainWindowRuns());
 
     /// <summary>
     /// Started with <c>--wait</c> by a program that waits for the editor to end (git's <c>core.editor</c>): a window of
@@ -832,10 +839,6 @@ public partial class MainWindow
     {
         // Closed while the session was still being read: the files not read yet must not drop out of it.
         if (!_sessionRestored) return;
-        // A window started on a repository keeps the saved session until the user opens a file: files opened only to
-        // compare them from the Git tab do not count.
-        if (_gitOnlyStartup && _files.Documents.All(doc => doc.FilePath is null || doc.Temporary)) return;
-        _gitOnlyStartup = false;
         if (!OwnsSession) return;
         if (_active is not null)
         {

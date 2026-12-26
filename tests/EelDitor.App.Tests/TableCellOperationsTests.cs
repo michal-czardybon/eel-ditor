@@ -289,7 +289,7 @@ public class TableCellOperationsTests
         w.Editor.TextArea.Focus();
         Press(w, Key.B, RawInputModifiers.Control, PhysicalKey.B);
         Assert.Equal("| **==raz==** | **==dwa==** |", Line(doc, 3));
-        Press(w, Key.Space, RawInputModifiers.Control, PhysicalKey.Space);
+        Press(w, Key.Space, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.Space);
         Assert.Equal("| raz | dwa |", Line(doc, 3));
     }
 

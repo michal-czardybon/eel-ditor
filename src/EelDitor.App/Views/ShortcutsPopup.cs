@@ -19,10 +19,10 @@ public sealed class ShortcutsPopup
     private readonly Grid _grid = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
     private readonly TextBox _filter = new() { Watermark = Loc.T("Shortcuts.Filter"), FontSize = 12, MinWidth = 220 };
 
-    public ShortcutsPopup(Control placementTarget, IEnumerable<(string Menu, List<AppCommand> Commands)> menus)
+    internal ShortcutsPopup(Control placementTarget, IEnumerable<MenuCommand> commands)
     {
-        _rows = menus.SelectMany(m => m.Commands.Where(c => c.Gestures.Length > 0)
-                .Select(c => (Group: m.Menu, c.Label, Keys: string.Join("   ", c.Gestures.Select(Pretty)))))
+        _rows = commands.Where(c => c.Command.Gestures.Length > 0)
+            .Select(c => (Group: c.Menu, c.Command.Label, Keys: string.Join("   ", c.Command.Gestures.Select(Pretty))))
             .ToList();
 
         var close = new Button { Content = Glyph.Of("GlyphClose"), Padding = new Thickness(8, 2), Background = Brushes.Transparent };

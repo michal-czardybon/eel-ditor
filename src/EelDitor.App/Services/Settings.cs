@@ -36,6 +36,8 @@ public sealed class AppSettings
     public bool MarkdownRaw { get; set; }
     /// <summary>Typing on a selected table cell replaces its text and edits it. Off by default: a key pressed by mistake would clear the cell.</summary>
     public bool TypeToEditTableCell { get; set; }
+    /// <summary>The documents shown lately as tabs above the text. Off by default: the list of files is made for many files.</summary>
+    public bool ShowDocumentTabs { get; set; }
     public bool DiffSyncScroll { get; set; } = true;
 
     /// <summary>How large images in Markdown are drawn (View → Images).</summary>

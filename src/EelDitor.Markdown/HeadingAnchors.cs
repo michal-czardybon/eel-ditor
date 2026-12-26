@@ -3,8 +3,11 @@ using System.Text;
 
 namespace EelDitor.Markdown;
 
+/// <summary>A heading: the line it starts on (from 0), its level (1–6) and its text as shown.</summary>
+public sealed record Heading(int Line, int Level, string Text);
+
 /// <summary>
-/// The anchors of a document's headings, as GitHub makes them, so a table of contents (<c>[Install](#install)</c>)
+/// The headings of a document, and their anchors, as GitHub makes them, so a table of contents (<c>[Install](#install)</c>)
 /// works in the editor, the preview and an exported page, and in the same file on GitHub.
 /// </summary>
 public static class HeadingAnchors
@@ -38,6 +41,22 @@ public static class HeadingAnchors
     {
         var result = new List<(int, string)>();
         var used = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var heading in Headings(source, model))
+        {
+            string slug = Slug(heading.Text);
+            if (slug.Length == 0) continue;
+            string id = slug;
+            while (used.ContainsKey(id)) id = slug + "-" + ++used[slug];
+            used[id] = 0;
+            result.Add((heading.Line, id));
+        }
+        return result;
+    }
+
+    /// <summary>The headings of a document, in order (# and underlined ones), without their markers.</summary>
+    public static List<Heading> Headings(ILineSource source, MarkdownDocument model)
+    {
+        var result = new List<Heading>();
         int n = source.LineCount;
         for (int i = 0; i < n; i++)
         {
@@ -59,12 +78,7 @@ public static class HeadingAnchors
                 i--;
                 text = string.Join(" ", parts);
             }
-            string slug = Slug(text);
-            if (slug.Length == 0) continue;
-            string id = slug;
-            while (used.ContainsKey(id)) id = slug + "-" + ++used[slug];
-            used[id] = 0;
-            result.Add((first, id));
+            result.Add(new Heading(first, r.HeadingLevel, text.Trim()));
         }
         return result;
     }

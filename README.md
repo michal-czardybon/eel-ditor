@@ -33,7 +33,7 @@ The reasons behind these principles and the decisions made along the way are in 
 - CSV and TSV files as tables: aligned columns or a grid with word wrap, cell editing, row and column commands; only the changed fields are written, and irregular rows are found and repaired
 - Git tab and repository log: commit (also amend), push, pull (with stash, rebase or merge), branches, stashes, submodules; the log has a branch graph, filters, file history, commit commands (checkout, reset, revert, cherry-pick) and blame
 - Comparisons of the file with the disk, HEAD, the index, another file or a commit, line by line and word by word, with similar lines paired; merge of changes made on disk into a file with unsaved edits
-- Visual Studio solutions and projects (.sln, .slnx, .csproj …) browsed in a window of their own; a dropped folder opens its files
+- Visual Studio solutions and projects (.sln, .slnx, .csproj …) browsed in a window of their own, and so is a folder
 - Hex view and editing of binary files (up to 256 MB)
 - Unsaved work comes back after a restart or a crash, as in Notepad++; confidential documents hide their text after a minute without input
 - Secondary read-only pane with a second view of any open file; back and forward between the documents shown
@@ -60,7 +60,7 @@ From the sources (needs the .NET SDK):
 dotnet run --project src/EelDitor.App -- [files...]
 ```
 
-The program runs in a single window: a further start (e.g. double-clicking a file in Explorer) passes the files to the open window. `--new-window` opens a separate window. A folder given on the command line opens its files, as one dropped on the window does.
+The program runs in a single window: a further start (e.g. double-clicking a file in Explorer) passes the files to the open window. `--new-window` opens a separate window. A folder given on the command line, or dropped on the window, opens in a window of its own with its tree of files.
 
 `--wait` makes Eel-ditor usable as the editor of programs that wait for it, such as git's commit messages:
 
@@ -70,7 +70,7 @@ git config --global core.editor "'C:/Program Files/Eel-ditor/EelDitor.exe' --wai
 
 The file opens in a window of its own, which closes when the file is closed (Ctrl+W); the program then goes on. Unsaved changes are asked about.
 
-Use `EelDitor.exe "--git=C:\path\to\repo"` (or `eel-ditor --git=/path/to/repo` on Linux) to open the Git tab for a working tree. This opens no files. The repository picker also lists repositories containing open files.
+Use `EelDitor.exe "--git=C:\path\to\repo"` (or `eel-ditor --git=/path/to/repo` on Linux) to open a window of its own with the Git tab of a working tree. This opens no files. The repository picker also lists repositories containing open files.
 
 Use `EelDitor.exe "--solution=C:\path\to\All.sln"` to browse a Visual Studio solution or project (.sln, .slnx, .csproj, .vcxproj …) in a window of its own, with the solution's tree in place of the open files. Nothing is built. This window takes no files from other starts.
 

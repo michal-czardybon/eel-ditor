@@ -14,10 +14,10 @@ namespace EelDitor.App.Tests;
 /// <summary>What the usability review of 2026-12-26 found.</summary>
 public class UsabilityTests
 {
-    private static MainWindow Open()
+    private static MainWindow Open(params string[] files)
     {
         SettingsStore.UseDirectory(TestDirs.New());
-        var w = new MainWindow(new AppSettings(), []);
+        var w = new MainWindow(new AppSettings(), files);
         w.Show();
         var until = DateTime.UtcNow.AddSeconds(30);
         while (!w.StartupCompleted && DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
@@ -54,16 +54,15 @@ public class UsabilityTests
     public void Shortcuts_AreListedUnderTheMenuTheyAreIn()
     {
         var w = Open();
-        var menus = w.CommandsByMenu();
-        string MenuOf(string id) => menus.Single(m => m.Commands.Any(c => c.Id == id)).Menu;
+        var listed = w.CommandsByMenu();
+        string MenuOf(string id) => listed.Single(c => c.Command.Id == id).Menu;
         Assert.Equal(Loc.T("Menu.Navigate"), MenuOf("nav.back"));
         Assert.Equal(Loc.T("Menu.Navigate"), MenuOf("search.nextBookmark"));
         Assert.Equal(Loc.T("Menu.Compare"), MenuOf("conflict.next"));
         Assert.Equal(Loc.T("Menu.Edit"), MenuOf("wrap.reflow"));
-        Assert.Equal(["help.shortcuts"], menus[^1].Commands.Where(c => c.Gestures.Length > 0).Select(c => c.Id));
+        Assert.Equal(["help.palette", "help.shortcuts"], listed.Where(c => c.Menu == Loc.T("Menu.Help") && c.Command.Gestures.Length > 0).Select(c => c.Command.Id));
         // A command with a shortcut and no menu would be missing in the list.
-        var listed = menus.SelectMany(m => m.Commands).Select(c => c.Id).ToHashSet();
-        Assert.Empty(w.CommandGestures().Where(c => c.Value.Length > 0 && !listed.Contains(c.Key)).Select(c => c.Key));
+        Assert.Empty(w.CommandGestures().Where(c => c.Value.Length > 0).Select(c => c.Key).Except(listed.Select(c => c.Command.Id)));
         w.Close();
     }
 
@@ -85,13 +84,175 @@ public class UsabilityTests
         w.RunCommand("help.intro"); // the open one comes to the front, no second window
         Dispatcher.UIThread.RunJobs();
         var intro = Assert.Single(w.OwnedWindows.OfType<QuickStartWindow>());
-        Assert.True(intro.Page.Children.Count > 10);
+        Assert.Equal(6, intro.Sections.Children.Count);
+        // All on one screen, also a small one (1366 × 768).
+        Assert.InRange(intro.Bounds.Height, 200, 680);
         string text = QuickStartWindow.Text();
-        Assert.Contains(Loc.T("Side.Files"), text);
         Assert.Contains(Loc.T("Menu.View.WordWrap"), text);
+        Assert.Contains("Ctrl+Space", text);
+        Assert.DoesNotContain("{", text);
         intro.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         Dispatcher.UIThread.RunJobs();
         Assert.Empty(w.OwnedWindows.OfType<QuickStartWindow>());
+        w.Close();
+    }
+
+    private static void Until(Func<bool> done, string what)
+    {
+        var until = DateTime.UtcNow.AddSeconds(15);
+        while (!done() && DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
+        Assert.True(done(), what);
+    }
+
+    private static string FileWith(string name, string text)
+    {
+        string dir = TestDirs.New();
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, name);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    [AvaloniaFact]
+    public void CtrlSpace_FindsACommandByWords_WithoutDiacritics_AndRunsItInTheDocument()
+    {
+        var w = Open(FileWith("a.txt", "abc"));
+        w.Editor.Focus();
+        w.Editor.SelectAll();
+        w.KeyPress(Key.Space, RawInputModifiers.Control, PhysicalKey.Space, " ");
+        Dispatcher.UIThread.RunJobs();
+        var list = w.CommandList!;
+        Assert.True(list.Popup.IsOpen);
+        Assert.True(list.Shown.Count > 100);
+        // Commands that cannot run now (no table here) are listed, last.
+        Assert.Contains(list.Shown, r => r.Item.Command.Id == "md.table.rowAbove" && !r.Enabled);
+        Assert.False(list.Shown[^1].Enabled);
+
+        list.Filter.Text = CommandPalette.Plain(Loc.T("Menu.Edit.Upper"));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("edit.upper", list.Shown[0].Item.Command.Id);
+        list.Filter.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        Until(() => w.Editor.Text == "ABC", "the command ran on the selection: " + w.Editor.Text);
+        Assert.False(list.Popup.IsOpen);
+        Assert.Equal("zamien lamanie", CommandPalette.Plain("Zamień Łamanie"));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheContentsTab_ListsTheHeadings_FollowsTheCaretAndTheText_AndGoesToThem()
+    {
+        string body = string.Join("\n\n", Enumerable.Range(1, 60).Select(i => "tekst " + i));
+        var w = Open(FileWith("a.md", "# Tytuł **ważny**\n\n" + body + "\n\n## Druga\n\n```\n# nie nagłówek\n```\n\n" + body + "\n\nPodkreślony\n===\n\nkoniec\n"));
+        w.RunCommand("view.outline");
+        Until(() => w.Outline!.Headings.Count == 3, "three headings");
+        Assert.Equal(["1 Tytuł ważny", "2 Druga", "1 Podkreślony"], w.Outline!.Headings.Select(h => h.Level + " " + h.Text));
+        Assert.Equal("Tytuł ważny", w.Outline.Current?.Text);
+
+        w.Editor.CaretOffset = w.Editor.Document.TextLength;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Podkreślony", w.Outline.Current?.Text);
+
+        var row = w.Outline.GetVisualDescendants().OfType<ListBoxItem>().Single(i => (i.DataContext as EelDitor.Markdown.Heading)?.Text == "Druga");
+        row.RaiseEvent(new TappedEventArgs(InputElement.TappedEvent, null!) { Source = row });
+        Until(() => w.Editor.Document.GetText(w.Editor.Document.GetLineByOffset(w.Editor.CaretOffset)) == "## Druga", "the caret is at the heading");
+        Assert.True(w.Editor.TextArea.IsKeyboardFocusWithin);
+        // At the top of the view, not in its middle (user's report).
+        var view = w.Editor.TextArea.TextView;
+        double Top() => view.GetVisualTopByDocumentLine(w.Editor.TextArea.Caret.Line) - view.VerticalOffset;
+        Until(() => Math.Abs(Top()) < 1, "the heading is at the top: " + Top());
+
+        w.Editor.Document.Insert(0, "# Nowy\n\n");
+        Until(() => w.Outline.Headings.Count == 4, "the new heading");
+        w.NewDocument();
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheContentsTab_SaysThatOnlyMarkdownHasThem()
+    {
+        var w = Open(FileWith("a.cs", "// # x\n"));
+        w.RunCommand("view.outline");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(Loc.T("Outline.NotMarkdown"), w.Outline!.Message);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void AFolderWindow_ShowsTheTree_AndOpensNoFileByItself()
+    {
+        string a = FileWith("a.txt", "a");
+        string dir = Path.GetDirectoryName(a)!;
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        string b = Path.Combine(dir, "sub", "b.txt");
+        File.WriteAllText(b, "b");
+        var w = Open(SingleInstance.SolutionArgumentPrefix + dir + Path.DirectorySeparatorChar);
+        Until(() => w.SolutionPanel?.Root is not null, "the tree");
+        var documents = ((EelDitor.App.Documents.OpenFilesModel)w.DataContext!).Documents;
+        Assert.Empty(documents);
+        // Without a document there is nothing to set (both the combo box and its button were shown).
+        Assert.False(w.ParagraphButton!.IsVisible || w.ParagraphCombo!.IsVisible);
+        Assert.Equal(Loc.T("Side.Folder"), w.SideTabs.Items.OfType<TabItem>().First(t => t.IsVisible).Header);
+        Assert.StartsWith(Path.GetFileName(dir) + " — ", w.Title);
+        Assert.Equal(["sub", "a.txt"], w.SolutionPanel!.Root!.Children.Select(c => c.Name));
+        w.SolutionPanel.RequestOpen(w.SolutionPanel.Root.All().Single(i => i.Name == "b.txt"));
+        Until(() => documents.Count == 1 && documents[0].FilePath == b, "only the clicked file");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheWelcomeScreen_IsShownOnce_AndNeverOverAFile()
+    {
+        var withFile = Open(FileWith("a.txt", "abc"));
+        withFile.WelcomeOnce();
+        Assert.Empty(withFile.OwnedWindows.OfType<QuickStartWindow>());
+        withFile.Close();
+
+        var w = Open();
+        w.WelcomeOnce();
+        Assert.Single(w.OwnedWindows.OfType<QuickStartWindow>()).Close();
+        w.WelcomeOnce();
+        Assert.Empty(w.OwnedWindows.OfType<QuickStartWindow>());
+        Assert.Contains(MainWindow.WelcomeHint, SettingsStore.Load().SeenHints);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheSelectedFile_IsReadableOnItsBackground()
+    {
+        var w = Open(FileWith("a.txt", "abc"));
+        TextBlock? Name() => w.FilesTree.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Text == "a.txt" && t.Classes.Contains("active"));
+        Until(() => Name()?.GetVisualAncestors().OfType<TreeViewItem>().First().IsSelected == true, "the open file is selected");
+        Dispatcher.UIThread.RunJobs();
+        w.TryFindResource("AccentTextBrush", w.ActualThemeVariant, out var accent);
+        Assert.NotEqual(((ISolidColorBrush)accent!).Color, ((ISolidColorBrush)Name()!.Foreground!).Color);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void CtrlP_Prints()
+    {
+        var w = Open();
+        Assert.Equal(["file.print"], w.CommandGestures().Where(c => c.Value.Contains("Ctrl+P")).Select(c => c.Key));
+        w.Close();
+    }
+
+    // User's decision: the button takes the combo box's place only where the toolbar has no room for it.
+    [AvaloniaFact]
+    public void TheLineBreaksSetting_IsAButton_OnlyWhenTheToolbarHasNoRoom()
+    {
+        var w = Open(FileWith("a.md", "| a | b |\n|---|---|\n| c | d |\n\ntekst\n"));
+        void Expect(bool narrow, string when) =>
+            Until(() => w.ParagraphButton!.IsVisible == narrow && w.ParagraphCombo!.IsVisible == !narrow, when);
+        w.Width = 1280;
+        Expect(false, "a wide window");
+        w.Editor.CaretOffset = w.Editor.Document.TextLength;
+        w.Width = 960;
+        Expect(false, "960 px without the table's buttons");
+        w.Editor.CaretOffset = w.Editor.Text.IndexOf('c');
+        Expect(true, "960 px with the table's buttons");
+        Assert.True(w.ParagraphButton!.Bounds.Width < 45);
+        w.Width = 1280;
+        Expect(false, "wide again");
         w.Close();
     }
 }

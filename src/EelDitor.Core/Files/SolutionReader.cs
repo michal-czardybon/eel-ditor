@@ -51,6 +51,15 @@ public static class SolutionReader
         return ReadProject(path);
     }
 
+    /// <summary>A folder as a tree of the given files in it (from <see cref="FolderFiles.ListAsync"/>).</summary>
+    public static SolutionNode Folder(string path, IEnumerable<string> files)
+    {
+        path = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(path));
+        var node = new SolutionNode(SolutionNodeKind.Folder, System.IO.Path.GetFileName(path) is { Length: > 0 } name ? name : path, path);
+        AddTree(node, path, files);
+        return node;
+    }
+
     // ---------------------------------------------------------------- .sln
 
     private const string SolutionFolderType = "2150E333-8FDC-42A3-9474-1A3956D46DE8";

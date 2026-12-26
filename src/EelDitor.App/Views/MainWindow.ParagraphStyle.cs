@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Media;
 using AvaloniaEdit.Document;
 using EelDitor.App.Documents;
 using EelDitor.App.Services;
@@ -9,16 +11,20 @@ using EelDitor.Core.Text;
 namespace EelDitor.App.Views;
 
 /// <summary>
-/// How new paragraphs are broken: a combo box on the toolbar (prose files only). Converting a file that exists is in
+/// How new paragraphs are broken: a combo box on the toolbar (prose files only), or a button with a
+/// menu where the toolbar has no room for it. Converting a file that exists is in
 /// Edit → Line breaks at edit.
 /// </summary>
 public partial class MainWindow
 {
     private static readonly WrapMode[] ParagraphModes = [WrapMode.OneLine, WrapMode.Width80, WrapMode.Width100, WrapMode.Width120, WrapMode.Sentences];
 
+    private Button? _wrapButton;
     private ComboBox? _wrapCombo;
+    private TextBlock? _wrapLabel;
+    private bool _updatingWrapCombo, _wrapToolsNarrow;
+    private double _wrapWideWidth;
     private readonly List<Control> _paragraphTools = [];
-    private bool _updatingWrapCombo;
     private CancellationTokenSource? _textSettled;
 
     /// <summary>Runs <see cref="OnTextSettled"/> 600 ms after the last change (each change restarts the wait).</summary>
@@ -34,6 +40,9 @@ public partial class MainWindow
 
     /// <summary>The setting for new text (tests).</summary>
     internal ComboBox? ParagraphCombo => _wrapCombo;
+
+    /// <summary>The button in place of the combo box on a narrow toolbar (tests).</summary>
+    internal Button? ParagraphButton => _wrapButton;
 
     /// <summary>An option of the setting: "Disabled (one line per paragraph)", "80 columns", "Break after each sentence"…</summary>
     internal static string ParagraphOptionLabel(WrapMode mode) => mode switch
@@ -61,14 +70,18 @@ public partial class MainWindow
         _ => "Wrap.ShortOneLine",
     });
 
+    /// <summary>
+    /// The combo box with its label takes 200 px: in half a Full HD screen the table's buttons did not fit. When they do not, a
+    /// button as small as the others takes its place, with the options in a menu and the one in use in its tooltip (user's
+    /// decision: only then, not always).
+    /// </summary>
     private void BuildParagraphTools(Action separator)
     {
         int start = Toolbar.Children.Count;
         separator();
-        // A short name: with the table's buttons the longer one ("Line breaks at edit") did not fit a window of 1100 px.
-        var label = new TextBlock { Text = Loc.T("Wrap.ComboLabel"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 2, 0) };
-        ToolTip.SetTip(label, Loc.T("Wrap.Tip"));
-        Toolbar.Children.Add(label);
+        _wrapLabel = new TextBlock { Text = Loc.T("Wrap.ComboLabel"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 2, 0) };
+        ToolTip.SetTip(_wrapLabel, Loc.T("Wrap.Tip"));
+        Toolbar.Children.Add(_wrapLabel);
         _wrapCombo = new ComboBox
         {
             ItemsSource = ParagraphModes.Select(ParagraphComboLabel).ToList(),
@@ -79,7 +92,6 @@ public partial class MainWindow
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(2, 0),
         };
-        ToolTip.SetTip(_wrapCombo, Loc.T("Wrap.Tip"));
         _wrapCombo.SelectionChanged += (_, _) =>
         {
             if (_updatingWrapCombo || _wrapCombo.SelectedIndex < 0) return;
@@ -87,8 +99,44 @@ public partial class MainWindow
             Editor.Focus();
         };
         Toolbar.Children.Add(_wrapCombo);
+        var icon = new PathIcon { Data = (Geometry)this.FindResource("IconLineBreaks")! }.Res(PathIcon.ForegroundProperty, "IconGrayBrush");
+        var arrow = new TextBlock { Text = "▾", FontSize = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 0, 0) };
+        _wrapButton = new Button { Classes = { "tool" }, Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { icon, arrow } } };
+        _wrapButton.Click += (_, _) =>
+        {
+            var menu = new ContextMenu { Placement = PlacementMode.BottomEdgeAlignedLeft };
+            foreach (string id in (string[])["wrap.oneLine", "wrap.80", "wrap.100", "wrap.120", "wrap.sentences"]) menu.Items.Add(Item(id, track: false));
+            menu.Open(_wrapButton);
+        };
+        Toolbar.Children.Add(_wrapButton);
 
         _paragraphTools.AddRange(Toolbar.Children.Skip(start).OfType<Control>());
+        ShowParagraphTools(false); // until a document is shown
+        // After every layout: the window's width changes, and buttons come and go (a table, a comparison).
+        Toolbar.LayoutUpdated += (_, _) => FitParagraphTools();
+    }
+
+    /// <summary>
+    /// The combo box when all the toolbar fits with it, the button otherwise. The room is counted from the other buttons and the
+    /// width the combo box had, never from what is shown now, so the two cannot take turns.
+    /// </summary>
+    private void FitParagraphTools()
+    {
+        if (_wrapCombo is not { } combo || _wrapLabel is not { } label || _wrapButton is not { } button) return;
+        if ((!combo.IsVisible && !button.IsVisible) || ToolbarHost.Bounds.Width <= 0) return;
+        if (combo.IsVisible && combo.DesiredSize.Width > 0) _wrapWideWidth = label.DesiredSize.Width + combo.DesiredSize.Width;
+        double others = Toolbar.Children.Where(c => c.IsVisible && c != combo && c != label && c != button).Sum(c => c.DesiredSize.Width);
+        double room = ToolbarHost.Bounds.Width - ToolbarHost.Padding.Left - ToolbarHost.Padding.Right;
+        bool narrow = others + _wrapWideWidth > room;
+        if (narrow == _wrapToolsNarrow) return;
+        _wrapToolsNarrow = narrow;
+        ShowParagraphTools(true);
+    }
+
+    private void ShowParagraphTools(bool prose)
+    {
+        foreach (var c in _paragraphTools)
+            c.IsVisible = prose && (c == _wrapButton ? _wrapToolsNarrow : (c != _wrapCombo && c != _wrapLabel) || !_wrapToolsNarrow);
     }
 
     private (TextDocument Document, ITextSourceVersion Version, int Longest)? _longestCache;
@@ -153,7 +201,7 @@ public partial class MainWindow
     {
         var d = _active;
         bool prose = d is not null && IsProseDocument(d) && !d.IsLarge;
-        foreach (var c in _paragraphTools) c.IsVisible = prose;
+        ShowParagraphTools(prose);
         if (_wrapCombo is not null)
         {
             _updatingWrapCombo = true;
@@ -161,6 +209,9 @@ public partial class MainWindow
             ToolTip.SetTip(_wrapCombo, ParagraphOptionLabel(_settings.ParagraphWrap) + Environment.NewLine + Loc.T("Wrap.Tip"));
             _updatingWrapCombo = false;
         }
+        if (_wrapButton is not null)
+            ToolTip.SetTip(_wrapButton, Loc.T("Wrap.Menu") + ": " + ParagraphOptionLabel(_settings.ParagraphWrap) + Environment.NewLine + Loc.T("Wrap.Tip"));
+        UpdateOutline();
 
         StatusLongest.IsVisible = StatusLongestSep.IsVisible = d is { IsMarkdown: true, IsLarge: false };
         if (prose && d is not null) StatusLongest.Text = Loc.T("Status.Longest", CachedLongestLine(d.Document).ToString("N0"));

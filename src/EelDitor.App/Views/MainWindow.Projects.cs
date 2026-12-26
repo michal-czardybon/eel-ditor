@@ -10,69 +10,6 @@ namespace EelDitor.App.Views;
 /// <summary>Folders dropped onto the window, and the window of a Visual Studio solution or project.</summary>
 public partial class MainWindow
 {
-    // ---------------------------------------------------------------- a dropped folder
-
-    /// <summary>More files than this in a dropped folder are not opened (a drive, a home folder dropped by mistake).</summary>
-    internal const int MaxFolderFiles = 2000;
-
-    /// <summary>More files than this are opened only after a question.</summary>
-    internal const int ManyFolderFiles = 100;
-
-    /// <summary>
-    /// The files of a folder with its subfolders (in a git repository the ones git does not ignore): text files are
-    /// opened; binary files only when the user says so (as bytes), otherwise skipped.
-    /// </summary>
-    internal async Task OpenFolderAsync(string folder)
-    {
-        folder = Path.GetFullPath(folder);
-        string name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) is { Length: > 0 } n ? n : folder;
-        SetStatusMessage(Loc.T("Folder.Reading", name));
-        var all = await FolderFiles.ListAsync(folder);
-        if (all.Count > MaxFolderFiles)
-        {
-            await Dialogs.Info(this, name, Loc.T("Folder.TooMany", name, MaxFolderFiles));
-            return;
-        }
-        var binary = (await Task.Run(() => all.Where(FolderFiles.IsBinary).ToList())).ToHashSet(FolderFiles.PathComparer);
-        var text = all.Where(f => !binary.Contains(f)).ToList();
-        if (all.Count == 0)
-        {
-            SetStatusMessage(Loc.T("Folder.Empty", name));
-            return;
-        }
-        var open = text;
-        if (binary.Count > 0)
-        {
-            string[] buttons = [Loc.T("Folder.SkipBinary"), Loc.T("Folder.OpenBinary"), Loc.T("Button.Cancel")];
-            int choice = await Dialogs.Ask(this, name, Loc.T("Folder.BinaryAsk", text.Count, binary.Count, FileList(binary.Select(f => Path.GetRelativePath(folder, f)).Order().ToList())), buttons);
-            if (choice is < 0 or 2) return;
-            if (choice == 1) open = all.ToList();
-        }
-        else if (open.Count > ManyFolderFiles
-            && await Dialogs.Ask(this, name, Loc.T("Folder.ManyAsk", open.Count, name), Loc.T("Folder.Open"), Loc.T("Button.Cancel")) != 0)
-            return;
-        if (open.Count == 0)
-        {
-            SetStatusMessage(Loc.T("Folder.NothingOpened", name));
-            return;
-        }
-        ++_gitShowRequest;
-        EditorDocument? first = null;
-        int opened = 0;
-        foreach (var path in open)
-        {
-            if (await OpenFileAsync(path, activate: false) is not { } doc) continue;
-            doc.Temporary = false;
-            first ??= doc;
-            opened++;
-        }
-        if (first is { IsClosed: false })
-        {
-            CloseDiff();
-            Activate(first);
-        }
-        SetStatusMessage(Loc.T("Folder.Opened", opened, name));
-    }
 
     // ---------------------------------------------------------------- the window of a solution or project
 
@@ -93,7 +30,7 @@ public partial class MainWindow
     {
         string? arg = args.LastOrDefault(a => a.StartsWith(SingleInstance.SolutionArgumentPrefix, StringComparison.Ordinal));
         if (arg is null || arg.Length == SingleInstance.SolutionArgumentPrefix.Length) return null;
-        try { return Path.GetFullPath(arg[SingleInstance.SolutionArgumentPrefix.Length..].Trim('"')); }
+        try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(arg[SingleInstance.SolutionArgumentPrefix.Length..].Trim('"'))); }
         catch (Exception) { return null; }
     }
 
@@ -109,7 +46,7 @@ public partial class MainWindow
         var panel = _solutionPanel = new SolutionPanel();
         panel.OpenRequested += file => _ = OpenFileByUserAsync(file);
         SolutionHost.Child = panel;
-        SolutionTab.Header = Loc.T(SolutionReader.IsSolution(path) ? "Side.Solution" : "Side.Project");
+        SolutionTab.Header = Loc.T(Directory.Exists(path) ? "Side.Folder" : SolutionReader.IsSolution(path) ? "Side.Solution" : "Side.Project");
         ToolTip.SetTip(SolutionTab, path);
         SolutionTab.IsVisible = true;
         FilesTab.IsVisible = false;
@@ -126,31 +63,40 @@ public partial class MainWindow
         panel.ShowLoading(Path.GetFileName(path));
         try
         {
-            var root = await Task.Run(() => SolutionReader.Read(path));
-            panel.Show(root);
+            if (Directory.Exists(path))
+            {
+                var files = await FolderFiles.ListAsync(path, limit: MaxTreeFiles + 1);
+                panel.Show(await Task.Run(() => SolutionReader.Folder(path, files.Take(MaxTreeFiles))));
+                if (files.Count == 0) panel.ShowMessage(Loc.T("Folder.Empty", Path.GetFileName(path)));
+                if (files.Count > MaxTreeFiles) panel.ShowMessage(Loc.T("Folder.TreeCut", MaxTreeFiles.ToString("N0")));
+            }
+            else panel.Show(await Task.Run(() => SolutionReader.Read(path)));
             panel.SetOpenFiles(_files.Documents.Select(d => d.FilePath).OfType<string>(), _active?.FilePath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
         {
-            panel.ShowError(Loc.T("Solution.Failed", path, ex.Message));
+            panel.ShowMessage(Loc.T("Solution.Failed", path, ex.Message));
         }
     }
 
-    /// <summary>Starts a window on a solution or project (a process of its own; tests replace it).</summary>
+    /// <summary>A folder's tree has at most this many files (a whole drive chosen by mistake), and says so.</summary>
+    internal const int MaxTreeFiles = 20_000;
+
+    /// <summary>Starts a window on a solution, project or folder (a process of its own; tests replace it).</summary>
     internal static Action<string> StartSolutionWindow { get; set; } = path =>
     {
         if (Environment.ProcessPath is not { } exe) return;
         Process.Start(new ProcessStartInfo(exe) { ArgumentList = { SingleInstance.SolutionArgumentPrefix + path }, UseShellExecute = false });
     };
 
-    /// <summary>File → Open solution or project: in a new window of its own.</summary>
-    /// <summary>File → Open files from folder: the same as dropping the folder on the window.</summary>
+    /// <summary>File → Open folder: a window of its own with the folder's tree (user's decision), as for a solution.</summary>
     private async Task OpenFolderDialogAsync()
     {
         var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = Loc.T("Menu.File.OpenFolder"), AllowMultiple = false });
-        if (picked.FirstOrDefault()?.TryGetLocalPath() is { } path) await OpenFolderAsync(path);
+        if (picked.FirstOrDefault()?.TryGetLocalPath() is { } path) StartSolutionWindow(path);
     }
 
+    /// <summary>File → Open solution or project: in a new window of its own.</summary>
     private async Task OpenSolutionDialogAsync()
     {
         var result = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions

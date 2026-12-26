@@ -14,9 +14,19 @@
         Background="{DynamicResource ChromeBrush}"
         DragDrop.AllowDrop="True">
   <DockPanel>
-    <Menu x:Name="MainMenu" DockPanel.Dock="Top" Background="{DynamicResource ChromeBrush}" />
+    <!-- The title bar of a window beside the main one (MainWindow.ExtraWindow.cs); the main window has the system's.
+         The right margin is the room of the window's three buttons. -->
+    <DockPanel x:Name="TitleRow" DockPanel.Dock="Top" Height="32" IsVisible="False" IsHitTestVisible="False" Margin="0,0,140,0">
+      <Image Source="avares://EelDitor/Assets/app.ico" Width="16" Height="16" Margin="8,0" DockPanel.Dock="Left" />
+      <Border x:Name="TitleBadgeHost" DockPanel.Dock="Right" />
+      <TextBlock x:Name="TitleRowText" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+    </DockPanel>
+    <DockPanel DockPanel.Dock="Top" Background="{DynamicResource ChromeBrush}">
+      <Border x:Name="MenuBadgeHost" DockPanel.Dock="Right" />
+      <Menu x:Name="MainMenu" Background="{DynamicResource ChromeBrush}" />
+    </DockPanel>
 
-    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="4,2">
+    <Border x:Name="ToolbarHost" DockPanel.Dock="Top" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="4,2">
       <StackPanel x:Name="Toolbar" Orientation="Horizontal" />
     </Border>
 
@@ -73,7 +83,7 @@
                  as in the Git tab. -->
             <Border x:Name="FileListModesHost" />
             <Border Grid.Row="1" Padding="6,4,6,6">
-              <TextBox x:Name="FilterBox" Watermark="{loc:T Panel.Filter}" Text="{Binding Filter}" FontSize="12" />
+              <TextBox x:Name="FilterBox" Text="{Binding Filter}" FontSize="12" />
             </Border>
             <TreeView Grid.Row="2" x:Name="FilesTree" ItemsSource="{Binding TopItems}" Background="Transparent"
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -93,7 +103,8 @@
                   </Grid>
                 </TreeDataTemplate>
                 <DataTemplate DataType="doc:EditorDocument">
-                  <Grid ColumnDefinitions="*,Auto,Auto" Background="Transparent" Classes="fileRow">
+                  <Grid ColumnDefinitions="*,Auto,Auto" Background="Transparent" Classes="fileRow"
+                        Classes.selectedRow="{Binding $parent[TreeViewItem].IsSelected}">
                     <ToolTip.Tip>
                       <TextBlock Text="{Binding Tooltip}" TextWrapping="NoWrap" />
                     </ToolTip.Tip>
@@ -129,6 +140,9 @@
         <TabItem Header="{loc:T Side.Map}" x:Name="MapTab">
           <Border x:Name="MapHost" />
         </TabItem>
+        <TabItem Header="{loc:T Side.Outline}" x:Name="OutlineTab" ToolTip.Tip="{loc:T Side.OutlineTip}">
+          <Border x:Name="OutlineHost" />
+        </TabItem>
       </TabControl>
 
       <Button x:Name="SideCollapse" Classes="tool sideToggle" Content="«" HorizontalAlignment="Right" VerticalAlignment="Top" />
@@ -139,6 +153,8 @@
         <Grid x:Name="EditorArea" ColumnDefinitions="*,0,0" RowDefinitions="*,0,0">
           <DockPanel>
               <StackPanel DockPanel.Dock="Top">
+                <!-- The documents shown lately (a setting, off by default) -->
+                <views:DocumentTabs x:Name="DocTabs" IsVisible="False" Margin="4,4,4,0" />
                 <!-- Current file: name, folder, close -->
                 <views:DocumentPaneHeader x:Name="DocHeader" />
                 <!-- Notification bar: mixed EOL, file changed on disk, encoding problems -->
@@ -204,6 +220,10 @@
     </Style>
     <Style Selector="TextBlock.active">
       <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+    </Style>
+    <!-- The selected row has a blue background: blue (or git's orange and green) letters on it were hard to read (2:1). -->
+    <Style Selector=":is(Panel).selectedRow TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
     </Style>
   </Window.Styles>
 </Window>

@@ -20,6 +20,7 @@ public sealed class SettingsWindow : Window
     private readonly CheckBox _allFonts = new() { Content = Loc.T("Settings.AllFonts") };
     private readonly NumericUpDown _fontSize;
     private readonly CheckBox _typeToEdit = new() { Name = "TypeToEdit", Content = new TextBlock { Text = Loc.T("Settings.TypeToEditCell"), TextWrapping = TextWrapping.Wrap } };
+    private readonly CheckBox _documentTabs = new() { Name = "DocumentTabs", Content = new TextBlock { Text = Loc.T("Settings.DocumentTabs"), TextWrapping = TextWrapping.Wrap } };
     private readonly TextBlock _preview = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _fontNote = new() { FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
     private List<FontChoice> _installed = [];
@@ -69,6 +70,11 @@ public sealed class SettingsWindow : Window
             .Res(TextBlock.ForegroundProperty, "DimTextBrush");
         var tablePanel = new StackPanel { Children = { _typeToEdit, typeNote } };
 
+        _documentTabs.IsChecked = s.ShowDocumentTabs;
+        var tabsNote = new TextBlock { Text = Loc.T("Settings.DocumentTabsHelp"), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) }
+            .Res(TextBlock.ForegroundProperty, "DimTextBrush");
+        var tabsPanel = new StackPanel { Children = { _documentTabs, tabsNote } };
+
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(20) };
         int row = 0;
         void Row(string label, Control c)
@@ -89,6 +95,7 @@ public sealed class SettingsWindow : Window
         Row(Loc.T("Settings.FontSize"), _fontSize);
         Row(Loc.T("Settings.LargeFile"), largePanel);
         Row(Loc.T("Settings.Tables"), tablePanel);
+        Row(Loc.T("Settings.Tabs"), tabsPanel);
 
         var ok = new Button { Content = Loc.T("Button.Ok"), MinWidth = 90, IsDefault = true, HorizontalContentAlignment = HorizontalAlignment.Center };
         ok.Classes.Add("accent");
@@ -103,6 +110,7 @@ public sealed class SettingsWindow : Window
             s.FontSize = (double)(_fontSize.Value ?? (decimal)AppSettings.DefaultFontSize);
             s.LargeFileThresholdMb = (int)(threshold.Value ?? 10);
             s.TypeToEditTableCell = _typeToEdit.IsChecked == true;
+            s.ShowDocumentTabs = _documentTabs.IsChecked == true;
             Saved = true;
             Close();
         };

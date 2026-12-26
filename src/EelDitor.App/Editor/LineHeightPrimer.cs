@@ -47,6 +47,16 @@ internal sealed class LineHeightPrimer
         _start.Start();
     }
 
+    /// <summary>Nothing is left to measure (a longer file is not measured in the background at all).</summary>
+    public bool Done => _queue.Count == 0 && _view.Document.LineCount <= FullPassLineLimit;
+
+    /// <summary>The heights are known already.</summary>
+    public void Skip()
+    {
+        _start.Stop();
+        _queue.Clear();
+    }
+
     /// <summary>Measures these lines (1-based, inclusive) again, e.g. all rows of an edited table.</summary>
     public void Lines(int from, int to)
     {

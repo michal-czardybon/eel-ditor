@@ -87,6 +87,7 @@ public class MarkdownExtrasTests
         w.ParagraphCombo.SelectedIndex = convention == WrapMode.OneLine ? 0 : 4;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(convention == WrapMode.OneLine ? 0 : 4, w.ParagraphCombo.SelectedIndex);
+        Assert.Contains(MainWindow.ParagraphOptionLabel(convention), (string)ToolTip.GetTip(w.ParagraphButton!)!);
         Assert.True(w.StatusLongest.IsVisible);
         w.Close();
     }
@@ -193,7 +194,7 @@ public class MarkdownExtrasTests
     public void ParagraphTools_AreHiddenForSourceCode()
     {
         var (w, _) = Open("class A { }\n", name: "a.cs");
-        Assert.False(w.ParagraphCombo!.IsVisible);
+        Assert.False(w.ParagraphButton!.IsVisible || w.ParagraphCombo!.IsVisible);
         Assert.False(w.StatusLongest.IsVisible);
         w.Close();
     }

@@ -61,30 +61,12 @@ public class WaitModeTests
         Assert.Equal(saved, File.ReadAllText(Path.Combine(SettingsStore.Directory, "session.json")));
     }
 
-    [AvaloniaFact]
-    public void AFolderOnTheCommandLine_OpensItsFiles()
-    {
-        // It was taken for a file: "file not found", and nothing was opened.
-        SettingsStore.UseDirectory(TestDirs.New());
-        string dir = NewFolder();
-        Directory.CreateDirectory(Path.Combine(dir, "sub"));
-        File.WriteAllText(Path.Combine(dir, "a.md"), "a\n");
-        File.WriteAllText(Path.Combine(dir, "sub", "b.txt"), "b\n");
-
-        var w = new MainWindow(new AppSettings { WindowWidth = 900 }, [dir]);
-        w.Show();
-        Until(() => w.StartupCompleted, 30);
-        var paths = ((OpenFilesModel)w.DataContext!).Documents.Select(d => d.FilePath).ToList();
-        Assert.Contains(Path.Combine(dir, "a.md"), paths);
-        Assert.Contains(Path.Combine(dir, "sub", "b.txt"), paths);
-        w.Close();
-    }
-
     [Fact]
     public void OnlyTheMainWindow_TakesFilesFromOtherStarts()
     {
         Assert.True(SingleInstance.TakesFilesFromOtherStarts(["a.md"]));
-        Assert.True(SingleInstance.TakesFilesFromOtherStarts([SingleInstance.GitArgumentPrefix + "repo"]));
+        // A repository has a window of its own (user's decision); it was handed to the main one.
+        Assert.False(SingleInstance.TakesFilesFromOtherStarts([SingleInstance.GitArgumentPrefix + "repo"]));
         // A --new-window window listened on the main window's pipe and took some of the files meant for it.
         Assert.False(SingleInstance.TakesFilesFromOtherStarts([SingleInstance.NewWindowSwitch, "a.md"]));
         Assert.False(SingleInstance.TakesFilesFromOtherStarts([SingleInstance.WaitSwitch, "COMMIT_EDITMSG"]));

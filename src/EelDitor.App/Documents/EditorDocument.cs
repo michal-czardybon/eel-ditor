@@ -243,6 +243,8 @@ public sealed partial class EditorDocument : ObservableObject
     /// were scrolled past are estimates again until they are drawn.
     /// </summary>
     public int TopLine { get; set; }
+    /// <summary>The line heights measured when it was last in the editor.</summary>
+    internal Editor.LineHeightMemory? LineHeights { get; set; }
     public double TopLineOffset { get; set; }
     public double VerticalOffset { get; set; }
     public double HorizontalOffset { get; set; }

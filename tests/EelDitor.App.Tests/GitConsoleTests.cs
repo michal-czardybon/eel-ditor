@@ -105,6 +105,8 @@ public class GitConsoleTests
         w.Show();
         Until(() => Panel(w).Root == root && w.StartupCompleted);
         Assert.Same(w.GitTab, w.SideTabs.SelectedItem);
+        Assert.Equal(Loc.T("Mode.Git"), w.ModeText);
+        Assert.StartsWith(Path.GetFileName(root) + " — ", w.Title);
         var docs = ((OpenFilesModel)w.DataContext!).Documents;
         Assert.Empty(docs);
         Panel(w).SelectRows(staged: true, _ => true);

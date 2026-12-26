@@ -17,6 +17,7 @@ public partial class MainWindow
     private readonly List<(MenuItem Item, AppCommand Command)> _checkableItems = [];
     private readonly List<(MenuItem Item, AppCommand Command)> _enablableItems = [];
     private MenuItem? _conflictsMenu;
+    private Button? _splitButton;
     private List<Control> _diffTools = [], _diffRevertTools = [], _diffCopyTools = [], _tableTools = [];
     private bool _tableToolsShown = true;
 
@@ -137,7 +138,9 @@ public partial class MainWindow
         ["md.bold", "md.italic", "md.strike", "md.code", "md.highlight", "md.sub", "md.sup", "md.clearFormat",
             "edit.cut", "edit.copy", "edit.paste", "edit.selectAll", "edit.undo", "edit.redo", "edit.specialChar", "view.whitespace", "view.eol", "view.allChars",
             // Saving keeps the cell being edited open (its text is written into the row first).
-            "file.save", "file.saveAll"];
+            "file.save", "file.saveAll",
+            // The command chosen in it decides.
+            "help.palette"];
 
     private void Add(string id, string labelKey, Action execute, string[]? gestures = null, Func<bool>? canExecute = null, Func<bool>? isChecked = null, string? tooltipKey = null)
     {
@@ -345,7 +348,7 @@ public partial class MainWindow
             () => InMarkdown && !Editor.IsReadOnly && !InTable && _markdown is { } md && MarkdownCommands.InList(Editor, md), tooltipKey: "Menu.Md.List.Tip");
         Add("md.list.renumber", "Menu.Md.List.Renumber", () => { if (_markdown is not null) MarkdownCommands.RenumberList(Editor, _markdown); }, null,
             () => InMarkdown && !Editor.IsReadOnly && !InTable && _markdown is { } md && MarkdownCommands.InOrderedList(Editor, md), tooltipKey: "Menu.Md.List.RenumberTip");
-        Add("md.clearFormat", "Menu.Md.ClearFormat", ClearFormatting, ["Ctrl+Space"], () => InMarkdown && !Editor.IsReadOnly, tooltipKey: "Menu.Md.ClearFormatTip");
+        Add("md.clearFormat", "Menu.Md.ClearFormat", ClearFormatting, ["Ctrl+Shift+Space"], () => InMarkdown && !Editor.IsReadOnly, tooltipKey: "Menu.Md.ClearFormatTip");
 
         // File
         Add("file.new", "Menu.File.New", NewDocument, ["Ctrl+N"]);
@@ -365,7 +368,7 @@ public partial class MainWindow
         Add("file.closeOthers", "Menu.File.CloseOthers", () => _ = CloseManyAsync(_files.Documents.Where(d => !ReferenceEquals(d, _active))));
         Add("file.exportPdf", "Export.Pdf", () => _ = ExportAsync(pdf: true), null, () => _active is not null);
         Add("file.exportHtml", "Export.Html", () => _ = ExportAsync(pdf: false), null, () => _active is not null);
-        Add("file.print", "Menu.File.Print", PrintInBrowser, null, () => _active is not null, tooltipKey: "Menu.File.PrintTip");
+        Add("file.print", "Menu.File.Print", PrintInBrowser, ["Ctrl+P"], () => _active is not null, tooltipKey: "Menu.File.PrintTip");
         Add("file.copyPath", "Menu.File.CopyPath", () => _ = CopyToClipboardAsync(_active?.FilePath), null, () => _active?.FilePath is not null);
         Add("file.reveal", "Menu.File.Reveal", () => RevealInFileManager(_active?.FilePath), null, () => _active?.FilePath is not null);
         Add("file.exit", "Menu.File.Exit", Close, ["Alt+F4"]);
@@ -464,8 +467,8 @@ public partial class MainWindow
         Add("view.zoomIn", "Menu.View.ZoomIn", () => Zoom(1), ["Ctrl+OemPlus", "Ctrl+Add"]);
         Add("view.zoomOut", "Menu.View.ZoomOut", () => Zoom(-1), ["Ctrl+OemMinus", "Ctrl+Subtract"]);
         Add("view.zoomReset", "Menu.View.ZoomReset", () => Zoom(0), ["Ctrl+D0", "Ctrl+NumPad0"]);
-        Add("view.filter", "Menu.View.FilterFiles", () => { if (SidebarCollapsed) ToggleSidebar(); FilterBox.Focus(); FilterBox.SelectAll(); }, ["Ctrl+Shift+P", "Ctrl+Alt+F"]);
-        Add("view.goToFile", "Menu.View.GoToFile", () => ShowQuickOpen(), ["Ctrl+P", "Ctrl+Shift+O"]);
+        Add("view.filter", "Menu.View.FilterFiles", () => { if (SidebarCollapsed) ToggleSidebar(); FilterBox.Focus(); FilterBox.SelectAll(); }, FilterGestures);
+        Add("view.goToFile", "Menu.View.GoToFile", () => ShowQuickOpen(), ["Ctrl+Shift+O"]);
         Add("view.nextDoc", "Menu.View.NextDocument", () => CycleVisual(1), ["Ctrl+PageDown"]);
         // Registered after the table commands: in a table Alt+Left/Right move columns, elsewhere they go back/forward.
         Add("nav.back", "Nav.Back", () => NavigateDocuments(back: true), ["Alt+Left"], () => CanNavigate(back: true));
@@ -537,16 +540,21 @@ public partial class MainWindow
         Add("settings.open", "Menu.Settings.Open", () => _ = ShowSettingsAsync());
         Add("settings.autoReload", "Menu.Settings.AutoReload", () => _settings.AutoReloadUnmodified = !_settings.AutoReloadUnmodified, null, () => true, () => _settings.AutoReloadUnmodified);
         Add("help.intro", "Menu.Help.Intro", ShowQuickStart);
+        Add("help.palette", "Menu.Help.Palette", ShowCommandPalette, [QuickStartWindow.CommandPaletteGesture], tooltipKey: "Menu.Help.PaletteTip");
         Add("help.shortcuts", "Menu.Help.Shortcuts", ShowShortcuts, ["F1"]);
         Add("file.console", "Menu.File.Console", () => OpenConsole(_active?.DirectoryPath), null, () => _active?.FilePath is not null);
         Add("view.filesPanel", "Menu.View.FilesPanel", () => ShowSideTab(FilesListTab), ["Ctrl+Alt+E"]); // Ctrl+Shift+E is the hex view
         Add("view.gitPanel", "Menu.View.GitPanel", () => ShowSideTab(GitTab), ["Ctrl+Shift+G", "Ctrl+Alt+G"]);
         Add("view.map", "Menu.View.DocumentMap", () => ShowSideTab(MapTab), ["Ctrl+Shift+J", "Ctrl+Alt+M"]);
+        Add("view.outline", "Menu.View.Outline", () => ShowSideTab(OutlineTab), tooltipKey: "Side.OutlineTip");
         Add("view.preview", "Menu.View.Preview", TogglePreview, ["Ctrl+Shift+V"], () => PreviewVisible || _active is not null,
             isChecked: () => PreviewVisible, tooltipKey: "Menu.View.PreviewTip");
         Add("view.secondary", "Menu.View.Secondary", ToggleSecondaryPane, null, () => _active is not null,
             isChecked: () => _secondaryEditor is not null);
         Add("view.swapPanes", "Menu.View.SwapPanes", SwapSplitEditors, null, () => _secondaryEditor is not null && _active is not null);
+        Add("view.tabs", "Menu.View.Tabs", ToggleDocumentTabs, isChecked: () => _settings.ShowDocumentTabs);
+        Add("view.splitDirection", "Menu.View.SplitDirection", () => SetSplitStacked(!_settings.SplitStacked), null, () => SplitVisible,
+            tooltipKey: "Menu.View.SplitDirectionTip");
         Add("view.splitAcross", "Menu.View.SplitAcross", () => SetSplitStacked(false), null, isChecked: () => !_settings.SplitStacked);
         Add("view.splitStacked", "Menu.View.SplitStacked", () => SetSplitStacked(true), null, isChecked: () => _settings.SplitStacked);
         foreach (var (scale, name) in new[] { (ImageScale.Large, "Large"), (ImageScale.Medium, "Medium"), (ImageScale.Small, "Small"), (ImageScale.Thumbnail, "Thumbnail") })
@@ -595,26 +603,56 @@ public partial class MainWindow
     /// The menus with their commands, for the list of shortcuts. <b>Why from the menus:</b> the list guessed the menu from
     /// the command's id and showed Back, Forward and the conflict keys under Help.
     /// </summary>
-    internal List<(string Menu, List<AppCommand> Commands)> CommandsByMenu()
+    internal List<MenuCommand> CommandsByMenu()
     {
-        var result = new List<(string, List<AppCommand>)>();
-        foreach (var top in MainMenu.Items.OfType<MenuItem>())
-        {
-            var commands = new List<AppCommand>();
-            Collect(top, commands);
-            result.Add(((string)top.Header!, commands));
-        }
+        var result = new List<MenuCommand>();
+        foreach (var top in MainMenu.Items.OfType<MenuItem>()) Collect(top, (string)top.Header!, (string)top.Header!);
         return result;
 
-        void Collect(MenuItem menu, List<AppCommand> into)
+        void Collect(MenuItem menu, string name, string path)
         {
             foreach (var item in menu.Items.OfType<MenuItem>())
             {
-                if (_menuCommands.TryGetValue(item, out var command)) into.Add(command);
-                Collect(item, into);
+                if (_menuCommands.TryGetValue(item, out var command)) result.Add(new MenuCommand(name, path, command));
+                else Collect(item, name, path + " › " + item.Header);
             }
         }
     }
+
+    /// <summary>The files list's filter; on macOS Cmd+Shift+P finds a command (<see cref="QuickStartWindow.CommandPaletteGesture"/>).</summary>
+    private static string[] FilterGestures => Shortcuts.IsMac ? ["Ctrl+Alt+F"] : ["Ctrl+Shift+P", "Ctrl+Alt+F"];
+
+    /// <summary>"Filter (Ctrl+Shift+P)": what the empty filter box says.</summary>
+    internal static string FilterHint => Loc.T("Panel.Filter", ShortcutsPopup.Pretty(FilterGestures[0]));
+
+    private CommandPalette? _palette;
+
+    /// <summary>The list of commands (tests).</summary>
+    internal CommandPalette? CommandList => _palette;
+
+    private void ShowCommandPalette()
+    {
+        var before = FocusManager?.GetFocusedElement();
+        if (_palette is null)
+        {
+            _palette = new CommandPalette(MainGrid, command =>
+            {
+                // The keyboard goes back first: commands act where it is (the editor, a cell, the secondary pane).
+                if (_paletteFrom is { } from) from.Focus();
+                else FocusEditor();
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (command.CanExecute?.Invoke() ?? true) command.Execute();
+                    RefreshCommandStates();
+                });
+            });
+            EditorHost.Children.Add(_palette.Popup);
+        }
+        _paletteFrom = before is Visual v && ReferenceEquals(TopLevel.GetTopLevel(v), this) && before is not MenuItem ? before : null;
+        _palette.Show(CommandsByMenu());
+    }
+
+    private IInputElement? _paletteFrom;
 
     private static MenuItem Sub(string labelKey, params object[] items)
     {
@@ -717,7 +755,7 @@ public partial class MainWindow
             Item("view.wrap"), Item("md.raw"), Item("view.hex"), Sep(),
             Item("view.whitespace"), Item("view.eol"), Item("view.allChars"), Sep(),
             Item("view.lineNumbers"), Item("view.currentLine"), Sep(),
-            Item("view.sidebar"), Item("view.filesPanel"), Item("view.gitPanel"), Item("view.map"), Item("view.preview"),
+            Item("view.sidebar"), Item("view.filesPanel"), Item("view.gitPanel"), Item("view.map"), Item("view.outline"), Item("view.tabs"), Item("view.preview"),
             Item("view.secondary"), Item("view.swapPanes"),
             Sub("Menu.View.SplitDirection", Item("view.splitAcross"), Item("view.splitStacked")),
             Sub("Menu.View.Images", Item("view.imagesLarge"), Item("view.imagesMedium"), Item("view.imagesSmall"), Item("view.imagesThumbnail")),
@@ -759,7 +797,7 @@ public partial class MainWindow
             Item("git.log"), Item("git.repoLog"), Item("git.fileRepoLog"), Item("git.blame")));
 
         MainMenu.Items.Add(Sub("Menu.Settings", Item("settings.open"), indentMenu, Item("settings.autoReload")));
-        MainMenu.Items.Add(Sub("Menu.Help", Item("help.intro"), Item("help.shortcuts"), Item("help.about")));
+        MainMenu.Items.Add(Sub("Menu.Help", Item("help.intro"), Item("help.palette"), Item("help.shortcuts"), Item("help.about")));
         AccessKeys.MarkItems(MainMenu, _keyMap.AltLetters);
 
         foreach (var top in MainMenu.Items.OfType<MenuItem>())
@@ -862,7 +900,15 @@ public partial class MainWindow
     {
         // The status bar's conversions of the file, as the editing commands, wait for the comparison to close.
         if (_wrapCombo is not null) _wrapCombo.IsEnabled = _diffView is null;
+        if (_wrapButton is not null) _wrapButton.IsEnabled = _diffView is null;
         StatusEol.IsEnabled = StatusEncoding.IsEnabled = _diffView is null;
+        if (_splitButton is { Content: PathIcon icon })
+        {
+            // It shows how the window is divided now; a click changes it.
+            icon.Data = (Geometry)this.FindResource(_settings.SplitStacked ? "IconSplitStacked" : "IconSplitAcross")!;
+            ToolTip.SetTip(_splitButton, Loc.T("Menu.View.SplitDirection") + ": " + Loc.T(_settings.SplitStacked ? "Menu.View.SplitStacked" : "Menu.View.SplitAcross")
+                + Environment.NewLine + Loc.T("Menu.View.SplitDirectionTip"));
+        }
         foreach (var (button, cmd) in _toolButtons)
             button.IsEnabled = CanUseTool(cmd);
         foreach (var (button, cmd) in _toggleButtons)
@@ -939,6 +985,8 @@ public partial class MainWindow
         Toggle("view.wrap", "IconWrap");
         Toggle("md.raw", "IconMarkdown", "IconBlueBrush");
         Toggle("view.preview", "IconHtmlPreview", "IconBlueBrush");
+        Btn("view.splitDirection", "IconSplitAcross", "IconBlueBrush");
+        _splitButton = (Button)Toolbar.Children[^1];
         Toggle("view.allChars", "IconWhitespace");
         BuildParagraphTools(S);
         S();
@@ -983,13 +1031,14 @@ public partial class MainWindow
         UpdateDiffTools();
     }
 
-    private ContextMenu BuildFileContextMenu(TreeViewItem item)
+    /// <summary>The menu of a file: its row in the list, or its tab.</summary>
+    private ContextMenu BuildFileContextMenu(Func<EditorDocument?> file)
     {
         var menu = new ContextMenu();
         menu.Opening += (_, e) =>
         {
             menu.Items.Clear();
-            if (item.DataContext is not EditorDocument doc) { e.Cancel = true; return; } // an empty menu shows as a thin line
+            if (file() is not { } doc) { e.Cancel = true; return; } // an empty menu shows as a thin line
             MenuItem M(string key, Action a, bool enabled = true)
             {
                 var mi = new MenuItem { Header = Loc.T(key), IsEnabled = enabled };

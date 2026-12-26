@@ -199,3 +199,4 @@ Visual
 # Website: Git terms kept in English ("I want to blame it, to have pull requests")
 blame
 requests
+Eel

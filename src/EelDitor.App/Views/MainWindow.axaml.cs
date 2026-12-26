@@ -46,6 +46,8 @@ public partial class MainWindow : Window
         _settings = settings;
         _waitMode = SingleInstance.IsWaitStart(args);
         _newWindow = args.Contains(SingleInstance.NewWindowSwitch) || _waitMode;
+        _gitWindow = SingleInstance.IsGitStart(args);
+        _remembersNothing = _gitWindow || Directory.Exists(RequestedSolution(args));
         EelDitor.App.Editor.WidgetGenerator.Scale = settings.ImageScale;
         InitializeComponent();
         StartupTrace.Mark("  xaml loaded");
@@ -78,6 +80,8 @@ public partial class MainWindow : Window
         StartupTrace.Mark("  menus, toolbar");
         SetupSidebar();
         if (RequestedSolution(args) is { } solution) SetupSolutionMode(solution);
+        if (_gitWindow) _launchedGitRoot = RequestedGitRoot(args);
+        SetupExtraWindow();
         SetupPreview();
         SetupEditorContextMenu();
         SetupConflicts();
@@ -143,16 +147,16 @@ public partial class MainWindow : Window
             NativeSplash.Close();
             EnsureOnScreen();
             BringToFront();
-            _gitOnlyStartup = RequestedGitRoot(args) is not null;
             // The files the user is opening come first; the session's other files are read while they are edited.
-            if (!_gitOnlyStartup) await RestoreSessionAsync(() => OpenLaunchTargetsAsync(args), LaunchFiles(args));
+            if (!_remembersNothing) await RestoreSessionAsync(() => OpenLaunchTargetsAsync(args), LaunchFiles(args));
             else await OpenLaunchTargetsAsync(args);
             if (_waitMode) StartWaiting(args);
-            if (!_gitOnlyStartup && _solutionPath is null && _files.Documents.Count == 0) NewDocument();
+            if (_launchedGitRoot is null && _solutionPath is null && _files.Documents.Count == 0) NewDocument();
             if (_files.Documents.Count == 0) Editor.IsReadOnly = true;
-            if (!_gitOnlyStartup) Editor.Focus();
+            if (_launchedGitRoot is null) Editor.Focus();
             _sessionRestored = true;
             StartupTrace.Mark("session restored");
+            if (GreetsNewUsers) WelcomeOnce();
             ScheduleSessionSave();
         };
         _files.GroupsRebuilt += (_, _) => { ScheduleSessionSave(); UpdateGitPanel(); };
@@ -188,8 +192,8 @@ public partial class MainWindow : Window
     {
         foreach (var target in targets.Where(arg => !arg.StartsWith('-')))
         {
-            // A folder (Explorer's "Open with", a script) opens its files as a dropped one does, not "file not found".
-            if (Directory.Exists(target)) await OpenFolderAsync(target);
+            // A folder (beside files, or from Finder) gets a window of its own, as a dropped one does.
+            if (Directory.Exists(target)) StartSolutionWindow(Path.GetFullPath(target));
             else await OpenFileByUserAsync(target);
         }
         if (RequestedGitRoot(targets) is { } root)
@@ -466,7 +470,7 @@ public partial class MainWindow : Window
     internal void Activate(EditorDocument? doc)
     {
         if (ReferenceEquals(doc, _active)) return;
-        if (!_navigating && _active is not null && doc is not null) _history.Visit(_active, doc);
+        if (!_navigating && doc is not null) _history.Visit(_active, doc);
         CloseCellEditor();
         // The comparison belongs to the document it was opened for; switching files closes it. A document set aside
         // for a comparison of no document (SetActiveDocumentAside) does not come back: another one is chosen.
@@ -487,6 +491,8 @@ public partial class MainWindow : Window
                 _active.TopLineOffset = tv.VerticalOffset - tv.GetVisualTopByDocumentLine(topLine.LineNumber);
             }
             RememberHexPosition(_active);
+            _active.LineHeights = _active.IsHex || (_markdown is null && !Editor.WordWrap) ? null
+                : LineHeightMemory.Take(Editor, HeightsDependOn(_active), _markdown?.HeightsMeasured == true, _active.LineHeights);
         }
 
         _markdown?.Dispose();
@@ -527,7 +533,6 @@ public partial class MainWindow : Window
             int anchor = Math.Clamp(doc.SelectionAnchor ?? caret, 0, doc.Document.TextLength);
             Editor.CaretOffset = caret;
             if (anchor != caret) Editor.TextArea.Selection = AvaloniaEdit.Editing.Selection.Create(Editor.TextArea, anchor, caret);
-            RestoreScroll(doc, attempts: 4);
         }
 
         SyncTreeSelection();
@@ -542,7 +547,42 @@ public partial class MainWindow : Window
         UpdateTableTools();
         UpdateConfidentialWatch();
         UpdateConfidentialCover();
+        if (!doc.IsHex && !RestoreView(doc)) RestoreScroll(doc, attempts: 4);
         if (BlameOn && !doc.IsHex) _ = RefreshBlameAsync();
+    }
+
+    /// <summary>The background measuring of line heights has ended (tests).</summary>
+    internal bool HeightsMeasured => _markdown?.HeightsMeasured != false;
+
+    /// <summary>How the document in the editor is drawn, as far as line heights depend on it.</summary>
+    private object HeightsDependOn(EditorDocument doc) =>
+        (_markdown is not null, _markdown?.FitTablesToWindow, doc.CsvDelimiter, doc.CsvHeader, doc.CyrillicView, _settings.ImageScale);
+
+    /// <summary>
+    /// A document shown again with nothing changed since: its line heights come back with it, so the scrollbar and the view
+    /// are where they were at once, and nothing is measured. False: they are not known, or not for this width.
+    /// </summary>
+    private bool RestoreView(EditorDocument doc)
+    {
+        if (doc.LineHeights is not { } heights || !heights.MayHold(Editor, HeightsDependOn(doc))) return false;
+        heights.Apply(Editor);
+        Editor.UpdateLayout();
+        if (!heights.Holds(Editor, HeightsDependOn(doc)))
+        {
+            heights.TakeBack(Editor);
+            return false;
+        }
+        if (heights.Complete) _markdown?.SkipMeasuring();
+        ScrollToRemembered(doc);
+        Editor.UpdateLayout();
+        return IsAtRemembered(doc);
+    }
+
+    private bool IsAtRemembered(EditorDocument doc)
+    {
+        var tv = Editor.TextArea.TextView;
+        return doc.TopLine > 0 && doc.TopLine <= doc.Document.LineCount
+            && Math.Abs(tv.VerticalOffset - (tv.GetVisualTopByDocumentLine(doc.TopLine) + doc.TopLineOffset)) <= 1;
     }
 
     /// <summary>
@@ -555,23 +595,29 @@ public partial class MainWindow : Window
         Dispatcher.UIThread.Post(() =>
         {
             if (!ReferenceEquals(_active, doc)) return;
-            var tv = Editor.TextArea.TextView;
-            bool byLine = doc.TopLine is > 0 && doc.TopLine <= doc.Document.LineCount;
-            double target = doc.VerticalOffset;
-            if (byLine)
-            {
-                // A wrapped line not drawn yet counts as one row: the view goes to its start first, so that it is
-                // measured, and to the place inside it on the next attempt.
-                double lineTop = tv.GetVisualTopByDocumentLine(doc.TopLine);
-                double lineHeight = doc.TopLine < doc.Document.LineCount ? tv.GetVisualTopByDocumentLine(doc.TopLine + 1) - lineTop : double.MaxValue;
-                target = lineTop + (doc.TopLineOffset < lineHeight ? doc.TopLineOffset : 0);
-            }
-            Editor.SetVerticalOffset(target);
-            Editor.SetHorizontalOffset(doc.HorizontalOffset);
-            if (!byLine || attempts <= 1) return;
+            if (!ScrollToRemembered(doc) || attempts <= 1) return;
             Editor.UpdateLayout();
-            if (Math.Abs(tv.VerticalOffset - (tv.GetVisualTopByDocumentLine(doc.TopLine) + doc.TopLineOffset)) > 1) RestoreScroll(doc, attempts - 1);
+            if (!IsAtRemembered(doc)) RestoreScroll(doc, attempts - 1);
         }, DispatcherPriority.Background);
+    }
+
+    /// <summary>False when only the pixel offset is known.</summary>
+    private bool ScrollToRemembered(EditorDocument doc)
+    {
+        var tv = Editor.TextArea.TextView;
+        bool byLine = doc.TopLine is > 0 && doc.TopLine <= doc.Document.LineCount;
+        double target = doc.VerticalOffset;
+        if (byLine)
+        {
+            // A wrapped line not drawn yet counts as one row: the view goes to its start first, so that it is
+            // measured, and to the place inside it on the next attempt.
+            double lineTop = tv.GetVisualTopByDocumentLine(doc.TopLine);
+            double lineHeight = doc.TopLine < doc.Document.LineCount ? tv.GetVisualTopByDocumentLine(doc.TopLine + 1) - lineTop : double.MaxValue;
+            target = lineTop + (doc.TopLineOffset < lineHeight ? doc.TopLineOffset : 0);
+        }
+        Editor.SetVerticalOffset(target);
+        Editor.SetHorizontalOffset(doc.HorizontalOffset);
+        return byLine;
     }
 
     private CyrillicViewGenerator? _cyrillicView;
@@ -691,11 +737,7 @@ public partial class MainWindow : Window
             SetStatusMessage(Loc.T("Link.HeadingNotFound", "#" + anchor));
             return;
         }
-        var target = doc.Document.GetLineByNumber(line + 1);
-        Editor.TextArea.ClearSelection();
-        Editor.CaretOffset = target.Offset;
-        Editor.ScrollTo(target.LineNumber, 1);
-        Editor.Focus();
+        GoToSourceLine(line);
     }
 
     private void ApplySyntax(EditorDocument doc)
@@ -826,7 +868,7 @@ public partial class MainWindow : Window
         }
         if (e.Container is TreeViewItem fileItem && fileItem.DataContext is EditorDocument)
         {
-            fileItem.ContextMenu = BuildFileContextMenu(fileItem);
+            fileItem.ContextMenu = BuildFileContextMenu(() => fileItem.DataContext as EditorDocument);
             // The menu targets this row directly. Opening it must leave the main editor on its current file.
             fileItem.AddHandler(PointerPressedEvent, (_, pe) =>
             {
@@ -1023,9 +1065,10 @@ public partial class MainWindow : Window
     private void UpdateTitle()
     {
         string name = _active is null ? "" : (_active.FilePath ?? _active.FileName);
-        // A solution window names its solution first: two windows of the program are told apart on the taskbar.
-        string app = _solutionPath is null ? AppInfo.Name : $"{Path.GetFileName(_solutionPath)} — {AppInfo.Name}";
-        Title = _active is null ? app : $"{app} — {(_active.IsDirty ? "● " : "")}{name}";
+        // A window for a folder, a solution or a repository names it instead of the file (which the header above the text
+        // names): the windows of the program are told apart.
+        Title = WindowTarget is { } target ? TargetTitle(target)
+            : _active is null ? AppInfo.Name : $"{AppInfo.Name} — {(_active.IsDirty ? "● " : "")}{name}";
         UpdateDocumentHeader();
     }
 
@@ -1239,8 +1282,13 @@ public partial class MainWindow : Window
         var dropped = items.Select(i => i.TryGetLocalPath()).OfType<string>().ToList();
         var paths = dropped.Where(File.Exists).ToList();
         foreach (var path in DropImages(paths, e.GetPosition(Editor))) await OpenFileByUserAsync(path);
-        // A folder: its files, with its subfolders.
-        foreach (var folder in dropped.Where(Directory.Exists)) await OpenFolderAsync(folder);
+        OpenDroppedFolders(dropped);
+    }
+
+    /// <summary>A dropped folder: a window of its own with its tree, not its files in this one (user's decision).</summary>
+    internal static void OpenDroppedFolders(IEnumerable<string> dropped)
+    {
+        foreach (var folder in dropped.Where(Directory.Exists)) StartSolutionWindow(folder);
     }
 
     /// <summary>
@@ -1295,7 +1343,10 @@ public partial class MainWindow : Window
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         if (_closingConfirmed) { base.OnClosing(e); return; }
-        var unprotected = _backups?.WriteAllNow(_files.Documents.ToList()) ?? _files.Documents.Where(d => d.NeedsBackup).ToList();
+        // A window that remembers nothing asks (no later start would show its backups where the user looks for them); not
+        // when the system goes down, which does not wait for an answer.
+        bool asks = _backups is null || (_remembersNothing && e.CloseReason != WindowCloseReason.OSShutdown);
+        var unprotected = asks ? _files.Documents.Where(d => d.NeedsBackup).ToList() : _backups!.WriteAllNow(_files.Documents.ToList());
         if (unprotected.Count > 0)
         {
             e.Cancel = true;

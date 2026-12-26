@@ -873,6 +873,24 @@ public partial class MainWindow
         _quickStart.Show(this);
     }
 
+    /// <summary>Set by the program, not by tests: a new user is greeted.</summary>
+    internal bool GreetsNewUsers { get; init; }
+
+    internal const string WelcomeHint = "welcome";
+
+    /// <summary>
+    /// The welcome screen, once ever, at a start with nothing to show: not over a file the user has just opened, a restored
+    /// session, or a window for a solution, a folder or another program.
+    /// </summary>
+    internal void WelcomeOnce()
+    {
+        if (_settings.SeenHints.Contains(WelcomeHint) || _modeKey is not null) return;
+        if (_files.Documents is not [{ FilePath: null, Document.TextLength: 0 }]) return;
+        _settings.SeenHints.Add(WelcomeHint);
+        SettingsStore.Save(_settings);
+        ShowQuickStart();
+    }
+
     private async Task ShowSettingsAsync()
     {
         var dlg = new SettingsWindow(_settings);
@@ -883,6 +901,7 @@ public partial class MainWindow
         Editor.FontSize = _settings.FontSize;
         SetIndentation(_settings.UseSpaces, _settings.TabSize);
         App.ApplyTheme(_settings.Theme);
+        UpdateNavigationButtons(); // the tabs
         SettingsStore.Save(_settings);
         RefreshCommandStates();
         if (dlg.LanguageChanged)

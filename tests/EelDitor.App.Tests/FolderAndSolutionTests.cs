@@ -71,64 +71,89 @@ public class FolderAndSolutionTests
         public void Dispose() => Dialogs.DialogOpened -= Opened;
     }
 
-    private static string FolderWithABinaryFile()
+    // User's decision: files opened in bulk would soon make the main window a browser of the whole disk.
+    [AvaloniaFact]
+    public void ADroppedFolder_OpensAWindowOfItsOwn_AndNoFilesInThisOne()
     {
         string dir = NewDir();
-        Write(dir, "a.txt");
-        Write(dir, "sub/deeper/b.md", "# b\n");
-        Write(dir, ".hidden/c.txt");
-        File.WriteAllBytes(Path.Combine(dir, "sub", "tool.exe"), [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0xFF, 0xFF]);
-        return dir;
-    }
-
-    [AvaloniaTheory]
-    [InlineData("Folder.SkipBinary", false)]
-    [InlineData("Folder.OpenBinary", true)]
-    public async Task AFolder_OpensItsTextFilesWithSubfolders_AndBinaryFilesOnlyWhenAskedTo(string answer, bool binaryOpened)
-    {
-        string dir = FolderWithABinaryFile();
-        var w = Open(TestDirs.New());
-        using var dialogs = new Answers(Loc.T(answer));
-        var opening = w.OpenFolderAsync(dir);
-        Until(() => opening.IsCompleted, () => "open");
-        await opening;
-
-        var paths = Docs(w).Select(d => d.FilePath).OfType<string>().ToList();
-        Assert.Contains(Path.Combine(dir, "a.txt"), paths);
-        Assert.Contains(Path.Combine(dir, "sub", "deeper", "b.md"), paths);
-        Assert.DoesNotContain(Path.Combine(dir, ".hidden", "c.txt"), paths);
-        Assert.Equal(binaryOpened, paths.Contains(Path.Combine(dir, "sub", "tool.exe")));
-        if (binaryOpened) Assert.True(Docs(w).Single(d => d.FileName == "tool.exe").IsHex);
-        string message = Assert.Single(dialogs.Messages);
-        Assert.Contains(Path.Combine("sub", "tool.exe"), message);
-        Assert.Equal(Path.Combine(dir, "a.txt"), Active(w)!.FilePath);
-        w.Close();
+        string file = Write(dir, "a.txt");
+        var started = new List<string>();
+        var before = MainWindow.StartSolutionWindow;
+        MainWindow.StartSolutionWindow = started.Add;
+        try
+        {
+            MainWindow.OpenDroppedFolders([file, dir]);
+            Assert.Equal([dir], started);
+            // A folder beside files on the command line too.
+            started.Clear();
+            var w = Open(TestDirs.New(), dir, file);
+            Until(() => Active(w)?.FilePath == file);
+            Assert.Equal([dir], started);
+            Assert.Single(Docs(w));
+            w.Close();
+        }
+        finally { MainWindow.StartSolutionWindow = before; }
+        // Alone, it is the start of the folder's window, not of the main one.
+        Assert.Equal([SingleInstance.SolutionArgumentPrefix + dir], SingleInstance.FolderAsItsWindow([dir]));
+        Assert.Equal([file], SingleInstance.FolderAsItsWindow([file]));
     }
 
     [AvaloniaFact]
-    public async Task AFolder_CanBeCancelled_AndWithoutBinaryFilesNothingIsAsked()
+    public void AFolderWindow_RemembersNothing_AndAsksAboutUnsavedText()
     {
-        string dir = FolderWithABinaryFile();
-        var w = Open(TestDirs.New());
-        int before = Docs(w).Count;
-        using (new Answers(Loc.T("Button.Cancel")))
+        string dir = NewDir();
+        string file = Write(dir, "a.txt");
+        string settings = TestDirs.New();
+        string start = SingleInstance.SolutionArgumentPrefix + dir;
+        var w = Open(settings, start);
+        Until(() => w.SolutionPanel!.Root is not null);
+        w.SolutionPanel!.RequestOpen(w.SolutionPanel.Root!.All().Single(i => i.Name == "a.txt"));
+        Until(() => Active(w)?.FilePath == file);
+        Active(w)!.Document.Insert(0, "unsaved ");
+        bool closed = false;
+        w.Closed += (_, _) => closed = true;
+        using (var cancel = new Answers(Loc.T("Button.Cancel")))
         {
-            var opening = w.OpenFolderAsync(dir);
-            Until(() => opening.IsCompleted);
-            await opening;
+            w.Close();
+            Until(() => cancel.Messages.Count == 1, () => "asked");
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(closed);
         }
-        Assert.Equal(before, Docs(w).Count);
+        using (new Answers(Loc.T("Button.DontSave")))
+        {
+            w.Close();
+            Until(() => closed, () => "closed");
+        }
+        Assert.DoesNotContain("unsaved", File.ReadAllText(file));
+        Assert.False(Directory.Exists(Path.Combine(settings, "solutions")));
 
-        string text = NewDir();
-        Write(text, "one.txt");
-        Write(text, "two/two.cs", "class A {}\n");
-        using var none = new Answers();
-        var second = w.OpenFolderAsync(text);
-        Until(() => second.IsCompleted);
-        await second;
-        Assert.Empty(none.Messages);
-        Assert.Contains(Docs(w), d => d.FileName == "two.cs");
-        w.Close();
+        var again = Open(settings, start);
+        Until(() => again.SolutionPanel!.Root is not null);
+        Assert.Empty(Docs(again));
+        again.Close();
+    }
+
+    [AvaloniaFact]
+    public void AnExtraWindow_NamesItsFolderInTheTitle_AndItsModeInABadge_TheMainWindowNeither()
+    {
+        string dir = NewDir();
+        string file = Write(dir, "a.txt");
+        string sln = Solution(out _, out _);
+        var cases = new (string Args, string? Mode, string? Target)[]
+        {
+            (file, null, null),
+            (SingleInstance.SolutionArgumentPrefix + dir, "Mode.Folder", dir),
+            (SingleInstance.SolutionArgumentPrefix + sln, "Mode.Solution", sln),
+        };
+        foreach (var (args, mode, target) in cases)
+        {
+            var w = Open(TestDirs.New(), args);
+            Assert.Equal(mode is null ? null : Loc.T(mode), w.ModeText);
+            Assert.Equal(mode is not null, w.ModeBadge is not null);
+            if (target is null) Assert.StartsWith(AppInfo.Name, w.Title);
+            else Assert.Equal($"{Path.GetFileName(target)} — {Path.GetDirectoryName(target)} — {AppInfo.Name}", w.Title);
+            w.Close();
+        }
     }
 
     private static string Solution(out string program, out string readme)
@@ -171,7 +196,8 @@ public class FolderAndSolutionTests
         panel.RequestOpen(item);
         Until(() => Active(w)?.FilePath == program);
         Until(() => item.IsOpen && item.IsActive);
-        Assert.StartsWith("All.slnx — " + AppInfo.Name, w.Title);
+        Assert.StartsWith("All.slnx — ", w.Title);
+        Assert.DoesNotContain("Program.cs", w.Title);
 
         // The filter lists the matching files.
         panel.Filter.Text = "prog";

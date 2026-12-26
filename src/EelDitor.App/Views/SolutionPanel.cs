@@ -49,7 +49,7 @@ public sealed class SolutionItem(SolutionNode node, IReadOnlyList<SolutionItem> 
 /// </summary>
 public sealed class SolutionPanel : DockPanel
 {
-    private readonly TextBox _filter = new() { Watermark = Loc.T("Panel.Filter"), FontSize = 12 };
+    private readonly TextBox _filter = new() { Watermark = MainWindow.FilterHint, FontSize = 12 };
     private readonly TreeView _tree = new() { Background = Brushes.Transparent };
     private readonly TextBlock _message = new() { FontSize = 12, Margin = new Thickness(8, 6), TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private SolutionItem? _root;
@@ -117,7 +117,8 @@ public sealed class SolutionPanel : DockPanel
         _message.IsVisible = true;
     }
 
-    public void ShowError(string message)
+    /// <summary>A line above the tree: why there is none, or that not all files are in it.</summary>
+    public void ShowMessage(string message)
     {
         _message.Text = message;
         _message.IsVisible = true;
@@ -159,7 +160,7 @@ public sealed class SolutionPanel : DockPanel
             else Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (_tree.ContainerFromIndex(0) is TreeViewItem row) row.IsExpanded = true; });
             return;
         }
-        string? baseDir = _root.Node.Path is { } p ? System.IO.Path.GetDirectoryName(p) : null;
+        string? baseDir = _root.Node.Path is { } p ? _root.Node.Kind == SolutionNodeKind.Folder ? p : System.IO.Path.GetDirectoryName(p) : null;
         _tree.ItemsSource = _files.Where(f => f.Name.Contains(text, StringComparison.OrdinalIgnoreCase))
             .Select(f =>
             {
@@ -186,12 +187,16 @@ public sealed class SolutionPanel : DockPanel
         void Update()
         {
             name.FontWeight = item.IsOpen ? FontWeight.SemiBold : FontWeight.Normal;
-            if (item.IsActive) name.Res(TextBlock.ForegroundProperty, "AccentTextBrush");
-            else name.ClearValue(TextBlock.ForegroundProperty);
+            name.Classes.Set("active", item.IsActive);
         }
         Update();
         item.PropertyChanged += (_, _) => Update();
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Background = Brushes.Transparent, Children = { icon, name } };
+        // On the selected row the text takes the theme's plain colour (see TextBlock.active in MainWindow.axaml).
+        IDisposable? selection = null;
+        row.AttachedToVisualTree += (_, _) =>
+            selection = row.FindAncestorOfType<TreeViewItem>()?.GetObservable(TreeViewItem.IsSelectedProperty).Subscribe(new Avalonia.Reactive.AnonymousObserver<bool>(on => row.Classes.Set("selectedRow", on)));
+        row.DetachedFromVisualTree += (_, _) => selection?.Dispose();
         if (item.Location is { Length: > 0 } location && location != ".")
             row.Children.Add(new TextBlock { Text = location, FontSize = 11, VerticalAlignment = VerticalAlignment.Center }.Res(TextBlock.ForegroundProperty, "DimTextBrush"));
         if (item.Node.Path is { } path) ToolTip.SetTip(row, path);

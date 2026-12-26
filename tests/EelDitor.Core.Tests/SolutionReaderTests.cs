@@ -300,15 +300,4 @@ public class SolutionReaderTests
         // A subfolder: only its own files.
         Assert.Equal([Path.Combine(dir, "src", "a.cs")], await FolderFiles.ListAsync(Path.Combine(dir, "src")));
     }
-
-    [Fact]
-    public void BinaryFiles_AreToldFromText()
-    {
-        string dir = NewDir();
-        string text = Write(dir, "a.txt", "zażółć\n");
-        string binary = Path.Combine(dir, "a.bin");
-        File.WriteAllBytes(binary, [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00]);
-        Assert.False(FolderFiles.IsBinary(text));
-        Assert.True(FolderFiles.IsBinary(binary));
-    }
 }

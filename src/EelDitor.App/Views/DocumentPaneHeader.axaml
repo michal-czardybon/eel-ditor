@@ -19,6 +19,10 @@
       <Button x:Name="BackButton" DockPanel.Dock="Right" Classes="header" IsVisible="False">
         <Path Classes="glyph" Data="{StaticResource GlyphBack}" />
       </Button>
+      <!-- The main pane: shows or hides the tabs. -->
+      <Button x:Name="TabsButton" DockPanel.Dock="Right" Classes="header" IsVisible="False">
+        <Path Classes="glyph" Data="{StaticResource GlyphTabs}" />
+      </Button>
       <!-- Words, not a padlock: the padlock was not clear (user's feedback). -->
       <Border x:Name="ReadOnlyIndicator" DockPanel.Dock="Right" IsVisible="False" Margin="8,0,0,0" Padding="6,1"
               VerticalAlignment="Center" CornerRadius="3" BorderThickness="1" BorderBrush="{DynamicResource BorderSubtleBrush}">

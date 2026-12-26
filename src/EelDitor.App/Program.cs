@@ -12,6 +12,7 @@ internal static class Program
         // Low-latency GC keeps typing smooth while the machine is busy (e.g. compiling).
         GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
         Services.StartupTrace.Mark("Main");
+        args = Services.SingleInstance.FolderAsItsWindow(args);
         // Already running: hand the files to that window and exit.
         if (Services.SingleInstance.TryHandOver(args)) return;
         Services.StartupTrace.Mark("single instance checked");

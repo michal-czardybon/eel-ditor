@@ -12,7 +12,7 @@ namespace EelDitor.App.Views;
 
 /// <summary>
 /// Popup for switching documents: Ctrl+Tab cycles in most-recently-used order (commit on Ctrl release),
-/// Ctrl+P filters all open documents by name or path.
+/// Ctrl+Shift+O filters all open documents by name or path.
 /// </summary>
 public sealed class DocumentSwitcher
 {

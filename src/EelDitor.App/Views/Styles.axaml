@@ -11,6 +11,7 @@
           <SolidColorBrush x:Key="DimTextBrush" Color="#8B9098" />
           <SolidColorBrush x:Key="AccentTextBrush" Color="#6CB6FF" />
           <SolidColorBrush x:Key="ActiveItemBrush" Color="#2E436E" />
+          <SolidColorBrush x:Key="ModeBadgeBrush" Color="#C2410C" />
           <SolidColorBrush x:Key="WarningBarBrush" Color="#4A3F1E" />
           <SolidColorBrush x:Key="WarningTextBrush" Color="#F2D99B" />
           <SolidColorBrush x:Key="GitModifiedBrush" Color="#D7BA7D" />
@@ -37,6 +38,7 @@
           <SolidColorBrush x:Key="DimTextBrush" Color="#6E7781" />
           <SolidColorBrush x:Key="AccentTextBrush" Color="#0969DA" />
           <SolidColorBrush x:Key="ActiveItemBrush" Color="#D4E5FB" />
+          <SolidColorBrush x:Key="ModeBadgeBrush" Color="#C2410C" />
           <SolidColorBrush x:Key="WarningBarBrush" Color="#FFF4D1" />
           <SolidColorBrush x:Key="WarningTextBrush" Color="#5C4400" />
           <SolidColorBrush x:Key="GitModifiedBrush" Color="#9A6700" />
@@ -104,6 +106,7 @@
       <StreamGeometry x:Key="GlyphForward">M1,6 L11,6 M6.5,1.5 L11,6 L6.5,10.5</StreamGeometry>
       <StreamGeometry x:Key="GlyphUp">M6,11 L6,1 M1.5,5.5 L6,1 L10.5,5.5</StreamGeometry>
       <StreamGeometry x:Key="GlyphDown">M6,1 L6,11 M1.5,6.5 L6,11 L10.5,6.5</StreamGeometry>
+      <StreamGeometry x:Key="GlyphTabs">M1,10.5 L1,1.5 L6,1.5 L6,4.5 L11,4.5 L11,10.5 Z M6,1.5 L10,1.5 L10,4.5</StreamGeometry>
       <StreamGeometry x:Key="GlyphMenu">M2.5,4.5 L6,8 L9.5,4.5</StreamGeometry>
       <StreamGeometry x:Key="IconPrevChange">M12 3l7 7h-4.5v7h-5v-7H5zM5 19h14v2H5z</StreamGeometry>
       <StreamGeometry x:Key="IconNextChange">M12 21l-7-7h4.5V7h5v7H19zM5 3h14v2H5z</StreamGeometry>
@@ -130,7 +133,11 @@
       <StreamGeometry x:Key="IconReplace">M3 4h8v2H3zm0 4h5v2H3zm11-4 4 4-4 4V9h-3V7h3zm-4 9h8v2h-8zm0 4h11v2H10zM7 13l-4 4 4 4v-3h3v-2H7z</StreamGeometry>
       <!-- Eel mode (word wrap): the eel of the app icon, flat - a tapering tail at the top left, the body turning back at the right, the head with an eye at the bottom left. -->
       <StreamGeometry x:Key="IconWrap">M1.5 7.2 L16 5.5 A6.5 6.5 0 0 1 16 18.5 H6.5 A1.75 1.75 0 0 1 6.5 15 H16 A3 3 0 0 0 16 9 Z M7.6 16.6 a0.7 0.7 0 1 0 -1.4 0 a0.7 0.7 0 1 0 1.4 0 Z</StreamGeometry>
+      <!-- Lines of text broken at a column. -->
+      <StreamGeometry x:Key="IconLineBreaks">M2 5h13v2H2zM2 11h13v2H2zM2 17h8v2H2zM18 3h2v18h-2z</StreamGeometry>
       <StreamGeometry x:Key="IconWhitespace">M10 3h9v2h-2v16h-2V5h-2v16h-2v-9a4.5 4.5 0 0 1 0-9z</StreamGeometry>
+      <StreamGeometry x:Key="IconSplitAcross">M2 4h20v16H2zM4 6v12h7V6zM13 6v12h7V6z</StreamGeometry>
+      <StreamGeometry x:Key="IconSplitStacked">M2 4h20v16H2zM4 6v5h16V6zM4 13v5h16v-5z</StreamGeometry>
       <StreamGeometry x:Key="IconHtmlPreview">M2 4h20v16H2zM4 8v10h16V8zM10 10l-3 3 3 3 1.25-1.25L9.5 13l1.75-1.75zM14 10l-1.25 1.25L14.5 13l-1.75 1.75L14 16l3-3z</StreamGeometry>
       <StreamGeometry x:Key="IconMarkdown">M2 6h20v12H2zm2 2v8h2.5v-4.5L8.5 14l2-2.5V16H13V8h-2.5l-2 2.5-2-2.5zm12 0v4h-2l3.5 4 3.5-4h-2V8z</StreamGeometry>
       <StreamGeometry x:Key="IconDiff">M11 3h2v18h-2zM3 5h6v2H3zm0 4h6v2H3zm0 4h6v2H3zm12-8h6v2h-6zm0 4h6v2h-6zm0 4h4v2h-4zm0 4h6v2h-6z</StreamGeometry>
@@ -162,6 +169,49 @@
        links): a box per tab, the others in the chrome's colour with dimmed text, the chosen one in the panel's colour
        with an accent line on top. The chosen tab is one piece with the panel below: the same colour, and it reaches
        1 px down over the panel's top line, so there is no line between them (user's request). -->
+  <!-- Tabs of documents: as the side panel's, a size smaller. -->
+  <Style Selector="Border.docTab">
+    <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+    <Setter Property="BorderThickness" Value="1,1,1,0" />
+    <Setter Property="CornerRadius" Value="4,4,0,0" />
+    <Setter Property="Margin" Value="0,0,2,0" />
+    <Setter Property="ClipToBounds" Value="True" />
+  </Style>
+  <Style Selector="Border.docTabLine">
+    <Setter Property="BorderThickness" Value="0,2,0,0" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Padding" Value="10,3,4,5" />
+  </Style>
+  <Style Selector="Border.docTab TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource DimTextBrush}" />
+  </Style>
+  <Style Selector="Button.tabClose">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="4,0" />
+    <Setter Property="Margin" Value="4,0,0,0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.docTab:pointerover Button.tabClose, Border.docTab.current Button.tabClose">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Border.docTab:pointerover">
+    <Setter Property="Background" Value="{DynamicResource BorderSubtleBrush}" />
+  </Style>
+  <Style Selector="Border.docTab.current">
+    <Setter Property="Background" Value="{DynamicResource EditorBrush}" />
+  </Style>
+  <Style Selector="Border.docTab.current Border.docTabLine">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentTextBrush}" />
+  </Style>
+  <Style Selector="Border.docTab.current TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+  </Style>
   <Style Selector="TabControl.side TabItem">
     <Setter Property="FontSize" Value="12" />
     <Setter Property="MinHeight" Value="26" />
@@ -323,6 +373,10 @@
   <!-- No box: only the buttons that cannot be used had one, so they stood out more than the others. -->
   <Style Selector="Button.tool:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.tool:disabled /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <!-- White on the blue box of an option that is on (the icon's own colour had a contrast of 1.4 to 2.3). -->
+  <Style Selector="ToggleButton.tool:checked:not(:disabled) PathIcon /template/ Path">
+    <Setter Property="Fill" Value="White" />
   </Style>
   <Style Selector="Button.tool:disabled PathIcon, ToggleButton.tool:disabled PathIcon">
     <Setter Property="Opacity" Value="0.35" />

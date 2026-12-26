@@ -18,7 +18,8 @@ Each decision is written as **Decision** — **Why** — and, where useful, **Co
    rendering.
 3. **No mixed modes.** The display is predictable: markers are always hidden (or always shown in raw mode); they are
    not revealed around the caret. A display mode that is read-only is fully read-only, not "editable with tricks".
-4. **Many files, no tabs.** The open-files list scales to dozens of files; tabs do not.
+4. **Many files, no tabs.** The open-files list scales to dozens of files; tabs do not. (Tabs of the documents shown lately are
+   an option, off by default: §4.)
 5. **Diff and git inside the editor**, using the plain `git` command line, never replacing git itself.
 6. **Fast and light.** Background work (git, search, diff, measuring) never blocks typing. Single executable,
    splash in a fraction of a second.
@@ -273,7 +274,7 @@ test builds away from the running app's folder.
 
 - Files grouped by directory; nested directories are nested in the tree. Group names are shortened from the left by
   **whole folders** (`…\src\EelDitor.Core\Git`, never cut mid-name); full path in a one-line tooltip.
-- Filter box, Ctrl+Tab in most-recently-used order (commit on Ctrl release), Ctrl+P quick open.
+- Filter box, Ctrl+Tab in most-recently-used order (commit on Ctrl release), Ctrl+Shift+O quick open.
 - Git status per file (M, A, U untracked, D, C conflict) as a coloured letter, VS Code style; a group shows branch and
   change count. On the hovered row a ✕ takes the letter's place and closes that file (unsaved changes are asked about).
 - Session (open files, caret positions) and recent files are restored at start; window position is remembered (so a
@@ -284,7 +285,7 @@ test builds away from the running app's folder.
   hundred times). The files still all come into memory; reading them only when clicked (as Visual Studio does) would
   touch search in all files, backups and the disk watcher, and was left for later. A window closed before the session
   is read does not save it, so the files not read yet stay in it.
-- The sidebar has tabs: Open files, Git, Map (document map). The first is named "Open files", not "Files", so it is
+- The sidebar has tabs: Open files, Git, Map (document map), Contents (a Markdown document's headings). The first is named "Open files", not "Files", so it is
   not mistaken for a browser of the disk. Paths (also in the Git tab) are shortened by whole leading folders.
   **They look like classic tabs** (a box each, the chosen one in the panel's colour with an accent line on top, the
   others in the chrome's colour, dimmed), not like Fluent's words with a line under the chosen one (user's request:
@@ -320,11 +321,19 @@ test builds away from the running app's folder.
   folder 12.5 px, 34 px high): the open file is the reference point of the whole window, including the Git and Map
   tabs, so it must stand out.
 - **Back and Forward between documents** (user's request: after a look at another document, the one being edited
-  was forgotten): ← → in the document's header, Alt+Left / Alt+Right, the mouse's back and forward buttons. A history
-  like a browser's (Back, then Forward goes again where Back came from; showing another document clears Forward;
-  closed documents drop out), not the most-recently-used order of Ctrl+Tab. Alt+Left/Right in a table still move
+  was forgotten): ← → in the document's header, Alt+Left / Alt+Right, the mouse's back and forward buttons. One row of
+  documents, each in it once (`NavigationHistory`): Back and Forward go along it and never change it; another document shown
+  goes to the end, with the one it was opened from right before it, so Back returns there; closed documents drop out. It is
+  not the most-recently-used order of Ctrl+Tab. **Why not a browser's history** (as it was): it held a document several times
+  and showing another one cleared Forward; as tabs that would be doubled tabs, and tabs lost by opening a file. Alt+Left/Right in a table still move
   columns (that binding comes first); elsewhere they go back and forward. The tooltips say where the buttons lead.
-  Beside them a small arrow opens the ten documents shown last (order of Ctrl+Tab); while search results are shown, the
+  **Tabs** (`DocumentTabs`; user's request, a setting, off by default; also a button in the document's header and View →
+  Document tabs) show this row above the header, the newest last. A click
+  is as many steps of Back or Forward; the tabs cannot be moved. Only whole tabs that fit are shown (the newest ones, or the
+  ones from the current document on when it is before them): the rest is left to the arrows, with no second row and no
+  scrolling. A tab closes with its ✕ (shown on the current tab and the one under the pointer; its place is always kept, so
+  the tabs do not move), a middle click, or its context menu, which is the one of the file's row in the list. After a restart the row starts anew.
+  Beside the arrows a small one opens the ten documents shown last (order of Ctrl+Tab); while search results are shown, the
   document the search was started in stands first. **Why:** each result clicked is one more step of Back, so the way to
   the document one came from was long. The arrows stay arrows (a browser's meaning; the user wondered about other icons).
 - **The signs on the chrome's buttons are drawn** (`Glyph`, strokes in a 12×12 box in Styles.axaml), not characters. **Why:**
@@ -341,6 +350,10 @@ test builds away from the running app's folder.
   is kept as the first line in view and how far into it (not as a pixel offset): AvaloniaEdit forgets the measured
   heights of wrapped lines when another document is shown, so the old pixel offset pointed tens of lines away. It is
   set again after each layout until that line is first (a line not drawn yet counts as one row).
+  **The measured line heights stay with the document** (`LineHeightMemory`; user's report: going quickly between tabs, the
+  scrollbar was worked out again each time): they are put back into AvaloniaEdit's private height tree before the first
+  layout, so the scrollbar and the view are right at once and nothing is measured. They hold only while the text, the
+  width, the font, word wrap and the way of drawing are the same; otherwise the lines are measured as before.
 - **No scrolling below the last line**: the last line stops at the bottom edge, as in Notepad++ by default
   (`AllowScrollBelowDocument` off). Half a view below the last line was tried and withdrawn (user's decision): the
   editor's option adds a whole view to the scrollbar, so a document shorter than the view got a scrollbar that moved
@@ -350,13 +363,17 @@ test builds away from the running app's folder.
   coloured words such as "in" and "is"). **The grammar is taken away before the editor takes another document**: TextMate
   makes the new document's model with the grammar it has and tokenizes the lines in view at once; set to none after,
   it kept those tokens (a Markdown file shown after a Python file had "for" and "and" coloured as keywords).
-- **A dropped folder** (onto the window, anywhere) opens its files with its subfolders (asked for). Which files: in a
-  git repository the ones git does not ignore (`ls-files --cached --others --exclude-standard`), so bin, obj and
-  node_modules stay out wherever .gitignore says so; elsewhere every file outside hidden folders (.git, .vs, .idea,
-  .venv). Text files are told from binary ones by content (as a single file is), not by extension: a list of "text"
-  extensions would miss most source files. Binary files are asked about (skip them, open them too as bytes, or
-  cancel), with their names. Over 100 files is asked about; over 2000 is refused (a drive or home folder dropped by
-  mistake). The first file becomes active.
+- **A dropped folder** (onto the window, or given on the command line) opens a window of its own with its tree, as File → Open
+  folder does (§ Usability); its files are not opened in this one. **Why** (user's decision, replacing the earlier one): files
+  opened in bulk would soon make the main window a browser of the whole disk.
+- **Windows beside the main one say what they are** (`MainWindow.ExtraWindow.cs`; user's decision): the title names the folder,
+  solution or repository instead of the file (the header above the text names the file), and an orange badge by the window's
+  buttons says "Folder mode", "Solution mode", "Project mode", "Git mode", or "Extra window" (`--new-window` beside a main
+  window, `--wait`). The main window has neither. On Windows such a window draws its own title bar (a system one has no room for
+  a badge); elsewhere the badge is at the end of the menu's row.
+- **Folder and git windows remember nothing** (user's decision): no session, no backups taken over from other windows, and
+  unsaved text is asked about on closing (its backups are for a crash or a shutdown of the system only). `--git=` always starts
+  such a window; it used to go to the main window when one ran. A solution window keeps its session.
 - **A window for a Visual Studio solution or project** (`--solution=path`: Explorer's context menu and "Open with"
   for .sln, .slnx, .csproj, .vbproj, .fsproj, .vcxproj; File → Open solution or project): Visual Studio's Solution
   Explorer for browsing and editing, **without building** (user's decision). The sidebar's first tab is "Solution"
@@ -417,7 +434,7 @@ copying a bold fragment must not produce visible stray stars on paste.
   at an edge of the span goes with the range (`**Ważna uwaga:**` without "uwaga" → `**Ważna** uwaga:`): a marker
   between a letter and punctuation opens nothing (`uwaga**:**` would show the stars), and the old fallback took the
   style off the whole span instead. Bold written `__…__` and italic `_…_` come off with Ctrl+B / Ctrl+I like `**`/`*`.
-- **Clear formatting** (Ctrl+Space, Markdown menu, context menu) removes every inline style and link from the
+- **Clear formatting** (Ctrl+Shift+Space, Markdown menu, context menu) removes every inline style and link from the
   selection (or the spans at the caret). Part of a span is taken out of it (`**ab**cd**ef**`); a link goes only as a
   whole, keeping its text. Headings and lists are block formatting and stay.
 - **Every edit keeps markers hidden** (a review of the ways stars still showed, 2026-11-29). AvaloniaEdit's own
@@ -1261,12 +1278,28 @@ diff-friendly mode.
   guess from the id put Back, Forward, Alt+Q and the conflict keys under Help. A command with a shortcut must be in a menu.
 - **A digit's key is written D8**, not 8: the key gesture parser reads a bare number as a key's number (8 is CapsLock), so
   "Ctrl+Shift+8" was Ctrl+Shift+CapsLock. That one stays as a second shortcut (the user likes it).
+- **The split's direction is on the toolbar** (user's request): one button whose icon shows how the window is divided now;
+  a click changes it. It can be used only while there is a second view (the secondary pane or the HTML preview). A
+  comparison is always side by side.
 - **Toolbar buttons that cannot be used have no box**, only a dimmed icon: with the theme's grey box they stood out more than
   the ones that can be used.
-- **Quick introduction** (Help): one page of what Eel-ditor does differently, not a manual. Its text is one Markdown string
-  in the translations, with the names of menus and options filled in, so they cannot differ from the window's.
-- **"Open files from folder…"**, not "Open folder": there is no folder view, its files are opened (as when it is dropped on
-  the window), and "Open folder" in the files list already means Explorer.
+- **Welcome screen** (`QuickStartWindow`; user's decision): a greeting and one page of features, not of shortcuts
+  (Eel mode first, then the side panel and why it is there instead of tabs, comparing and Git, diagrams, integration with
+  the system, good to know), not a manual, all on one screen without scrolling. Shown once ever, at a start with only the empty untitled document (never over
+  a file just opened); later from Help → Quick introduction. Not modal: what it describes can be tried. Its text is one
+  Markdown string in the translations, with the names of menus and options filled in, so they cannot differ.
+- **Open folder…** opens the folder's tree in a window of its own, as a solution's (`--solution=` takes a folder too), and a
+  file only when it is clicked. **Why not its files in this window** (user's decision): opening files in bulk would soon make
+  the editor a browser of the whole disk. At most 20,000 files are listed, and the panel says so. The tree is read once.
+- **Find a command** (`CommandPalette`, Ctrl+Space as in Aurora Vision Studio, user's decision): the menus' commands by words
+  of their name or menu, diacritics ignored. Those that cannot run now are listed dimmed and last: a search that finds nothing
+  would say that the command does not exist. Clear formatting moved to Ctrl+Shift+Space. On macOS it is Cmd+Shift+P (Cmd+Space
+  is Spotlight, Ctrl+Space the keyboard's language), and the files filter keeps only Cmd+Option+F there.
+- **Ctrl+P prints** (user's decision), as nearly everywhere; "Go to open file" is Ctrl+Shift+O.
+- **Line breaks at edit turns into a small button with a menu where the toolbar has no room** for its combo box (user's
+  decision: only then). The combo box with its label takes 200 px, and the table's buttons did not fit in half a Full HD screen.
+- **On a selected row the text has the theme's plain colour**, not the accent's or git's, and the icon of an option that is on
+  is white: coloured on blue had a contrast of 1.4 to 3.5.
 - **One place per setting:** Preferences holds only what has no menu (theme, language, font, large files); tab width,
   spaces and automatic reload live in the Settings menu only. Every window and dialog uses the app's grey background
   (`ChromeBrush`), never the theme's near-black default.

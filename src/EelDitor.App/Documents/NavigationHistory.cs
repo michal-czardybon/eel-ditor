@@ -1,66 +1,60 @@
 namespace EelDitor.App.Documents;
 
 /// <summary>
-/// The documents visited, as a browser keeps pages: Back returns to the document shown before, Forward goes again
-/// where Back came from (like undo and redo). Visiting another document clears Forward. Closed documents drop out;
-/// the same document never follows itself.
+/// The documents shown, each once, in one row: Back and Forward go along it and change nothing in it, so a tab a few places away
+/// is the same as that many steps of Back or Forward. Showing another document puts it at the end, with the one it was opened
+/// from right before it: Back returns there, and no document drops out of the row until it is closed.
 /// </summary>
 public sealed class NavigationHistory
 {
-    private readonly List<EditorDocument> _back = [];
-    private readonly List<EditorDocument> _forward = [];
+    private readonly List<EditorDocument> _items = [];
+    private int _current = -1;
 
     /// <summary>The longest history kept (the oldest entries go first).</summary>
     public const int Limit = 100;
 
-    public EditorDocument? BackTarget => _back.Count > 0 ? _back[^1] : null;
-    public EditorDocument? ForwardTarget => _forward.Count > 0 ? _forward[^1] : null;
+    /// <summary>The row, the newest document last.</summary>
+    public IReadOnlyList<EditorDocument> Items => _items;
 
-    /// <summary>Another document is shown instead of <paramref name="from"/> (not by Back or Forward).</summary>
-    public void Visit(EditorDocument from, EditorDocument to)
+    public EditorDocument? BackTarget => _current > 0 ? _items[_current - 1] : null;
+    public EditorDocument? ForwardTarget => _current >= 0 && _current < _items.Count - 1 ? _items[_current + 1] : null;
+
+    /// <summary>Another document is shown instead of <paramref name="from"/> (not by Back, Forward or a tab).</summary>
+    public void Visit(EditorDocument? from, EditorDocument to)
     {
         if (ReferenceEquals(from, to)) return;
-        Push(_back, from, to);
-        _forward.Clear();
+        if (from is not null) MoveToEnd(from);
+        MoveToEnd(to);
+        if (_items.Count > Limit) _items.RemoveAt(0);
+        _current = _items.Count - 1;
     }
 
-    /// <summary>The document to show for Back, recording <paramref name="current"/> for Forward; null when there is none.</summary>
-    public EditorDocument? Back(EditorDocument? current) => Move(_back, _forward, current);
+    /// <summary>The document to show for Back; null when there is none.</summary>
+    public EditorDocument? Back() => BackTarget is { } target && GoTo(target) ? target : null;
 
-    public EditorDocument? Forward(EditorDocument? current) => Move(_forward, _back, current);
+    public EditorDocument? Forward() => ForwardTarget is { } target && GoTo(target) ? target : null;
 
-    /// <summary>A closed document leaves the history.</summary>
+    /// <summary>As many steps of Back or Forward as it takes to come to a document; false when it is not in the row.</summary>
+    public bool GoTo(EditorDocument doc)
+    {
+        int index = _items.IndexOf(doc);
+        if (index < 0) return false;
+        _current = index;
+        return true;
+    }
+
+    /// <summary>A closed document leaves the row.</summary>
     public void Remove(EditorDocument doc)
     {
-        _back.RemoveAll(d => ReferenceEquals(d, doc));
-        _forward.RemoveAll(d => ReferenceEquals(d, doc));
-        Collapse(_back);
-        Collapse(_forward);
+        int index = _items.IndexOf(doc);
+        if (index < 0) return;
+        _items.RemoveAt(index);
+        if (index < _current || _current == _items.Count) _current--;
     }
 
-    private static EditorDocument? Move(List<EditorDocument> from, List<EditorDocument> to, EditorDocument? current)
+    private void MoveToEnd(EditorDocument doc)
     {
-        while (from.Count > 0 && ReferenceEquals(from[^1], current)) from.RemoveAt(from.Count - 1);
-        if (from.Count == 0) return null;
-        var target = from[^1];
-        from.RemoveAt(from.Count - 1);
-        if (current is not null) Push(to, current, target);
-        return target;
-    }
-
-    private static void Push(List<EditorDocument> list, EditorDocument doc, EditorDocument next)
-    {
-        if (list.Count > 0 && ReferenceEquals(list[^1], doc)) return;
-        list.Add(doc);
-        if (list.Count > Limit) list.RemoveAt(0);
-        // Going back would show the same document as now: not a step.
-        if (ReferenceEquals(doc, next)) list.RemoveAt(list.Count - 1);
-    }
-
-    /// <summary>Removing a document can leave the same one twice in a row: once is enough.</summary>
-    private static void Collapse(List<EditorDocument> list)
-    {
-        for (int i = list.Count - 1; i > 0; i--)
-            if (ReferenceEquals(list[i], list[i - 1])) list.RemoveAt(i);
+        _items.Remove(doc);
+        _items.Add(doc);
     }
 }

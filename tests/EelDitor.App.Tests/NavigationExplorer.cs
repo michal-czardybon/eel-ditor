@@ -23,7 +23,7 @@ public class NavigationExplorer
 {
     private static readonly string[] Excluded =
     [
-        "file.open", "file.saveAs", "file.saveAll", "file.exit", "file.exportPdf", "file.exportHtml", "file.print", "file.reveal",
+        "file.open", "file.openFolder", "file.openSolution", "file.saveAs", "file.saveAll", "file.exit", "file.exportPdf", "file.exportHtml", "file.print", "file.reveal",
         "file.console", "file.new", "diff.file", "settings.open", "help.about", "git.log", "git.repoLog", "git.fileRepoLog", "md.image",
     ];
 

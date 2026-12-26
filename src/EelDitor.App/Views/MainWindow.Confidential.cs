@@ -102,6 +102,6 @@ public partial class MainWindow
         bool secondaryHidden = _secondaryEditor is not null && _secondaryDocument is { ConfidentialHidden: true };
         bool previewHidden = _secondaryEditor is null && PreviewVisible && mainHidden;
         PreviewConfidentialCover.IsVisible = PreviewHost.Child is not null && (secondaryHidden || previewHidden);
-        MapHost.IsVisible = !mainHidden;
+        MapHost.IsVisible = OutlineHost.IsVisible = !mainHidden;
     }
 }

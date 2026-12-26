@@ -153,6 +153,16 @@ public sealed class MarkdownView : IDisposable
 
     private double _primedWidth;
 
+    /// <summary>Every line's height has been measured.</summary>
+    internal bool HeightsMeasured => _primer.Done;
+
+    /// <summary>The heights came back with the document (<see cref="LineHeightMemory"/>): they are not measured again at this width.</summary>
+    internal void SkipMeasuring()
+    {
+        _primedWidth = _editor.TextArea.TextView.Bounds.Width;
+        _primer.Skip();
+    }
+
     private void OnTextViewPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property != Visual.BoundsProperty) return;

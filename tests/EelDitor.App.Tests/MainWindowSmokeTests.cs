@@ -73,7 +73,7 @@ public class MainWindowSmokeTests
         var files = Assert.Single(w.OwnedWindows.OfType<FindWindow>());
         Assert.True(files.IsVisible);
         files.Hide();
-        Press(w, Key.P, RawInputModifiers.Control);
+        Press(w, Key.O, RawInputModifiers.Control | RawInputModifiers.Shift);
         Press(w, Key.Escape);
         Press(w, Key.Tab, RawInputModifiers.Control);
         Press(w, Key.Z, RawInputModifiers.Alt);

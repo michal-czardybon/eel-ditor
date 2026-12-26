@@ -39,7 +39,11 @@ internal static class SingleInstance
     }
 
     public const string NewWindowSwitch = "--new-window";
+
+    /// <summary>A window of its own on a repository (Explorer's "Open Git"): it neither hands over nor takes files.</summary>
     internal const string GitArgumentPrefix = "--git=";
+
+    internal static bool IsGitStart(IEnumerable<string> args) => args.Any(a => a.StartsWith(GitArgumentPrefix, StringComparison.Ordinal));
 
     /// <summary>A window of its own on a Visual Studio solution or project: it neither hands over nor takes files.</summary>
     internal const string SolutionArgumentPrefix = "--solution=";
@@ -56,11 +60,15 @@ internal static class SingleInstance
 
     /// <summary>
     /// Whether this start is the window later starts hand their files to (and so hands its own files over when one
-    /// runs already): not a <c>--new-window</c>, <c>--wait</c> or solution window. A <c>--new-window</c> window listened
+    /// runs already): not a <c>--new-window</c>, <c>--wait</c>, solution, folder or git window. A <c>--new-window</c> window listened
     /// on the same pipe as the main one and took some of the files meant for it.
     /// </summary>
     internal static bool TakesFilesFromOtherStarts(IEnumerable<string> args) =>
-        !args.Contains(NewWindowSwitch) && !IsWaitStart(args) && !IsSolutionStart(args);
+        !args.Contains(NewWindowSwitch) && !IsWaitStart(args) && !IsSolutionStart(args) && !IsGitStart(args);
+
+    /// <summary>A start with only a folder is a start of the folder's window (<c>--solution=folder</c>).</summary>
+    internal static string[] FolderAsItsWindow(string[] args) =>
+        args is [var folder] && !folder.StartsWith('-') && Directory.Exists(folder) ? [SolutionArgumentPrefix + Path.GetFullPath(folder)] : args;
 
     /// <summary>Sends the files to a running instance. True when it took them (this process should exit).</summary>
     public static bool TryHandOver(string[] args) => TryHandOver(args, PipeName);
@@ -113,10 +121,7 @@ internal static class SingleInstance
             // We were started by the user, so we may bring a window to the front; let the running instance do it.
             if (OperatingSystem.IsWindows() && GetNamedPipeServerProcessId(client.SafePipeHandle.DangerousGetHandle(), out uint pid))
                 AllowSetForegroundWindow(pid);
-            var targets = args.Select(arg => arg.Length > GitArgumentPrefix.Length && arg.StartsWith(GitArgumentPrefix, StringComparison.Ordinal)
-                ? GitArgumentPrefix + Path.GetFullPath(arg[GitArgumentPrefix.Length..])
-                : arg.StartsWith("--", StringComparison.Ordinal) ? null : Path.GetFullPath(arg))
-                .Where(arg => arg is not null);
+            var targets = args.Where(arg => !arg.StartsWith("--", StringComparison.Ordinal)).Select(Path.GetFullPath);
             byte[] message = Encoding.UTF8.GetBytes(string.Join('\n', targets) + "\n\n");
             client.Write(message);
             client.Flush();

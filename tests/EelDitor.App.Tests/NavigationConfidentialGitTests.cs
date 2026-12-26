@@ -57,18 +57,20 @@ public class NavigationConfidentialGitTests
         var h = new NavigationHistory();
         h.Visit(a, b);
         h.Visit(b, c);
-        Assert.Same(b, h.Back(c));
-        Assert.Same(a, h.Back(b));
-        Assert.Null(h.Back(a));
-        Assert.Same(b, h.Forward(a));
-        Assert.Same(c, h.Forward(b));
-        Assert.Null(h.Forward(c));
-        // A new visit clears Forward; a closed document drops out.
-        h.Back(c);
+        Assert.Same(b, h.Back());
+        Assert.Same(a, h.Back());
+        Assert.Null(h.Back());
+        Assert.Same(b, h.Forward());
+        Assert.Same(c, h.Forward());
+        Assert.Null(h.Forward());
+        // A document shown anew is the last one, right after the one it was opened from; a closed document drops out.
+        h.Back();
         h.Visit(b, a);
+        Assert.Equal([c, b, a], h.Items);
         Assert.Null(h.ForwardTarget);
+        Assert.Same(b, h.BackTarget);
         h.Remove(b);
-        Assert.Same(a, h.BackTarget);
+        Assert.Same(c, h.BackTarget);
     }
 
     [AvaloniaFact]
