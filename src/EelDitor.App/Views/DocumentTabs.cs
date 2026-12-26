@@ -10,7 +10,7 @@ using EelDitor.App.Services;
 namespace EelDitor.App.Views;
 
 /// <summary>
-/// The documents shown lately as tabs above the text (off by default, <see cref="AppSettings.ShowDocumentTabs"/>): the row of
+/// The open documents as tabs above the text (off by default, <see cref="AppSettings.ShowDocumentTabs"/>): the row of
 /// Back and Forward, the newest last. The tabs cannot be moved. Only whole tabs that fit are shown: the last ones, or the ones
 /// from the current document on when it is before them; the others are reached with Back and Forward.
 /// </summary>
@@ -36,9 +36,11 @@ public sealed class DocumentTabs : Panel
     {
         if (!_documents.SequenceEqual(documents))
         {
+            // Most tabs stay (another document shown only moves one): each is made once.
+            var tabs = _documents.Zip(Children).ToDictionary(x => x.First, x => x.Second);
             _documents = documents.ToList();
             Children.Clear();
-            Children.AddRange(_documents.Select(Tab));
+            Children.AddRange(_documents.Select(d => tabs.GetValueOrDefault(d) ?? Tab(d)));
         }
         _current = _documents.ToList().FindIndex(d => ReferenceEquals(d, current));
         for (int i = 0; i < Children.Count; i++) Children[i].Classes.Set("current", i == _current);

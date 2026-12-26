@@ -838,7 +838,7 @@
   "Mode.Project": "Project mode",
   "Mode.Extra": "Extra window",
   "Settings.Tabs": "Tabs",
-  "Settings.DocumentTabs": "Show recently opened documents as tabs above the text",
+  "Settings.DocumentTabs": "Show open documents as tabs above the text",
   "Settings.DocumentTabsHelp": "The newest document is always last. Back and Forward go in the same order, also to documents whose tabs do not fit.",
   "Menu.View.Tabs": "Document tabs",
   "Nav.ShowTabs": "Show tabs",

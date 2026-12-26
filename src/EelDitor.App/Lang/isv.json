@@ -838,7 +838,7 @@
   "Mode.Project": "Režim projekta",
   "Mode.Extra": "Dodatno okno",
   "Settings.Tabs": "Karty",
-  "Settings.DocumentTabs": "Pokazyvaj nedavno otvorjene dokumenty kako karty nad tekstom",
+  "Settings.DocumentTabs": "Pokazyvaj otvorjene dokumenty kako karty nad tekstom",
   "Settings.DocumentTabsHelp": "Najnovějši dokument jest vsegda poslědnji. Nazad i Naprěd idut po tom samom poredku, takože k dokumentam bez vidimoj karty.",
   "Menu.View.Tabs": "Karty dokumentov",
   "Nav.ShowTabs": "Pokaži karty",

@@ -183,4 +183,74 @@ public class DocumentTabsTests
         Assert.All(w.DocTabs.Shown, x => Assert.True(w.DocTabs.TabOf(x).Bounds.Right <= w.DocTabs.Bounds.Width));
         w.Close();
     }
+
+    private static MainWindow Start(params string[] launched)
+    {
+        var w = new MainWindow(new AppSettings { ShowDocumentTabs = true }, launched) { Width = 1200, Height = 600 };
+        w.Show();
+        Until(() => w.StartupCompleted, "started");
+        Dispatcher.UIThread.RunJobs();
+        return w;
+    }
+
+    private static IEnumerable<string> Tabs(MainWindow w) => w.DocTabs.Shown.Select(d => d.FilePath!);
+
+    [AvaloniaFact]
+    public void AfterARestart_EveryOpenFileHasItsTab_InTheSameOrder()
+    {
+        // The row started anew: the files were open, their tabs were gone, and closing the only tab showed one of them.
+        var (w, d) = Open(4);
+        Click(w, d[1]);
+        w.Activate(d[0]);
+        Click(w, d[3]);
+        Assert.Equal([d[2], d[3], d[1], d[0]], w.DocTabs.Shown);
+        var paths = Tabs(w).ToList();
+        w.Close();
+
+        w = Start();
+        Assert.Equal(paths, Tabs(w));
+        Assert.Equal(d[3].FilePath, Active(w)!.FilePath);
+        Assert.Equal(paths[0], w.HistoryForTests.BackTarget!.FilePath);
+        Assert.Equal(paths[2], w.HistoryForTests.ForwardTarget!.FilePath);
+        // Not shown since the start: the newest one follows a closed document, and its tab stays where it was.
+        var shown = Active(w)!;
+        Click(w, shown, MouseButton.Middle);
+        Until(() => shown.IsClosed, "closed");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(paths[3], Active(w)!.FilePath);
+        Assert.Equal([paths[0], paths[2], paths[3]], Tabs(w));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void AFileOpenedWithTheProgram_IsTheLastTab_AfterTheSessions()
+    {
+        var (w, d) = Open(3);
+        w.Close();
+        string added = Path.Combine(Path.GetDirectoryName(d[0].FilePath)!, "nowy.txt");
+        File.WriteAllText(added, "x");
+        w = Start(added);
+        Assert.Equal([d[0].FilePath!, d[1].FilePath!, d[2].FilePath!, added], Tabs(w));
+        Assert.Equal(added, Active(w)!.FilePath);
+        w.Close();
+        // One of the session's files opened again is the newest.
+        w = Start(d[1].FilePath!);
+        Assert.Equal([d[0].FilePath!, d[2].FilePath!, added, d[1].FilePath!], Tabs(w));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void ASessionOfAnOlderVersion_HasItsFilesInTheOrderOfOpening()
+    {
+        SettingsStore.UseDirectory(TestDirs.New());
+        string dir = TestDirs.New();
+        Directory.CreateDirectory(dir);
+        var paths = new[] { "c.txt", "a.txt", "b.txt" }.Select(n => Path.Combine(dir, n)).ToArray();
+        foreach (var p in paths) File.WriteAllText(p, p);
+        SettingsStore.SaveSession(new Session { ActivePath = paths[1], Files = [.. paths.Select(p => new SessionFile { Path = p })] });
+        var w = Start();
+        Assert.Equal(paths, Tabs(w));
+        Assert.Equal(paths[1], Active(w)!.FilePath);
+        w.Close();
+    }
 }

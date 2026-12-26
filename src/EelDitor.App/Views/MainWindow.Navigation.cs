@@ -55,6 +55,34 @@ public partial class MainWindow
     }
 
     /// <summary>
+    /// Every open file is in the row, also one opened without being shown (the order of the row is then the order of
+    /// opening). While the session is being read its files wait for <see cref="RestoreHistory"/>.
+    /// </summary>
+    private void AddOpenedToHistory()
+    {
+        if (!_sessionRestored) return;
+        foreach (var doc in _files.Documents) if (!doc.Temporary) _history.Append(doc);
+    }
+
+    /// <summary>
+    /// The last session's row comes back: its documents in their order, and after them the ones the user has opened or
+    /// shown since the start. <paramref name="shownBySession"/>: the document shown first is the session's active one,
+    /// not the user's choice, so it keeps its place too.
+    /// </summary>
+    private void RestoreHistory(bool shownBySession)
+    {
+        DropClosedFromHistory();
+        if (shownBySession && _history.Items.Count == 1) _history.Remove(_history.Items[0]);
+        // A session of an older version has no places: its files are in the order of opening.
+        var restored = _files.Documents.Where(d => !d.Temporary).Select((d, i) => (Doc: d, Place: d.RestoredPlace ?? i))
+            .OrderBy(x => x.Place).Select(x => x.Doc).ToList();
+        _history.InsertFirst(restored);
+        if (_active is not null) _history.GoTo(_active);
+        // Ctrl+Tab and the document shown after one is closed: not shown since the start, the newest of the row first.
+        for (int i = 0; i < restored.Count; i++) if (restored[i].LastActivated <= 0) restored[i].LastActivated = i - restored.Count;
+    }
+
+    /// <summary>
     /// Shows a document of the row of Back and Forward, which stays as it is: a step of theirs, or a click on a tab (as many
     /// steps). A tab closes a comparison, as choosing a file in the list does.
     /// </summary>
@@ -80,6 +108,7 @@ public partial class MainWindow
     private void UpdateNavigationButtons()
     {
         DropClosedFromHistory();
+        AddOpenedToHistory();
         DocTabs.IsVisible = _settings.ShowDocumentTabs && _history.Items.Count > 0;
         if (DocTabs.IsVisible) DocTabs.Show(_history.Items, _active);
         DocHeader.TabsButton.IsVisible = _active is not null;

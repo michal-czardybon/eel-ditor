@@ -252,6 +252,9 @@ public sealed partial class EditorDocument : ObservableObject
     /// <summary>Most recently used ordering (higher = more recent).</summary>
     public long LastActivated { get; set; }
 
+    /// <summary>Its place in the row of Back and Forward (the tabs) in the session it was restored from.</summary>
+    public int? RestoredPlace { get; set; }
+
     /// <summary>Shown in Cyrillic (display only, the file is unchanged); null = as written.</summary>
     public string? CyrillicView { get; set; }
 

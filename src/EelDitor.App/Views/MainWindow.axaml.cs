@@ -155,11 +155,12 @@ public partial class MainWindow : Window
             if (_files.Documents.Count == 0) Editor.IsReadOnly = true;
             if (_launchedGitRoot is null) Editor.Focus();
             _sessionRestored = true;
+            UpdateNavigationButtons();
             StartupTrace.Mark("session restored");
             if (GreetsNewUsers) WelcomeOnce();
             ScheduleSessionSave();
         };
-        _files.GroupsRebuilt += (_, _) => { ScheduleSessionSave(); UpdateGitPanel(); };
+        _files.GroupsRebuilt += (_, _) => { ScheduleSessionSave(); UpdateGitPanel(); UpdateNavigationButtons(); };
     }
 
     /// <summary>
@@ -470,6 +471,7 @@ public partial class MainWindow : Window
     internal void Activate(EditorDocument? doc)
     {
         if (ReferenceEquals(doc, _active)) return;
+        AddOpenedToHistory();
         if (!_navigating && doc is not null) _history.Visit(_active, doc);
         CloseCellEditor();
         // The comparison belongs to the document it was opened for; switching files closes it. A document set aside

@@ -857,6 +857,8 @@ public partial class MainWindow
         // A document opened for a look is not in the session: the last of the open files shown is the active one.
         var shown = _active ?? _documentBeforeDiff;
         if (shown is { Temporary: true }) shown = _files.MostRecentlyUsed().FirstOrDefault();
+        AddOpenedToHistory();
+        var places = _history.Items.Select((d, i) => (d, i)).ToDictionary(x => x.d, x => x.i);
         var session = new Session
         {
             ActivePath = shown?.FilePath,
@@ -873,6 +875,7 @@ public partial class MainWindow
                 Confidential = d.Confidential,
                 CsvHeader = d.CsvHeader,
                 Syntax = d.SyntaxOverride,
+                Place = places.TryGetValue(d, out int place) ? place : null,
             }).ToList(),
         };
         return session;
@@ -903,6 +906,7 @@ public partial class MainWindow
             });
         if (!launching) await openLaunchFiles(); // a repository to show in the Git tab
         if (_active is null) Activate(SessionActive(session) ?? _files.Documents.FirstOrDefault());
+        RestoreHistory(shownBySession: !launching);
         if (restored > 0) SetStatusMessage(Loc.T("Status.BackupsRestored", restored));
     }
 

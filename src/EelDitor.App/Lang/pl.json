@@ -838,7 +838,7 @@
   "Mode.Project": "Tryb projektu",
   "Mode.Extra": "Dodatkowe okno",
   "Settings.Tabs": "Zakładki",
-  "Settings.DocumentTabs": "Pokazuj ostatnio otwierane dokumenty jako zakładki nad tekstem",
+  "Settings.DocumentTabs": "Pokazuj otwarte dokumenty jako zakładki nad tekstem",
   "Settings.DocumentTabsHelp": "Najnowszy dokument jest zawsze na końcu. Strzałki Wstecz i Dalej idą w tej samej kolejności, także do dokumentów, których zakładki się nie zmieściły.",
   "Menu.View.Tabs": "Zakładki dokumentów",
   "Nav.ShowTabs": "Pokaż zakładki",

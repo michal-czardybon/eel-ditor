@@ -18,7 +18,7 @@ Each decision is written as **Decision** — **Why** — and, where useful, **Co
    rendering.
 3. **No mixed modes.** The display is predictable: markers are always hidden (or always shown in raw mode); they are
    not revealed around the caret. A display mode that is read-only is fully read-only, not "editable with tricks".
-4. **Many files, no tabs.** The open-files list scales to dozens of files; tabs do not. (Tabs of the documents shown lately are
+4. **Many files, no tabs.** The open-files list scales to dozens of files; tabs do not. (Tabs of the open documents are
    an option, off by default: §4.)
 5. **Diff and git inside the editor**, using the plain `git` command line, never replacing git itself.
 6. **Fast and light.** Background work (git, search, diff, measuring) never blocks typing. Single executable,
@@ -332,7 +332,12 @@ test builds away from the running app's folder.
   is as many steps of Back or Forward; the tabs cannot be moved. Only whole tabs that fit are shown (the newest ones, or the
   ones from the current document on when it is before them): the rest is left to the arrows, with no second row and no
   scrolling. A tab closes with its ✕ (shown on the current tab and the one under the pointer; its place is always kept, so
-  the tabs do not move), a middle click, or its context menu, which is the one of the file's row in the list. After a restart the row starts anew.
+  the tabs do not move), a middle click, or its context menu, which is the one of the file's row in the list.
+  **Every open file is in the row, and the row is kept in the session** (`SessionFile.Place`; user's decision): a file opened
+  without being shown goes to its end. **Why:** the row held only the documents shown since the start, so after a restart the
+  open files had no tabs, and closing the only tab showed a file that had none. Now the last tab is the last open file.
+  A session of an older version has its files in the order of opening. The row also gives the order of use (Ctrl+Tab, the
+  document shown after one is closed) of the files not shown since the start.
   Beside the arrows a small one opens the ten documents shown last (order of Ctrl+Tab); while search results are shown, the
   document the search was started in stands first. **Why:** each result clicked is one more step of Back, so the way to
   the document one came from was long. The arrows stay arrows (a browser's meaning; the user wondered about other icons).

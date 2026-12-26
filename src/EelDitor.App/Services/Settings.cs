@@ -114,6 +114,9 @@ public sealed class SessionFile
     /// <summary>A CSV file: the user's choice whether its first row is a header (null: guessed).</summary>
     public bool? CsvHeader { get; set; }
     public string? Syntax { get; set; }
+
+    /// <summary>Its place in the row of Back and Forward, which the tabs show (null: a session of an older version).</summary>
+    public int? Place { get; set; }
 }
 
 public sealed class Session

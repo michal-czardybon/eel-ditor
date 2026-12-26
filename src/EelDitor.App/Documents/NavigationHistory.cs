@@ -1,7 +1,7 @@
 namespace EelDitor.App.Documents;
 
 /// <summary>
-/// The documents shown, each once, in one row: Back and Forward go along it and change nothing in it, so a tab a few places away
+/// The open documents, each once, in one row (kept in the session): Back and Forward go along it and change nothing in it, so a tab a few places away
 /// is the same as that many steps of Back or Forward. Showing another document puts it at the end, with the one it was opened
 /// from right before it: Back returns there, and no document drops out of the row until it is closed.
 /// </summary>
@@ -9,9 +9,6 @@ public sealed class NavigationHistory
 {
     private readonly List<EditorDocument> _items = [];
     private int _current = -1;
-
-    /// <summary>The longest history kept (the oldest entries go first).</summary>
-    public const int Limit = 100;
 
     /// <summary>The row, the newest document last.</summary>
     public IReadOnlyList<EditorDocument> Items => _items;
@@ -25,7 +22,6 @@ public sealed class NavigationHistory
         if (ReferenceEquals(from, to)) return;
         if (from is not null) MoveToEnd(from);
         MoveToEnd(to);
-        if (_items.Count > Limit) _items.RemoveAt(0);
         _current = _items.Count - 1;
     }
 
@@ -41,6 +37,20 @@ public sealed class NavigationHistory
         if (index < 0) return false;
         _current = index;
         return true;
+    }
+
+    /// <summary>A document opened but not shown: the last of the row, which stays where it is.</summary>
+    public void Append(EditorDocument doc)
+    {
+        if (!_items.Contains(doc)) _items.Add(doc);
+    }
+
+    /// <summary>The last session's documents, in their order, before the ones already in the row.</summary>
+    public void InsertFirst(IEnumerable<EditorDocument> documents)
+    {
+        var older = documents.Where(d => !_items.Contains(d)).Distinct().ToList();
+        _items.InsertRange(0, older);
+        if (_current >= 0) _current += older.Count;
     }
 
     /// <summary>A closed document leaves the row.</summary>

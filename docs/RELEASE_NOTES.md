@@ -1,5 +1,9 @@
 # Release notes
 
+## Unreleased
+
+- **CHANGED:** Document tabs: every open file has its tab, and the tabs come back in the same order after a restart. Closing the last tab closes the last open file; before, a file without a tab could take its place.
+
 ## 1.3.1
 
 - **FIXED:** Installing a new version on Windows asked for a restart of the computer, because Explorer keeps the "Git" command of its folder menu loaded. The new version of that command is now installed beside the one in use, and uninstalling needs no restart either.
