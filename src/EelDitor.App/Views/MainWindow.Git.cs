@@ -11,6 +11,7 @@ using EelDitor.App.Editor;
 using EelDitor.App.Services;
 using EelDitor.Core.Files;
 using EelDitor.Core.Git;
+using EelDitor.Core.Svn;
 using EelDitor.Core.Text;
 
 namespace EelDitor.App.Views;
@@ -31,7 +32,7 @@ public partial class MainWindow
         string? target = targets.LastOrDefault(arg => arg.StartsWith(SingleInstance.GitArgumentPrefix, StringComparison.Ordinal));
         if (target is null) return null;
         string directory = target[SingleInstance.GitArgumentPrefix.Length..];
-        return Directory.Exists(directory) ? GitService.FindRoot(directory) : null;
+        return Directory.Exists(directory) ? Repositories.FindRoot(directory) : null;
     }
 
     /// <summary>Creates the sidebar tabs' content: the document map under the file tree and the git panel.</summary>
@@ -57,10 +58,10 @@ public partial class MainWindow
         panel.RepositorySelected += root =>
         {
             _selectedGitRoot = root;
-            if (_gitWindow) { _launchedGitRoot = root; UpdateTitle(); }
+            if (_gitWindow) { _launchedGitRoot = root; UpdateRepositoryMode(); }
             UpdateGitPanel(rescan: true);
         };
-        panel.StageRequested += rows => _ = GitOnRowsAsync(rows, GitService.StageAsync);
+        panel.StageRequested += rows => _ = panel.Root is { } root && Repositories.IsSvn(root) ? SvnOnFilesAsync(rows, SvnService.AddAsync) : GitOnRowsAsync(rows, GitService.StageAsync);
         panel.UnstageRequested += rows => _ = GitOnRowsAsync(rows, GitService.UnstageAsync);
         panel.DiscardRequested += rows => _ = DiscardRowsAsync(rows);
         panel.DeleteRequested += rows => _ = DeleteFilesAsync(rows.Select(r => r.Entry.FullPath).ToList());
@@ -73,7 +74,9 @@ public partial class MainWindow
         panel.PullRequested += () => _ = PullAsync();
         panel.BranchMenuRequested += anchor => _ = ShowBranchMenuAsync(anchor);
         panel.MoreMenuRequested += anchor => _ = ShowGitMoreMenuAsync(anchor);
-        panel.LogRequested += () => { if (panel.Root is { } root) ShowGitLog(root); };
+        panel.LogRequested += () => { if (panel.Root is { } root) ShowLog(root); };
+        panel.PathLogRequested += path => { if (panel.Root is { } root) ShowLog(root, path); };
+        panel.BlameRequested += row => _ = BlameFileAsync(row.Entry.FullPath);
         panel.ConsoleRequested += ShowGitConsole;
         // Static events: this window stops listening when it closes.
         Action<GitService.Command> started = c => Dispatcher.UIThread.Post(() => OnGitCommand(c, finished: false));
@@ -81,6 +84,7 @@ public partial class MainWindow
         GitService.CommandStarted += started;
         GitService.CommandFinished += finished;
         Closed += (_, _) => { GitService.CommandStarted -= started; GitService.CommandFinished -= finished; _gitConsole?.Close(); };
+        SetupSvn(panel);
         GitHost.Child = panel;
         // SelectionChanged bubbles: a click in a list inside a tab (e.g. the Git panel) must not count as a tab change.
         SideTabs.SelectionChanged += (_, e) => { if (ReferenceEquals(e.Source, SideTabs) && ReferenceEquals(SideTabs.SelectedItem, GitTab)) UpdateGitPanel(rescan: true); };
@@ -133,7 +137,7 @@ public partial class MainWindow
     {
         int version = _gitScans[root] = ++_gitScanVersion;
         GitStatus? status;
-        try { status = await GitService.StatusAsync(root); }
+        try { status = await ReadStatusAsync(root); }
         catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception) { status = null; }
         if (_gitScans[root] != version) return;
         _gitScans[root] = 0;
@@ -145,10 +149,11 @@ public partial class MainWindow
     /// <summary>Follows the active file until a repository is selected explicitly.</summary>
     private void UpdateGitPanel(bool rescan = false)
     {
+        UpdateModeText();
         if (_gitPanel is null || !ReferenceEquals(SideTabs.SelectedItem, GitTab)) return;
-        string? activeRoot = _active?.FilePath is { } p ? GitService.FindRoot(p) : null;
+        string? activeRoot = _active?.FilePath is { } p ? Repositories.FindRoot(p) : null;
         string[] roots = _files.Documents.Where(doc => doc.FilePath is not null).Select(doc => doc.DirectoryPath)
-            .Distinct(RepositoryComparer).Select(GitService.FindRoot)
+            .Distinct(RepositoryComparer).Select(Repositories.FindRoot)
             .Append(_launchedGitRoot).Append(FolderRepository).Concat(_clonedRoots).OfType<string>().Distinct(RepositoryComparer).Order(RepositoryComparer).ToArray();
         if (_selectedGitRoot is not null && !roots.Contains(_selectedGitRoot, RepositoryComparer)) _selectedGitRoot = null;
         string? root = roots.FirstOrDefault(candidate => RepositoryComparer.Equals(candidate, _selectedGitRoot ?? activeRoot))
@@ -159,14 +164,14 @@ public partial class MainWindow
             _gitPanel.Show(null, GitService.KnownAvailable ? Loc.T("Git.NoRepositoryHint") : Loc.T("Git.NotAvailable"));
             return;
         }
-        if (!GitService.KnownAvailable)
+        if (!Repositories.KnownAvailable(root))
         {
-            _gitPanel.Show(null, Loc.T("Git.NotAvailable"));
+            _gitPanel.Show(null, Loc.T(Repositories.IsSvn(root) ? "Svn.NotAvailable" : "Git.NotAvailable"));
             return;
         }
         bool scanned = _gitScans.TryGetValue(root, out int scan);
         if (_gitStatus.TryGetValue(root, out var status)) _gitPanel.Show(status);
-        else _gitPanel.Show(null, rescan || !scanned || scan != 0 ? Loc.T("Git.LogLoading") : Loc.T("Git.Failed"));
+        else _gitPanel.Show(null, rescan || !scanned || scan != 0 ? Loc.T("Git.LogLoading") : _svnErrors.GetValueOrDefault(root) ?? Loc.T("Git.Failed"));
         if (rescan || !scanned) _ = RefreshGitAsync(root);
     }
 
@@ -183,8 +188,10 @@ public partial class MainWindow
     {
         if (rows.Count == 0 || _gitPanel?.Root is not { } root) return;
         string names = string.Join(Environment.NewLine, rows.Take(10).Select(r => r.Entry.RelativePath)) + (rows.Count > 10 ? Environment.NewLine + "…" : "");
-        if (await Dialogs.Ask(this, "git", Loc.T("Git.ConfirmDiscard", names), Loc.T("Git.Discard"), Loc.T("Button.Cancel")) != 0) return;
-        await GitService.DiscardAsync(root, rows.Select(row => row.Entry.RelativePath));
+        bool svn = Repositories.IsSvn(root);
+        if (await Dialogs.Ask(this, svn ? "svn revert" : "git", Loc.T("Git.ConfirmDiscard", names), Loc.T("Git.Discard"), Loc.T("Button.Cancel")) != 0) return;
+        if (svn) await SvnService.RevertAsync(root, rows.SelectMany(row => new[] { row.Entry.RelativePath, row.Entry.OriginalPath }).OfType<string>().ToList());
+        else await GitService.DiscardAsync(root, rows.Select(row => row.Entry.RelativePath));
         await RefreshGitAsync(root);
         PollFilesOnDisk(); // reload open files that git just changed
     }
@@ -210,6 +217,7 @@ public partial class MainWindow
     private async Task CommitAsync(string message, bool amend)
     {
         if (_gitPanel?.Root is not { } root) return;
+        if (Repositories.IsSvn(root)) { await SvnCommitAsync(root, message); return; }
         if (HasUnsavedIn(root)
             && await Dialogs.Ask(this, "git", Loc.T("Git.UnsavedBeforeCommit"), Loc.T("Git.Commit"), Loc.T("Button.Cancel")) != 0)
             return;
@@ -323,9 +331,9 @@ public partial class MainWindow
     private bool _pulling;
 
     private bool HasUnsavedIn(string root) =>
-        _files.Documents.Any(d => d.IsDirty && d.FilePath is { } path && RepositoryComparer.Equals(root, GitService.FindRoot(path)));
+        _files.Documents.Any(d => d.IsDirty && d.FilePath is { } path && RepositoryComparer.Equals(root, Repositories.FindRoot(path)));
 
-    private Task PullAsync() => _gitPanel?.Root is { } root ? PullAsync(this, root) : Task.CompletedTask;
+    private Task PullAsync() => _gitPanel?.Root is not { } root ? Task.CompletedTask : Repositories.IsSvn(root) ? SvnUpdateAsync(root) : PullAsync(this, root);
 
     /// <summary>Pull of a repository, asked for in <paramref name="owner"/> (the main window or the repository log), which owns its questions.</summary>
     internal async Task PullAsync(Window owner, string root)
@@ -507,7 +515,7 @@ public partial class MainWindow
     private async Task ShowGitMoreMenuAsync(Control anchor)
     {
         if (_gitPanel?.Root is not { } root) return;
-        var menu = await BuildGitMoreMenuAsync(root);
+        var menu = Repositories.IsSvn(root) ? BuildSvnMoreMenu(root) : await BuildGitMoreMenuAsync(root);
         if (RepositoryComparer.Equals(_gitPanel?.Root, root)) menu.ShowAt(anchor);
     }
 
@@ -648,7 +656,8 @@ public partial class MainWindow
         if (!finished) _gitCommands.Add(command);
         if (_gitCommands.Count > 200) _gitCommands.RemoveRange(0, _gitCommands.Count - 200);
         // A command that failed always shows why.
-        if (finished && command.Result is { ExitCode: not 0 }) ShowGitConsole();
+        // A password is asked for instead (svn).
+        if (finished && command.Result is { ExitCode: not 0 } failed && !SvnService.NeedsLogin(failed)) ShowGitConsole();
         _gitConsole?.Refresh();
     }
 
@@ -660,7 +669,7 @@ public partial class MainWindow
         return _clonedRoots.Contains(root, RepositoryComparer) || (_cloning is { } target && RepositoryComparer.Equals(target, root))
             || (_gitPanel?.Root is { } shown && RepositoryComparer.Equals(Norm(shown), r))
             || (_launchedGitRoot is { } launched && RepositoryComparer.Equals(Norm(launched), r))
-            || _files.Documents.Any(d => d.FilePath is { } path && RepositoryComparer.Equals(GitService.FindRoot(path), root));
+            || _files.Documents.Any(d => d.FilePath is { } path && RepositoryComparer.Equals(Repositories.FindRoot(path), root));
     }
 
     /// <summary>
@@ -719,6 +728,13 @@ public partial class MainWindow
             if (doc is not null) await CompareConflictSidesAsync(doc);
             return;
         }
+        if (e.IsDirectory || e.OnlyProperties)
+        {
+            CloseDiff();
+            _gitPanel?.SetInfo(root, Loc.T(e.IsDirectory ? "Svn.IsFolder" : "Svn.OnlyProperties", e.RelativePath));
+            return;
+        }
+        string left = Repositories.IsSvn(root) ? "BASE" : Loc.T("Git.Index");
         string Decode(byte[]? bytes) => bytes is null ? "" : TextFile.Decode(bytes).Text;
         string rel = e.RelativePath;
         if (row.Staged)
@@ -738,7 +754,7 @@ public partial class MainWindow
             RefreshCommandStates();
             return;
         }
-        byte[]? baseBytes = e.IsUntracked ? null : await GitService.ShowAsync(root, ":", rel) ?? await GitService.ShowAsync(root, "HEAD", rel);
+        byte[]? baseBytes = e.IsUntracked ? null : await RevisionAsync(root, ":", rel) ?? await RevisionAsync(root, "HEAD", rel);
         if (!Current()) return;
         var open = _files.FindByPath(e.FullPath) ?? await OpenToCompareAsync(e.FullPath);
         if (!Current()) return;
@@ -747,16 +763,16 @@ public partial class MainWindow
         {
             Activate(open);
             if (open.IsHex) { CloseDiff(); SetStatusMessage(Loc.T("Hex.NoCompare")); return; }
-            OpenDiff($"{Loc.T("Git.Index")}: {rel}", baseBytes is null ? "" : DecodeFor(open, baseBytes),
+            OpenDiff($"{left}: {rel}", baseBytes is null ? "" : DecodeFor(open, baseBytes),
                 Loc.T("Diff.Working", open.FileName), open.Document, true, e.FullPath);
             _headComparison = new(root, rel, open, e.OriginalPath, baseRevision);
-            if (_diffView is { } unstaged) StartPartialStaging(unstaged, DiffStaging.Stage);
+            if (_diffView is { } unstaged && !Repositories.IsSvn(root)) StartPartialStaging(unstaged, DiffStaging.Stage);
             RefreshCommandStates();
             return;
         }
         // Deleted from the work tree: nothing to edit on the right, no document of it.
         SetActiveDocumentAside();
-        OpenDiff($"{Loc.T("Git.Index")}: {rel}", DiffView.ReadOnlyDocument(Decode(baseBytes)), false,
+        OpenDiff($"{left}: {rel}", DiffView.ReadOnlyDocument(Decode(baseBytes)), false,
             Loc.T("Diff.Working", Path.GetFileName(rel)), DiffView.ReadOnlyDocument(""), false, e.FullPath);
         _headComparison = new(root, rel, null, e.OriginalPath, baseRevision, Right: null);
         RefreshCommandStates();
@@ -801,7 +817,9 @@ public partial class MainWindow
     {
         var menu = new MenuItem { Header = "Git" };
         string? path = doc.FilePath;
-        string? root = path is not null && GitService.KnownAvailable ? GitService.FindRoot(path) : null;
+        string? root = path is not null ? Repositories.FindRoot(path) : null;
+        if (root is not null && Repositories.IsSvn(root) && SvnService.IsAvailable) return BuildSvnMenu(doc, root);
+        if (root is null || !Repositories.KnownAvailable(root)) root = null;
         if (path is null || root is null)
         {
             menu.IsEnabled = false;
@@ -822,6 +840,7 @@ public partial class MainWindow
 
         menu.Items.Add(M("Menu.Compare.History", () => ShowHistoryAsync(doc)));
         menu.Items.Add(M("Menu.Compare.WithHead", () => CompareWithHeadAsync(doc), tracked));
+        AddLogAndBlame(menu, doc, root, tracked);
         menu.Items.Add(new Separator());
         if (untracked) menu.Items.Add(M("Git.Add", () => Run(GitService.StageAsync(root, [rel]))));
         else menu.Items.Add(M("Git.Stage", () => Run(GitService.StageAsync(root, [rel])), entry?.HasUnstaged == true));

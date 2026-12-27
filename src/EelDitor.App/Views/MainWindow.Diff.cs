@@ -10,6 +10,7 @@ using EelDitor.App.Documents;
 using EelDitor.App.Services;
 using EelDitor.Core.Files;
 using EelDitor.Core.Git;
+using EelDitor.Core.Svn;
 using EelDitor.Core.Text;
 using TextMateSharp.Grammars;
 
@@ -209,18 +210,31 @@ public partial class MainWindow
     private static string DecodeFor(EditorDocument doc, byte[] bytes) =>
         TextFile.Decode(bytes, doc.Encoding.IsUnicode ? null : doc.Encoding).Text;
 
+    /// <summary>The repository of a file, for a command on it; null after the reason was shown.</summary>
+    private async Task<string?> RepositoryOfAsync(EditorDocument doc)
+    {
+        string? root = Repositories.FindRoot(doc.FilePath!);
+        if (root is not null && Repositories.IsSvn(root))
+        {
+            if (SvnService.IsAvailable) return root;
+            await Dialogs.Info(this, AppInfo.Name, Loc.T("Svn.NotAvailable"));
+            return null;
+        }
+        if (!await GitService.AvailableAsync()) { await Dialogs.Info(this, AppInfo.Name, Loc.T("Git.NotAvailable")); return null; }
+        if (root is null) await Dialogs.Info(this, AppInfo.Name, Loc.T("Git.NotInRepo", doc.FileName));
+        return root;
+    }
+
     internal async Task CompareWithHeadAsync(EditorDocument doc)
     {
         if (doc.FilePath is null) return;
         if (doc.IsHex) { SetStatusMessage(Loc.T("Hex.NoCompare")); return; }
-        if (!await GitService.AvailableAsync()) { await Dialogs.Info(this, AppInfo.Name, Loc.T("Git.NotAvailable")); return; }
-        string? root = GitService.FindRoot(doc.FilePath);
-        if (root is null) { await Dialogs.Info(this, AppInfo.Name, Loc.T("Git.NotInRepo", doc.FileName)); return; }
+        if (await RepositoryOfAsync(doc) is not { } root) return;
         string rel = GitService.RelativePath(root, doc.FilePath);
-        var bytes = await GitService.ShowAsync(root, "HEAD", rel);
+        var bytes = await RevisionAsync(root, "HEAD", rel);
         if (doc.IsClosed) return; // closed while git was asked
         Activate(doc);
-        OpenDiff($"HEAD: {rel}", bytes is null ? "" : DecodeFor(doc, bytes),
+        OpenDiff($"{HeadName(root)}: {rel}", bytes is null ? "" : DecodeFor(doc, bytes),
             Loc.T("Diff.Working", doc.FileName), doc.Document, rightEditable: true, doc.FilePath);
         _headComparison = new(root, rel, doc);
         RefreshCommandStates();
@@ -235,11 +249,11 @@ public partial class MainWindow
         byte[]? head = null;
         if (comparison.Base is { } baseRevision)
         {
-            head = await GitService.ShowAsync(root, baseRevision, comparison.Path);
+            head = await RevisionAsync(root, baseRevision, comparison.Path);
             // A file not in the index (yet) is compared with HEAD, as when it was opened.
-            if (head is null && baseRevision == ":") head = await GitService.ShowAsync(root, "HEAD", comparison.Path);
+            if (head is null && baseRevision == ":") head = await RevisionAsync(root, "HEAD", comparison.Path);
             if (head is null && comparison.OriginalPath is { } original)
-                head = await GitService.ShowAsync(root, "HEAD", original);
+                head = await RevisionAsync(root, "HEAD", original);
         }
 
         // An editable working side stays attached to its live document. A staged comparison has two snapshots.
@@ -292,11 +306,9 @@ public partial class MainWindow
     private async Task ShowHistoryAsync(EditorDocument doc)
     {
         if (doc.FilePath is null) return;
-        if (!await GitService.AvailableAsync()) { await Dialogs.Info(this, AppInfo.Name, Loc.T("Git.NotAvailable")); return; }
-        string? root = GitService.FindRoot(doc.FilePath);
-        if (root is null) { await Dialogs.Info(this, AppInfo.Name, Loc.T("Git.NotInRepo", doc.FileName)); return; }
+        if (await RepositoryOfAsync(doc) is not { } root) return;
         string rel = GitService.RelativePath(root, doc.FilePath);
-        var commits = await GitService.LogAsync(root, rel);
+        var commits = await FileHistoryAsync(root, rel);
         var panel = new HistoryPanel(doc, root, rel, commits);
         panel.CloseRequested += () => SetResultsVisible(false);
         panel.CompareCommit += c => _ = CompareCommitAsync(doc, root, c);
@@ -308,24 +320,24 @@ public partial class MainWindow
 
     private async Task CompareCommitAsync(EditorDocument doc, string root, GitCommit commit)
     {
-        string? parent = await GitService.ParentAsync(root, commit.Hash);
-        var after = await GitService.ShowAsync(root, commit.Hash, commit.PathAtCommit) ?? [];
+        string? parent = await ParentRevisionAsync(root, commit.Hash);
+        var after = await RevisionAsync(root, commit.Hash, commit.PathAtCommit) ?? [];
         byte[] before = [];
         if (parent is not null)
         {
             // The file may have had another name in the parent (renames are followed by git log --follow).
-            before = await GitService.ShowAsync(root, parent, commit.PathAtCommit) ?? [];
+            before = await RevisionAsync(root, parent, commit.PathAtCommit) ?? [];
         }
         // The history stays shown after its file was closed: the comparison is of the file opened again, shown under it.
         if (await StillOpenAsync(doc) is not { } current) return;
         Activate(current);
-        OpenDiff($"{(parent is null ? "∅" : parent[..8])}: {commit.PathAtCommit}", DecodeFor(current, before),
+        OpenDiff($"{(parent is null ? "∅" : Short(parent))}: {commit.PathAtCommit}", DecodeFor(current, before),
             $"{commit.ShortHash}: {commit.Subject}", new TextDocument(DecodeFor(current, after)), rightEditable: false, current.FilePath);
     }
 
     private async Task CompareCommitWithCurrentAsync(EditorDocument doc, string root, GitCommit commit)
     {
-        var bytes = await GitService.ShowAsync(root, commit.Hash, commit.PathAtCommit) ?? [];
+        var bytes = await RevisionAsync(root, commit.Hash, commit.PathAtCommit) ?? [];
         // The history stays shown after its file was closed: the comparison is with the file opened again.
         if (await StillOpenAsync(doc) is not { } current) return;
         Activate(current);
@@ -334,7 +346,7 @@ public partial class MainWindow
 
     private async Task OpenRevisionAsync(EditorDocument doc, string root, GitCommit commit)
     {
-        var bytes = await GitService.ShowAsync(root, commit.Hash, commit.PathAtCommit) ?? [];
+        var bytes = await RevisionAsync(root, commit.Hash, commit.PathAtCommit) ?? [];
         var loaded = TextFile.Decode(bytes, doc.Encoding.IsUnicode ? null : doc.Encoding);
         var rev = new EditorDocument(new TextDocument(loaded.Text), null)
         {
@@ -356,9 +368,9 @@ public partial class MainWindow
 
     private void RequestGitRefresh(EditorDocument doc)
     {
-        if (doc.FilePath is null || !GitService.KnownAvailable) return;
-        string? root = GitService.FindRoot(doc.FilePath);
-        if (root is null) return;
+        if (doc.FilePath is null) return;
+        string? root = Repositories.FindRoot(doc.FilePath);
+        if (root is null || !Repositories.KnownAvailable(root)) return;
         if (!_gitTimers.TryGetValue(root, out var timer))
         {
             timer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, async (s, _) =>

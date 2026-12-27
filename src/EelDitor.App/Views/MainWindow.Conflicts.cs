@@ -7,6 +7,7 @@ using AvaloniaEdit.Rendering;
 using EelDitor.App.Documents;
 using EelDitor.App.Services;
 using EelDitor.Core.Git;
+using EelDitor.Core.Svn;
 using EelDitor.Core.Text;
 
 namespace EelDitor.App.Views;
@@ -92,8 +93,9 @@ public partial class MainWindow
         }
         if (_conflicts.Count == 0)
         {
-            ConflictBarText.Text = Loc.T("Conflict.NoneLeft");
-            B("Conflict.MarkResolved", () => _ = MarkResolvedAsync(d));
+            bool svn = d.GitRoot is { } root && Repositories.IsSvn(root);
+            ConflictBarText.Text = Loc.T(svn ? "Svn.NoneLeft" : "Conflict.NoneLeft");
+            B(svn ? "Svn.MarkResolved" : "Conflict.MarkResolved", () => _ = MarkResolvedAsync(d));
             return;
         }
         int current = _conflicts.FindIndex(c => c.Contains(CaretLine));
@@ -145,22 +147,25 @@ public partial class MainWindow
     /// <summary>Opens "ours" (:2) and "theirs" (:3) from the git index side by side.</summary>
     private async Task CompareConflictSidesAsync(EditorDocument doc)
     {
-        if (doc.FilePath is null || GitService.FindRoot(doc.FilePath) is not { } root) return;
+        if (doc.FilePath is null || Repositories.FindRoot(doc.FilePath) is not { } root) return;
         string rel = GitService.RelativePath(root, doc.FilePath);
         string Decode(byte[]? b) => b is null ? "" : TextFile.Decode(b).Text;
-        string ours = Decode(await GitService.ShowAsync(root, ":2", rel));
-        string theirs = Decode(await GitService.ShowAsync(root, ":3", rel));
+        bool svn = Repositories.IsSvn(root);
+        var (mine, incoming) = svn ? await SvnService.ConflictSidesAsync(root, rel)
+            : (await GitService.ShowAsync(root, ":2", rel), await GitService.ShowAsync(root, ":3", rel));
+        string ours = Decode(mine), theirs = Decode(incoming);
         if (doc.IsClosed) return; // closed while git was asked
         Activate(doc);
-        OpenDiff($"{Loc.T("Conflict.Ours")}: {rel}", DiffView.ReadOnlyDocument(ours), false,
+        OpenDiff($"{(svn ? Loc.T("Svn.Mine") : Loc.T("Conflict.Ours"))}: {rel}", DiffView.ReadOnlyDocument(ours), false,
             $"{Loc.T("Conflict.Theirs")}: {rel}", DiffView.ReadOnlyDocument(theirs), false, doc.FilePath);
     }
 
     private async Task MarkResolvedAsync(EditorDocument doc)
     {
-        if (doc.FilePath is null || GitService.FindRoot(doc.FilePath) is not { } root) return;
+        if (doc.FilePath is null || Repositories.FindRoot(doc.FilePath) is not { } root) return;
         if (doc.IsDirty && !await SaveAsync(doc)) return;
-        await GitService.StageAsync(root, [GitService.RelativePath(root, doc.FilePath)]); // a failure opens the git console
+        string relative = GitService.RelativePath(root, doc.FilePath);
+        await (Repositories.IsSvn(root) ? SvnService.ResolveAsync(root, [relative]) : GitService.StageAsync(root, [relative])); // a failure opens the git console
         await RefreshGitAsync(root);
         UpdateConflictBar();
     }

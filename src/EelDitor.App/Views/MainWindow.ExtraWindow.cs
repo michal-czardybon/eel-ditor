@@ -9,7 +9,7 @@ namespace EelDitor.App.Views;
 
 /// <summary>
 /// A window beside the main one (a folder, a solution, a project, a repository, <c>--new-window</c>, <c>--wait</c>) says what it
-/// is: its folder or solution in the title instead of the file, and a coloured badge ("Folder mode") by the window's buttons.
+/// is: its folder or solution in the title instead of the file, and a coloured badge ("Folder mode (Git)") by the window's buttons.
 /// The main window has neither.
 /// </summary>
 public partial class MainWindow
@@ -32,11 +32,29 @@ public partial class MainWindow
     internal Border? ModeBadge { get; private set; }
 
     /// <summary>The badge's text (tests); null in the main window.</summary>
-    internal string? ModeText => _modeKey is null ? null : Loc.T(_modeKey);
+    internal string? ModeText => _modeKey is null ? null
+        : _solutionPath is not null && FolderRepository is { } root ? $"{Loc.T(_modeKey)} ({(EelDitor.Core.Svn.Repositories.IsSvn(root) ? "SVN" : "Git")})"
+        : Loc.T(_modeKey);
+
+    /// <summary>The folder's repository may have been created since the window opened.</summary>
+    private void UpdateModeText()
+    {
+        if (ModeBadge?.Child is TextBlock text) text.Text = ModeText;
+    }
+
+    private string RepositoryModeKey => _launchedGitRoot is { } root && EelDitor.Core.Svn.Repositories.IsSvn(root) ? "Mode.Svn" : "Mode.Git";
+
+    /// <summary>Another repository was chosen in a repository's window: it may be of the other system.</summary>
+    private void UpdateRepositoryMode()
+    {
+        _modeKey = RepositoryModeKey;
+        UpdateModeText();
+        UpdateTitle();
+    }
 
     private void SetupExtraWindow()
     {
-        _modeKey = _gitWindow ? "Mode.Git"
+        _modeKey = _gitWindow ? RepositoryModeKey
             : _solutionPath is { } path ? Directory.Exists(path) ? "Mode.Folder" : SolutionReader.IsSolution(path) ? "Mode.Solution" : "Mode.Project"
             : _waitMode || (_newWindow && SingleInstance.AnotherMainWindowRuns()) ? "Mode.Extra"
             : null;

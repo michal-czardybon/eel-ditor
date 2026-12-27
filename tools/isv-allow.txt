@@ -211,3 +211,11 @@ clone
 --skip
 remote
 init
+svn
+trunk
+cleanup
+resolve
+command
+client
+tools
+Repo

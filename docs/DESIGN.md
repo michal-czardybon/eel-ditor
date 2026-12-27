@@ -375,9 +375,11 @@ test builds away from the running app's folder.
   opened in bulk would soon make the main window a browser of the whole disk.
 - **Windows beside the main one say what they are** (`MainWindow.ExtraWindow.cs`; user's decision): the title names the folder,
   solution or repository instead of the file (the header above the text names the file), and an orange badge by the window's
-  buttons says "Folder mode", "Solution mode", "Project mode", "Git mode", or "Extra window" (`--new-window` beside a main
+  buttons says "Folder mode", "Solution mode", "Project mode", "Git mode" / "SVN mode" (`--git=`), or "Extra window" (`--new-window` beside a main
   window, `--wait`). The main window has neither. On Windows such a window draws its own title bar (a system one has no room for
-  a badge); elsewhere the badge is at the end of the menu's row.
+  a badge); elsewhere the badge is at the end of the menu's row. The badge says how the window was opened: a
+  dropped folder with a repository in it is in "Folder mode" (its files are the first tab), with the system of the repository the folder,
+  solution or project is in added: "Folder mode (SVN)", "Solution mode (Git)" (user's request).
 - **Folder and git windows remember nothing** (user's decision): no session, no backups taken over from other windows, and
   unsaved text is asked about on closing (its backups are for a crash or a shutdown of the system only). `--git=` always starts
   such a window; it used to go to the main window when one ran. A solution window keeps its session.
@@ -1090,6 +1092,10 @@ diff-friendly mode.
   of the index, so line endings and attributes are git's own. Staging the last part is a plain `git add`; unstaging the last one a
   plain `git restore --staged`. Binary files, UTF-16, links and files that go through a filter (git-lfs) are staged whole only.
 - **A comparison opens at its first change**, also when that one is on the first line (it opened at the second one).
+- **Log and Blame of a file, log of a folder in the context menus** (user's request): of the Git tab's rows and of the Open files' files and
+  folders, for git and svn. They open the repository log narrowed to the path; "Log" of the panel shows the whole one again. The command was
+  only in the Compare menu, as "File in repository log", where the user did not find it. A renamed file not committed yet has its log under the old
+  name. New files have neither. Blame opens the file for a look and turns the column on.
 - **Clone** (user's request): File → Clone repository, and the last item of the Git tab's list of repositories, under a line (there also while
   the list is empty). **Why there:** it adds a repository to that list; a button beside the list took the room of the repository's path, and the "…" menu
   is about the current repository. Only a choice in the open list runs it, not the arrow keys or the wheel over the closed one. An address in the clipboard is filled in only when it is surely a repository's; the folder to be made is shown before it is made.
@@ -1179,6 +1185,35 @@ diff-friendly mode.
   activation and when `.git/index`/`HEAD` change.
 
 ---
+
+## 8a. Subversion
+
+- **The Git tab serves svn working copies too** (user's request), with what both systems share in the same places. The nearest
+  `.git` or `.svn` above a file decides (`Repositories`); a folder with both is git's. The tab is always named "Git/SVN", whatever the
+  repository, so that it is clear what is supported (user's decision; "Repo" was tried before). It is called the Git tab in this file.
+- **One list with check boxes, no staging area** (user's request; TortoiseSVN's commit window does the same). Changed files come first
+  and are ticked, new ones follow under their own heading and are not. **Why:** svn has nothing like git's index, and a
+  second list would look like it; a new file is often a build's output and gets into the repository only on purpose. Ticking a new
+  file adds it with the commit. Ticks are kept while the files change, for the window's lifetime. Files of the changelist
+  "ignore-on-commit" start unticked, as in TortoiseSVN; files in conflict cannot be ticked (svn refuses the whole commit).
+  Ticking does not fill the list anew: it would jump to its beginning.
+- **What a commit needs besides the ticked files is added to it**: new folders above them and the other half of a move. A file missing
+  from the disk is committed as deleted.
+- **A commit goes to the server at once**: the message field and the button's tooltip say so. No Push, Amend, branch menu or staging of
+  parts. When the server has newer versions, the editor offers Update. Update postpones conflicts; they are settled in the
+  editor as git's, then "Mark resolved".
+- **Switch, merge and branch / tag are left to TortoiseSVN** (its windows open from "…" where it is installed). **Why:** they work on
+  folders of the server and need a browser of the repository.
+- **The log is a window of its own**, much simpler than git's (no graph; the only filter is a path), read from the server 100 revisions at a time.
+- **Blame is of the saved file** (svn has no `--contents`), laid onto the editor's text by our line diff; it is asked from the server once
+  per saved version.
+- **The password goes through standard input**, never the command line (other programs can read that), without a line end: svn on
+  Windows takes that for a part of the password. Svn remembers it where TortoiseSVN does; the editor stores nothing.
+- **File names go to svn through a `--targets` file in the code page svn reads.** svn on Windows takes its arguments in one code page and
+  reads them in another, and a letter missing there becomes `?`, which Windows expands to *other files*. A name that cannot be written
+  is given by its short (8.3) name, or refused (`SvnText`). Known limit: a file with such a name that is already gone from the disk
+  has no short name, so its deletion cannot be committed here.
+- **Externals are left out** (`--ignore-externals`): they are other working copies.
 
 ## 9. Commands, shortcuts, localization
 

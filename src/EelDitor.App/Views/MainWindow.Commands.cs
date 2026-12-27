@@ -1,4 +1,5 @@
 using EelDitor.Core.Git;
+using EelDitor.Core.Svn;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -51,9 +52,9 @@ public partial class MainWindow
         get
         {
             if (_active?.GitRoot is not null) return true;
-            if (_active?.DirectoryPath is not { Length: > 0 } dir || !GitService.KnownAvailable) return false;
-            if (!_repoRootCache.TryGetValue(dir, out var root)) _repoRootCache[dir] = root = GitService.FindRoot(dir);
-            return root is not null;
+            if (_active?.DirectoryPath is not { Length: > 0 } dir) return false;
+            if (!_repoRootCache.TryGetValue(dir, out var root)) _repoRootCache[dir] = root = Repositories.FindRoot(dir);
+            return root is not null && Repositories.KnownAvailable(root);
         }
     }
     private readonly List<(Button Button, AppCommand Command)> _toolButtons = [];
@@ -355,6 +356,7 @@ public partial class MainWindow
         Add("file.open", "Menu.File.Open", () => _ = OpenFilesDialogAsync(), ["Ctrl+O"]);
         Add("file.openFolder", "Menu.File.OpenFolder", () => _ = OpenFolderDialogAsync(), null, tooltipKey: "Menu.File.OpenFolderTip");
         Add("file.clone", "Menu.File.Clone", () => _ = CloneAsync(), null, tooltipKey: "Menu.File.CloneTip");
+        Add("file.checkout", "Menu.File.Checkout", () => _ = SvnCheckoutAsync(), null, tooltipKey: "Menu.File.CheckoutTip");
         Add("file.init", "Menu.File.Init", () => _ = InitRepositoryAsync(), null, tooltipKey: "Menu.File.InitTip");
         Add("file.openSolution", "Menu.File.OpenSolution", () => _ = OpenSolutionDialogAsync(), null, tooltipKey: "Menu.File.OpenSolutionTip");
         // Before "file.reload": the first command that can run takes F5, and while comparing it is this one.
@@ -536,10 +538,11 @@ public partial class MainWindow
         Add("conflict.incoming", "Conflict.AcceptIncoming", () => ResolveConflict(ConflictChoice.Incoming), null, () => _conflicts.Count > 0, tooltipKey: "Conflict.AcceptIncomingTip");
         Add("conflict.both", "Conflict.AcceptBoth", () => ResolveConflict(ConflictChoice.Both), null, () => _conflicts.Count > 0);
         Add("git.log", "Menu.Compare.History", () => { if (_active is not null) _ = ShowHistoryAsync(_active); }, ["Ctrl+Shift+Y", "Ctrl+Alt+H"], () => InGitRepo);
-        Add("git.repoLog", "Git.RepoLog", () => { if (_active?.FilePath is { } p && GitService.FindRoot(p) is { } root) ShowGitLog(root); }, null, () => InGitRepo);
+        Add("git.repoLog", "Git.RepoLog", () => { if (_active?.FilePath is { } p && Repositories.FindRoot(p) is { } root) ShowLog(root); }, null, () => InGitRepo);
         Add("git.fileRepoLog", "Git.FileRepoLog", () =>
         {
-            if (_active?.FilePath is { } p && GitService.FindRoot(p) is { } root) ShowGitLog(root, GitService.RelativePath(root, p));
+            if (_active?.FilePath is { } p && Repositories.FindRoot(p) is { } root)
+                ShowLog(root, GitService.RelativePath(root, p));
         }, null, () => InGitRepo);
         Add("git.blame", "Git.Blame", ToggleBlame, null, () => BlameOn || InGitRepo, () => BlameOn);
 
@@ -724,7 +727,7 @@ public partial class MainWindow
         indentMenu.Items.Add(new MenuItem { Header = "…" });
 
         MainMenu.Items.Add(Sub("Menu.File",
-            Item("file.new"), Item("file.open"), Item("file.openFolder"), Item("file.openSolution"), Item("file.clone"), Item("file.init"), _recentMenu, Item("file.reload"), Sep(),
+            Item("file.new"), Item("file.open"), Item("file.openFolder"), Item("file.openSolution"), Item("file.clone"), Item("file.checkout"), Item("file.init"), _recentMenu, Item("file.reload"), Sep(),
             Item("file.save"), Item("file.saveAs"), Item("file.saveAll"), Sep(),
             Item("file.exportPdf"), Item("file.exportHtml"), Item("file.print"), Sep(),
             Item("file.close"), Item("file.closeOthers"), Item("file.closeAll"), Sep(),
@@ -1111,6 +1114,8 @@ public partial class MainWindow
             menu.Items.Add(M("Panel.CopyFolderPath", () => _ = CopyToClipboardAsync(group.Directory), group.Directory.Length > 0));
             menu.Items.Add(M("Menu.File.Console", () => OpenConsole(group.Directory), group.Directory.Length > 0));
             menu.Items.Add(M("Panel.FindInFolder", () => ShowFilesDialog(FilesScope.Folder, directory: group.Directory), group.Directory.Length > 0));
+            if (group.Directory.Length > 0 && Repositories.FindRoot(group.Directory) is { } root)
+                menu.Items.Add(M("Git.FolderLog", () => ShowLog(root, RepositoryComparer.Equals(root, group.Directory) ? null : GitService.RelativePath(root, group.Directory))));
             menu.Items.Add(new Separator());
             menu.Items.Add(M(_files.SortByName ? "Panel.SortByOpenOrder" : "Panel.SortByName", () =>
             {

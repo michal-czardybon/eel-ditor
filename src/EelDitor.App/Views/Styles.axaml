@@ -225,7 +225,7 @@
   </Style>
   <!-- The header's room inside the box (the padding is 0, so the accent line on top spans the whole tab). -->
   <Style Selector="TabControl.side TabItem /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Margin" Value="10,0" />
+    <Setter Property="Margin" Value="7,0" />
   </Style>
   <Style Selector="TabControl.side TabItem:pointerover /template/ Border#PART_LayoutRoot">
     <Setter Property="Background" Value="{DynamicResource BorderSubtleBrush}" />

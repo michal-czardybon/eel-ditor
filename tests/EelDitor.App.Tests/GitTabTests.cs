@@ -351,16 +351,16 @@ public class GitTabTests
         }
 
         // The folder "src" with its subfolder "views": both files are staged, the root's are not; the folder stays unfolded.
-        Assert.Equal([Loc.T("Git.StageFolder")], RightClickFolder(unstaged, "src"));
-        unstaged.ContextMenu!.Items.OfType<MenuItem>().Single().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Equal([Loc.T("Git.StageFolder"), Loc.T("Git.FolderLog")], RightClickFolder(unstaged, "src"));
+        unstaged.ContextMenu!.Items.OfType<MenuItem>().First().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         unstaged.ContextMenu.Close();
         Until(() => GitPanel.AllRows(staged).Count() == 2);
         Assert.Equal(["main.cs", "panel.cs"], GitPanel.AllRows(staged).Select(r => r.Name).Order());
         Assert.Equal(["a.txt", "b.txt"], GitPanel.AllRows(Unstaged(w)).Select(r => r.Name).Order());
 
         // In the staged list, the subfolder alone goes back.
-        Assert.Equal([Loc.T("Git.UnstageFolder")], RightClickFolder(staged, "views"));
-        staged.ContextMenu!.Items.OfType<MenuItem>().Single().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Equal([Loc.T("Git.UnstageFolder"), Loc.T("Git.FolderLog")], RightClickFolder(staged, "views"));
+        staged.ContextMenu!.Items.OfType<MenuItem>().First().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         staged.ContextMenu.Close();
         Until(() => GitPanel.AllRows(staged).Count() == 1);
         Assert.Equal("main.cs", GitPanel.AllRows(staged).Single().Name);

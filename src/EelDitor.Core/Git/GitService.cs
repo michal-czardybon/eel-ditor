@@ -16,6 +16,15 @@ public sealed record GitStatus(string Root, string Branch, IReadOnlyDictionary<s
     public int Behind { get; init; }
     public bool HasUpstream { get; init; }
 
+    /// <summary>
+    /// A Subversion working copy: <see cref="Branch"/> is its folder in the repository ("trunk"), at <see cref="Url"/>, and
+    /// every entry is in the work tree (there is no index).
+    /// </summary>
+    public bool IsSvn { get; init; }
+    public string Url { get; init; } = "";
+    public string RepositoryUrl { get; init; } = "";
+    public long Revision { get; init; }
+
     /// <summary>A merge, rebase, cherry-pick or revert that stopped (on a conflict) and waits to be continued or aborted.</summary>
     public GitOperation InProgress { get; init; }
 }
@@ -32,6 +41,19 @@ public sealed record GitEntry(string FullPath, string RelativePath, char Index, 
     public bool IsConflict => Index == 'U' || WorkTree == 'U' || (Index == 'A' && WorkTree == 'A') || (Index == 'D' && WorkTree == 'D');
     public bool HasStaged => !IsUntracked && !IsConflict && Index is not ' ' and not '?';
     public bool HasUnstaged => IsUntracked || IsConflict || WorkTree is not ' ';
+
+    // Subversion only.
+    /// <summary>A folder: svn has them too, and names a new one without its files.</summary>
+    public bool IsDirectory { get; init; }
+
+    /// <summary>Gone from the disk without svn being told: still to be deleted from the repository.</summary>
+    public bool IsMissing { get; init; }
+
+    /// <summary>The contents are the same: only svn's properties changed.</summary>
+    public bool OnlyProperties { get; init; }
+
+    /// <summary>On TortoiseSVN's list "ignore-on-commit": not committed unless chosen.</summary>
+    public bool LeftOut { get; init; }
 }
 
 public sealed record GitCommit(string Hash, string Author, DateTimeOffset Date, string Subject, string PathAtCommit)
@@ -523,12 +545,16 @@ public static partial class GitService
     /// <summary>Raised when a command the user started begins and when it ends (on the thread that awaits it).</summary>
     public static event Action<Command>? CommandStarted, CommandFinished;
 
-    private static async Task<Result> RunLogged(string root, IReadOnlyList<string> args, CancellationToken ct = default, string? workingDirectory = null)
+    private static Task<Result> RunLogged(string root, IReadOnlyList<string> args, CancellationToken ct = default, string? workingDirectory = null) =>
+        RunReported(root, "git " + string.Join(' ', args.Select(Quote)), () => Run(workingDirectory ?? root, args, ct));
+
+    /// <summary>Runs a command the user started and reports it to the console (svn's commands too).</summary>
+    internal static async Task<Result> RunReported(string root, string commandLine, Func<Task<Result>> run)
     {
-        var command = new Command(root, "git " + string.Join(' ', args.Select(Quote)));
+        var command = new Command(root, commandLine);
         CommandStarted?.Invoke(command);
         Result r;
-        try { r = await Run(workingDirectory ?? root, args, ct); }
+        try { r = await run(); }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
             r = new Result(-1, [], ex.Message);
@@ -539,7 +565,7 @@ public static partial class GitService
     }
 
     /// <summary>An argument as typed in a shell (quoted when it has spaces or quotes).</summary>
-    private static string Quote(string arg) =>
+    internal static string Quote(string arg) =>
         arg.Length > 0 && !arg.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'') ? arg : "\"" + arg.Replace("\"", "\\\"") + "\"";
 
     /// <summary>File contents at a revision (e.g. "HEAD", ":" for the index, or a commit hash); null if absent.</summary>

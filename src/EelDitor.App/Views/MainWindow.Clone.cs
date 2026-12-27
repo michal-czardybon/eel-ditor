@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using EelDitor.App.Services;
 using EelDitor.Core.Git;
+using EelDitor.Core.Svn;
 
 namespace EelDitor.App.Views;
 
@@ -20,7 +21,7 @@ public partial class MainWindow
 
     /// <summary>The repository of the folder (or solution) the window is for: in the Git tab before any file is open.</summary>
     private string? FolderRepository => _folderRepository ??= _solutionPath is { } path
-        ? GitService.FindRoot(Directory.Exists(path) ? Path.Combine(path, "x") : path) : null;
+        ? Repositories.FindRoot(Directory.Exists(path) ? Path.Combine(path, "x") : path) : null;
 
     private string? _folderRepository;
 

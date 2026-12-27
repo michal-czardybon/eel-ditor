@@ -1,7 +1,10 @@
+using Avalonia.Controls;
 using Avalonia.Threading;
+using EelDitor.App.Documents;
 using EelDitor.App.Editor;
 using EelDitor.App.Services;
 using EelDitor.Core.Git;
+using EelDitor.Core.Svn;
 using EelDitor.Core.Text;
 
 namespace EelDitor.App.Views;
@@ -21,6 +24,25 @@ public partial class MainWindow
 
     private bool BlameOn => _blameMargin is not null;
 
+    /// <summary>Blame from a menu of a file: the file shown (opened for a look when it is not open), with the column on.</summary>
+    internal async Task BlameFileAsync(string path)
+    {
+        ++_gitShowRequest;
+        CloseDiff();
+        if (await OpenFileAsync(path, temporary: true) is not null && !BlameOn) ToggleBlame();
+    }
+
+    /// <summary>The same two commands in the git and the svn menu of an open file.</summary>
+    private void AddLogAndBlame(MenuItem menu, EditorDocument doc, string root, bool tracked)
+    {
+        var log = new MenuItem { Header = Loc.T("Git.FileRepoLog"), IsEnabled = tracked };
+        log.Click += (_, _) => ShowLog(root, GitService.RelativePath(root, doc.FilePath!));
+        var blame = new MenuItem { Header = Loc.T("Git.Blame"), IsEnabled = tracked && !doc.IsHex };
+        blame.Click += (_, _) => _ = BlameFileAsync(doc.FilePath!);
+        menu.Items.Add(log);
+        menu.Items.Add(blame);
+    }
+
     private void ToggleBlame()
     {
         if (_blameMargin is { } margin)
@@ -36,7 +58,8 @@ public partial class MainWindow
         margin.Foreground = Palette.LineNumbers;
         margin.CommitClicked += line =>
         {
-            if (_active?.FilePath is { } path && GitService.FindRoot(path) is { } root) _ = ShowGitLog(root).SelectCommitAsync(line.Hash);
+            if (_active?.FilePath is { } path && Repositories.FindRoot(path) is { } root)
+                _ = Repositories.IsSvn(root) ? ShowSvnLog(root).SelectAsync(long.Parse(line.Hash.TrimStart('r'))) : ShowGitLog(root).SelectCommitAsync(line.Hash);
         };
         Editor.TextArea.LeftMargins.Insert(0, margin);
         Editor.TextChanged += OnTextChangedForBlame;
@@ -61,15 +84,15 @@ public partial class MainWindow
         if (_blameMargin is not { } margin) return;
         int version = ++_blameVersion;
         var doc = _active;
-        string? root = doc?.FilePath is { } path ? GitService.FindRoot(path) : null;
+        string? root = doc?.FilePath is { } path ? Repositories.FindRoot(path) : null;
         if (doc?.FilePath is null || root is null)
         {
             margin.Lines = [];
             if (doc is not null) SetStatusMessage(Loc.T("Git.BlameNotInRepo"));
             return;
         }
-        var bytes = TextFile.Encode(doc.Document.Text, doc.Encoding);
-        var lines = await GitService.BlameAsync(root, GitService.RelativePath(root, doc.FilePath), bytes);
+        var lines = Repositories.IsSvn(root) ? await SvnBlameAsync(root, doc)
+            : await GitService.BlameAsync(root, GitService.RelativePath(root, doc.FilePath), TextFile.Encode(doc.Document.Text, doc.Encoding));
         if (version != _blameVersion || !ReferenceEquals(_blameMargin, margin) || !ReferenceEquals(doc, _active)) return;
         margin.Lines = lines ?? [];
         if (lines is null) SetStatusMessage(Loc.T("Git.BlameNotTracked", doc.FileName));

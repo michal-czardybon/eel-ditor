@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+- **NEW:** Subversion (SVN) in the same tab as git, now named **Git/SVN**: changed and new files in one list, where ticked files go into the commit; update, history, blame, comparison with BASE, conflicts, and **Checkout from SVN** in the File menu. Needs the `svn` program (in TortoiseSVN's installer: "command line client tools"). Switch, merge and branches open TortoiseSVN's windows when it is installed.
 - **NEW:** The unstaged files in the Git tab can be narrowed to the changed or the new ones, with the number of each. "Stage all" then takes only the files listed.
+- **NEW:** The log of one file or folder, and Blame, in the menus of the files and folders in the Git tab and in Open files.
+- **CHANGED:** The badge of a folder's or solution's window also says whether it is in a git or an SVN repository, e.g. "Folder mode (SVN)".
 - **CHANGED:** Document tabs: a line separates the tabs from the document below; only the current tab is joined to it.
 - **CHANGED:** "Clone repository" and "Create git repository" stand out in the list of repositories.
 - **FIXED:** A right click on a file in the Git tab while the window did not have the focus showed the menu and closed it at once.

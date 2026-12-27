@@ -8,6 +8,7 @@ using EelDitor.App.Documents;
 using EelDitor.App.Services;
 using EelDitor.Core.Files;
 using EelDitor.Core.Git;
+using EelDitor.Core.Svn;
 using EelDitor.Core.Text;
 
 namespace EelDitor.App.Views;
@@ -498,7 +499,7 @@ public partial class MainWindow
         if (any)
         {
             SetStatusMessage(Loc.T("Panel.Deleted", paths.Count == 1 ? Path.GetFileName(paths[0]) : paths.Count.ToString()));
-            foreach (string path in paths) if (GitService.FindRoot(path) is { } root) { await RefreshGitAsync(root); break; }
+            foreach (string path in paths) if (Repositories.FindRoot(path) is { } root) { await RefreshGitAsync(root); break; }
         }
         return any;
     }

@@ -23,6 +23,7 @@ PROTECTED = re.compile(r"""
   | \(git[^)]*\)
   | (?:Ctrl|Alt|Shift)(?:\+(?:Ctrl|Alt|Shift|Enter|Tab|Esc|[A-Za-z0-9]\b))+
   | \b(?:Explorer|[Gg]it|[Cc]ommit)\w*
+  | \b(?:SVN|svn|svnserve|TortoiseSVN|Subversion)\b
   | \b(?:Ctrl|Alt|Shift|Enter|Esc|Tab|OK|MB|CR\ LF|CR|LF|TSV|CSV|HTML|CSS|PDF|PATH|UTF-8|HEAD|Markdown|Windows|Unix|Mac|Word
         |Microsoft|Edge|Google|Chrome|Chromium|Diff|diff|push|Push|Log|upstream|stage|unstage|revert|Mermaid|gantt|dateFormat)\b
   | \b\d+[dhw]\b | \bF\d{1,2}\b|\bpx\b

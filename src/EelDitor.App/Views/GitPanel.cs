@@ -29,7 +29,7 @@ public sealed record GitRow(GitEntry Entry, bool Staged)
     /// <summary>A part of the file's changes is staged and a part is not: the file is in both lists.</summary>
     public bool InPart => Entry.HasStaged && Entry.HasUnstaged;
 
-    public string Name => Path.GetFileName(Entry.RelativePath);
+    public string Name => Path.GetFileName(Entry.RelativePath) + (Entry.IsDirectory ? Path.DirectorySeparatorChar : "");
 
     public string Folder => Path.GetDirectoryName(Entry.RelativePath)?.Replace('\\', '/') ?? "";
 
@@ -45,14 +45,21 @@ public sealed record GitRow(GitEntry Entry, bool Staged)
 }
 
 /// <summary>A folder of the changed files when they are listed by folder: a click folds it (its files are hidden) or unfolds it.</summary>
-public sealed record GitFolderRow(string Path, string Display, int Depth, int Count, bool Expanded);
+public sealed record GitFolderRow(string Path, string Display, int Depth, int Count, bool Expanded)
+{
+    /// <summary>The list it is in: "u" unstaged, "s" staged; of svn's list "c" the changed files, "n" the new ones.</summary>
+    public string Group { get; init; } = "u";
+}
+
+/// <summary>The heading of a part of svn's list: the changed files, or the new ones.</summary>
+public sealed record SvnGroupRow(string Group, string Title);
 
 /// <summary>
 /// Sidebar tab with the git changes of the repository of the current file: unstaged and staged lists
 /// (click shows the change in the comparison view). Each list has the actions that belong to it above it; the commit
 /// message and Commit / Push are in the staged section.
 /// </summary>
-public sealed class GitPanel : DockPanel
+public sealed partial class GitPanel : DockPanel
 {
     /// <summary>Which unstaged files are listed: all, those git tracks (changed, deleted, in conflict), or new ones.</summary>
     internal enum UnstagedFilter { All, Changed, New }
@@ -71,7 +78,7 @@ public sealed class GitPanel : DockPanel
     /// <summary>The last items of the list of repositories: commands (by their texts' key), never the selected repository.</summary>
     internal sealed record RepositoryCommand(string Key);
 
-    internal static readonly RepositoryCommand CloneItem = new("Menu.File.Clone"), InitItem = new("Menu.File.Init");
+    internal static readonly RepositoryCommand CloneItem = new("Menu.File.Clone"), CheckoutItem = new("Menu.File.Checkout"), InitItem = new("Menu.File.Init");
     private readonly Dictionary<string, string> _commitMessages = new();
     private string? _selectedRoot;
     private GitStatus? _shownStatus;
@@ -92,8 +99,7 @@ public sealed class GitPanel : DockPanel
         AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 64, FontSize = 12,
         Watermark = Loc.T("Git.MessageWatermark"),
     };
-    private readonly ListBox _unstaged = List();
-    private readonly ListBox _staged = List();
+    private readonly ListBox _unstaged, _staged;
     private readonly TextBlock _unstagedHeader = Header();
     private readonly TextBlock _stagedHeader = Header();
     private readonly TextBlock _info = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(8, 4) };
@@ -112,13 +118,16 @@ public sealed class GitPanel : DockPanel
 
     public GitPanel()
     {
+        _unstaged = List();
+        _staged = List();
+        SetupSvnList();
         _info.Res(TextBlock.ForegroundProperty, "DimTextBrush");
         _tracking.Res(TextBlock.ForegroundProperty, "DimTextBrush");
         ToolTip.SetTip(_branch, Loc.T("Git.BranchTip"));
         _branch.Click += (_, _) => BranchMenuRequested?.Invoke(_branch);
         ToolTip.SetTip(_more, Loc.T("Git.MoreTip"));
         _more.Click += (_, _) => MoreMenuRequested?.Invoke(_more);
-        _repositories.ItemsSource = new[] { CloneItem, InitItem };
+        _repositories.ItemsSource = new[] { CloneItem, CheckoutItem, InitItem };
         _repositories.ItemTemplate = new FuncDataTemplate<object>((item, _) =>
         {
             if (item is RepositoryCommand { Key: var key })
@@ -149,7 +158,7 @@ public sealed class GitPanel : DockPanel
                     _updatingRepositories = false;
                     if (!chosen) return;
                     _repositories.IsDropDownOpen = false;
-                    (command == CloneItem ? CloneRequested : InitRequested)?.Invoke();
+                    (command == CloneItem ? CloneRequested : command == CheckoutItem ? CheckoutRequested : InitRequested)?.Invoke();
                 });
             }
         };
@@ -252,6 +261,11 @@ public sealed class GitPanel : DockPanel
     public event Action? RescanRequested;
     public event Action? CloneRequested;
     public event Action? InitRequested;
+
+    /// <summary>The history of one file or folder (a path in the repository).</summary>
+    public event Action<string>? PathLogRequested;
+    public event Action<GitRow>? BlameRequested;
+    public event Action? CheckoutRequested;
     public event Action<string>? RepositorySelected;
     public event Action<string, bool>? CommitRequested;
 
@@ -283,12 +297,15 @@ public sealed class GitPanel : DockPanel
     {
         get
         {
+            if (_svn) return _gitListsSplit;
             double upper = _body.RowDefinitions[1].Height.Value, lower = _body.RowDefinitions[5].Height.Value;
             return upper + lower > 0 ? upper / (upper + lower) : 0.5;
         }
         set
         {
             value = double.IsFinite(value) ? Math.Clamp(value, 0.1, 0.9) : 0.5;
+            _gitListsSplit = value;
+            if (_svn) return; // one list
             _body.RowDefinitions[1].Height = new GridLength(value, GridUnitType.Star);
             _body.RowDefinitions[5].Height = new GridLength(1 - value, GridUnitType.Star);
         }
@@ -336,7 +353,7 @@ public sealed class GitPanel : DockPanel
         if (!_repositoryRoots.SequenceEqual(roots))
         {
             _repositoryRoots = roots;
-            _repositories.ItemsSource = new List<object>(roots) { CloneItem, InitItem };
+            _repositories.ItemsSource = new List<object>(roots) { CloneItem, CheckoutItem, InitItem };
         }
         _repositories.SelectedItem = selected;
         ToolTip.SetTip(_repositories, selected);
@@ -350,7 +367,8 @@ public sealed class GitPanel : DockPanel
         if (_shownStatus is null && status is not null) _info.Text = "";
         _shownStatus = status;
         Root = status?.Root;
-        _body.IsVisible = _filterRow.IsVisible = status is not null;
+        ShowAsSvn(status?.IsSvn == true);
+        _body.IsVisible = status is not null;
         UpdateCommitButton();
         _push.IsEnabled = _pull.IsEnabled = _log.IsEnabled = _more.IsEnabled = status is not null;
         _branch.IsVisible = status is not null;
@@ -361,12 +379,13 @@ public sealed class GitPanel : DockPanel
             _info.Text = info ?? "";
             return;
         }
-        string tracking = status.InProgress != GitOperation.None ? Loc.T("Git.OperationInProgress", GitService.CommandOf(status.InProgress))
+        string tracking = status.IsSvn ? "r" + status.Revision
+            : status.InProgress != GitOperation.None ? Loc.T("Git.OperationInProgress", GitService.CommandOf(status.InProgress))
             : !status.HasUpstream ? Loc.T("Git.NoUpstream")
             : status.Ahead == 0 && status.Behind == 0 ? Loc.T("Git.UpToDate")
             : $"↑{status.Ahead} ↓{status.Behind}";
         // A TextBlock: an underscore in a branch name is not an access key.
-        _branch.Content = new TextBlock { Text = $"⎇ {status.Branch} ▾" };
+        _branch.Content = new TextBlock { Text = status.IsSvn ? status.Branch : $"⎇ {status.Branch} ▾", TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 170 };
         _tracking.Text = tracking;
         Fill();
         if (info is not null) _info.Text = info;
@@ -376,6 +395,7 @@ public sealed class GitPanel : DockPanel
     private void Fill()
     {
         if (_shownStatus is not { } status) return;
+        if (status.IsSvn) { FillSvn(status); return; }
         var unstaged = status.Entries.Where(e => e.HasUnstaged).Select(e => new GitRow(e, false)).ToList();
         var staged = status.Entries.Where(e => e.HasStaged).Select(e => new GitRow(e, true)).ToList();
         // With one kind only there is nothing to choose and the filter is off: it never leaves an empty list, and does not
@@ -443,7 +463,7 @@ public sealed class GitPanel : DockPanel
             foreach (var child in node.Children.OrderBy(c => c.Display, byName))
             {
                 bool expanded = !_folded.Contains(list + child.Path);
-                items.Add(new GitFolderRow(child.Path, child.Display, depth, child.Count, expanded));
+                items.Add(new GitFolderRow(child.Path, child.Display, depth, child.Count, expanded) { Group = list });
                 if (expanded) Add(child, depth + 1);
             }
             foreach (var row in node.Files.OrderBy(r => r.Name, byName)) items.Add(row with { Depth = depth });
@@ -461,9 +481,9 @@ public sealed class GitPanel : DockPanel
         public int Count => Files.Count + Children.Sum(c => c.Count);
     }
 
-    private void ToggleFolder(GitFolderRow folder, bool staged)
+    private void ToggleFolder(GitFolderRow folder)
     {
-        string key = (staged ? "s" : "u") + folder.Path;
+        string key = folder.Group + folder.Path;
         if (!_folded.Remove(key)) _folded.Add(key);
         Fill();
     }
@@ -489,7 +509,7 @@ public sealed class GitPanel : DockPanel
     }
 
     private void UpdateCommitButton() =>
-        _commit.IsEnabled = _shownStatus is { } s && (Amend || s.Entries.Any(e => e.HasStaged));
+        _commit.IsEnabled = _shownStatus is { } s && (s.IsSvn ? Chosen.Count > 0 : Amend || s.Entries.Any(e => e.HasStaged));
 
     public void SetInfo(string root, string text)
     {
@@ -535,7 +555,7 @@ public sealed class GitPanel : DockPanel
     private void RequestCommit()
     {
         if (string.IsNullOrWhiteSpace(CommitMessage)) { _message.Focus(); _info.Text = Loc.T("Git.MessageRequired"); return; }
-        if (!_commit.IsEnabled) { _info.Text = Loc.T("Git.NothingStaged"); return; }
+        if (!_commit.IsEnabled) { _info.Text = Loc.T(_svn ? "Svn.NothingChosen" : "Git.NothingStaged"); return; }
         CommitRequested?.Invoke(CommitMessage.Trim(), Amend);
     }
 
@@ -586,6 +606,11 @@ public sealed class GitPanel : DockPanel
         list.AddHandler(KeyDownEvent, (_, _) => { rightClick = false; clickedFolder = null; }, RoutingStrategies.Tunnel, handledEventsToo: true);
         list.SelectionChanged += (_, e) =>
         {
+            if (e.AddedItems.OfType<SvnGroupRow>().FirstOrDefault() is { } heading)
+            {
+                Dispatcher.UIThread.Post(() => list.SelectedItems?.Remove(heading));
+                return;
+            }
             // A folder is not a file to select: a click on it folds or unfolds it.
             if (e.AddedItems.OfType<GitFolderRow>().FirstOrDefault() is { } folder)
             {
@@ -593,7 +618,7 @@ public sealed class GitPanel : DockPanel
                 Dispatcher.UIThread.Post(() =>
                 {
                     list.SelectedItems?.Remove(folder);
-                    if (click) ToggleFolder(folder, staged);
+                    if (click) ToggleFolder(folder);
                 });
                 return;
             }
@@ -611,27 +636,41 @@ public sealed class GitPanel : DockPanel
                 var inFolder = Rows(list, all: true)
                     .Where(r => r.Folder.Equals(folder.Path, StringComparison.OrdinalIgnoreCase)
                         || r.Folder.StartsWith(folder.Path + "/", StringComparison.OrdinalIgnoreCase)).ToList();
-                if (inFolder.Count > 0)
+                if (inFolder.Count > 0 && !_svn) // svn: its box does it
                 {
                     menu.Items.Add(staged
                         ? M("Git.UnstageFolder", () => UnstageRequested?.Invoke(inFolder))
                         : M("Git.StageFolder", () => StageRequested?.Invoke(inFolder)));
-                    return;
+                    menu.Items.Add(new Separator());
                 }
+                menu.Items.Add(M("Git.FolderLog", () => PathLogRequested?.Invoke(folder.Path)));
+                return;
             }
             var rows = Rows(list);
             // An empty menu opened as a thin line, a black stroke beside the folder (user's report).
             if (rows.Count == 0) { e.Cancel = true; return; }
-            if (rows[0].Staged) menu.Items.Add(M("Git.Unstage", () => UnstageRequested?.Invoke(rows)));
+            if (_svn)
+            {
+                if (rows.All(r => r.Entry.IsUntracked)) menu.Items.Add(M("Svn.Add", () => StageRequested?.Invoke(rows)));
+                if (rows.Any(r => r.Entry.IsConflict)) menu.Items.Add(M("Svn.MarkResolved", () => ResolveRequested?.Invoke(rows.Where(r => r.Entry.IsConflict).ToList())));
+            }
+            else if (rows[0].Staged) menu.Items.Add(M("Git.Unstage", () => UnstageRequested?.Invoke(rows)));
             else menu.Items.Add(M(rows.All(r => r.Entry.IsUntracked) ? "Git.Add" : "Git.Stage", () => StageRequested?.Invoke(rows)));
             if (!rows[0].Staged && rows.Any(r => !r.Entry.IsUntracked))
                 menu.Items.Add(M("Git.Discard", () => DiscardRequested?.Invoke(rows.Where(r => !r.Entry.IsUntracked).ToList())));
-            menu.Items.Add(new Separator());
+            if (menu.Items.Count > 0) menu.Items.Add(new Separator());
             menu.Items.Add(M("Git.ShowChanges", () => ShowChangesRequested?.Invoke(rows[0])));
             // "Preview" is for a look (as a click shows a file); "Open" makes it one of the open files (user's naming:
             // "Open file" next to "Add to Open files" read as the same thing twice).
             menu.Items.Add(M("Git.PeekFile", () => RequestOpen(rows[0])));
             if (File.Exists(rows[0].Entry.FullPath)) menu.Items.Add(M("Git.OpenFile", () => RequestKeep(rows[0])));
+            if (rows is [{ Entry: { IsUntracked: false } entry } one])
+            {
+                menu.Items.Add(new Separator());
+                // A file renamed since the last commit has its history under the old name.
+                menu.Items.Add(M(entry.IsDirectory ? "Git.FolderLog" : "Git.FileRepoLog", () => PathLogRequested?.Invoke(entry.OriginalPath ?? entry.RelativePath)));
+                if (!entry.IsDirectory && File.Exists(entry.FullPath)) menu.Items.Add(M("Git.Blame", () => BlameRequested?.Invoke(one)));
+            }
             // The files themselves, from disk (an untracked file has no other way out of the list).
             var onDisk = rows.Where(r => File.Exists(r.Entry.FullPath)).ToList();
             if (onDisk.Count > 0)
@@ -657,7 +696,7 @@ public sealed class GitPanel : DockPanel
     /// row height and fonts, the file's name in the colour of its state and the state's letter on the right. A folder
     /// shows how many changed files it has (also when folded).
     /// </summary>
-    private static ListBox List()
+    private ListBox List()
     {
         var list = new ListBox
         {
@@ -683,10 +722,19 @@ public sealed class GitPanel : DockPanel
                     SetDock(arrowBox, Dock.Left);
                     SetDock(count, Dock.Right);
                     head.Children.Add(arrowBox);
+                    if (_svn) AddBox(head, f); // in the column of the files' boxes
                     head.Children.Add(count);
                     head.Children.Add(label);
                     ToolTip.SetTip(head, Shown(f.Path));
                     return head;
+                }
+                if (item is SvnGroupRow g)
+                {
+                    var title = new TextBlock { Text = g.Title, FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+                    var heading = new DockPanel { Background = Brushes.Transparent, Margin = new Thickness(0, 3, 0, 1) };
+                    AddBox(heading, g);
+                    heading.Children.Add(title);
+                    return heading;
                 }
                 if (item is not GitRow r) return new TextBlock();
                 var letter = new TextBlock
@@ -701,6 +749,7 @@ public sealed class GitPanel : DockPanel
                 var row = new DockPanel { Background = Brushes.Transparent, Margin = new Thickness(r.Depth < 0 ? 0 : r.Depth * Indent + ArrowRoom, 0, 0, 0) };
                 SetDock(letter, Dock.Right);
                 row.Children.Add(letter);
+                if (_svn) AddBox(row, r);
                 if (r.InPart)
                 {
                     // Otherwise the same file in both lists is a riddle, and a part left out of the commit a surprise.

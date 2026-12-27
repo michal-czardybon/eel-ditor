@@ -66,7 +66,7 @@ public sealed class BlameMargin : AbstractMargin
     public BlameLine? At(int lineNumber) => lineNumber >= 1 && lineNumber <= _lines.Count ? _lines[lineNumber - 1] : null;
 
     public static string Label(BlameLine line, string uncommitted) => line.Uncommitted ? uncommitted
-        : $"{line.ShortHash[..7]} {line.Date.LocalDateTime:yyyy-MM-dd} {line.Author}";
+        : $"{(line.ShortHash.Length > 7 ? line.ShortHash[..7] : line.ShortHash)} {line.Date.LocalDateTime:yyyy-MM-dd} {line.Author}";
 
     public override void Render(DrawingContext context)
     {

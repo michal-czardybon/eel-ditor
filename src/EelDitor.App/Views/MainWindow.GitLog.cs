@@ -3,6 +3,7 @@ using AvaloniaEdit.Document;
 using EelDitor.App.Documents;
 using EelDitor.App.Services;
 using EelDitor.Core.Git;
+using EelDitor.Core.Svn;
 using EelDitor.Core.Text;
 
 namespace EelDitor.App.Views;
@@ -59,7 +60,7 @@ public partial class MainWindow
     /// </summary>
     internal async Task<bool> RunRepositoryCommandAsync(Window owner, string root, string name, Func<Task<GitService.Result>> command)
     {
-        if (_files.Documents.Any(d => d.IsDirty && d.FilePath is { } path && RepositoryComparer.Equals(root, GitService.FindRoot(path)))
+        if (_files.Documents.Any(d => d.IsDirty && d.FilePath is { } path && RepositoryComparer.Equals(root, Repositories.FindRoot(path)))
             && await Dialogs.Ask(owner, "git " + name, Loc.T("Git.UnsavedBeforeCommand", name), name, Loc.T("Button.Cancel")) != 0)
             return false;
         var r = await command();
