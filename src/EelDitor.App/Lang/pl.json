@@ -846,6 +846,8 @@
   "Settings.DocumentTabs": "Pokazuj otwarte dokumenty jako zakładki nad tekstem",
   "Settings.DocumentTabsHelp": "Najnowszy dokument jest zawsze na końcu. Strzałki Wstecz i Dalej idą w tej samej kolejności, także do dokumentów, których zakładki się nie zmieściły.",
   "Menu.View.Tabs": "Zakładki dokumentów",
+  "Menu.View.FileSizes": "Rozmiary otwartych plików",
+  "Menu.View.ChangedLines": "Liczba zmienionych linii w Git/SVN",
   "Nav.ShowTabs": "Pokaż zakładki",
   "Nav.HideTabs": "Ukryj zakładki",
   "Menu.View.SplitDirectionTip": "Zmienia położenie drugiego widoku: dodatkowego podglądu albo podglądu HTML.",

@@ -401,17 +401,15 @@ public partial class MainWindow
         foreach (var g in _files.AllGroups())
         {
             var st = g.Directory.Length == 0 ? null : StatusFor(Path.Combine(g.Directory, "x"));
-            // Show the branch once per repository: on the top-most group inside it.
+            // The repository's sign once: on the top-most group inside it.
             if (st is not null && g.Parent is { } parent && StatusFor(Path.Combine(parent.Directory, "x"))?.Root == st.Root)
             {
                 g.IsRepository = false;
-                g.Badge = "";
-                g.BadgeTooltip = null;
+                g.RepositoryInfo = null;
                 continue;
             }
             g.IsRepository = st is not null;
-            g.Badge = st is null ? "" : st.ChangeCount > 0 ? $"{st.Branch} · {st.ChangeCount}" : st.Branch;
-            g.BadgeTooltip = st is null ? null : Loc.T("Git.BadgeTooltip", st.Root, st.Branch, st.ChangeCount);
+            g.RepositoryInfo = st is null ? null : Loc.T("Git.BadgeTooltip", st.Root, st.Branch, st.ChangeCount);
         }
         UpdateGitPanel();
         UpdateConflictBar();

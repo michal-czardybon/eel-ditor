@@ -253,7 +253,7 @@ public partial class MainWindow
         editor.TextArea.TextView.ElementGenerators.Add(cellLayout);
         // Ctrl+click on a link (and its tooltip) works in the cell being edited too.
         var fromDocument = _active;
-        cellView.LinkActivated += url => { if (fromDocument is not null) _ = OpenLinkAsync(url, fromDocument); };
+        cellView.LinkActivated += url => { if (fromDocument is not null) OpenLinkAsync(url, fromDocument).Watch(); };
 
         // Problems (a change that would break the row) go to the status bar; in text mode also under the editor.
         var error = new TextBlock { FontSize = 12, Margin = new Thickness(4, 3, 4, 1), TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = Math.Max(width, 300), IsVisible = false }
@@ -559,7 +559,7 @@ public partial class MainWindow
                 case Key.I when ctrl && !shift: MarkdownCommands.ToggleStyle(editor, cellView, "*", MdStyle.Italic); e.Handled = true; break;
                 case Key.X when ctrl && shift: MarkdownCommands.ToggleStyle(editor, cellView, "~~", MdStyle.Strike); e.Handled = true; break;
                 case Key.A when ctrl && shift: MarkdownCommands.ToggleStyle(editor, cellView, "==", MdStyle.Highlight); e.Handled = true; break;
-                case Key.D8 when ctrl && shift: ToggleAllCharacters(); e.Handled = true; break;
+                case Key.D8 or Key.CapsLock when ctrl && shift: ToggleAllCharacters(); e.Handled = true; break;
                 case Key.OemTilde when ctrl: MarkdownCommands.ToggleStyle(editor, cellView, "`", MdStyle.Code); e.Handled = true; break;
                 case Key.Left when plain:
                 case Key.Right when plain:

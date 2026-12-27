@@ -846,6 +846,8 @@
   "Settings.DocumentTabs": "Pokazyvaj otvorjene dokumenty kako karty nad tekstom",
   "Settings.DocumentTabsHelp": "Najnovějši dokument jest vsegda poslědnji. Nazad i Naprěd idut po tom samom poredku, takože k dokumentam bez vidimoj karty.",
   "Menu.View.Tabs": "Karty dokumentov",
+  "Menu.View.FileSizes": "Veličina otvorjenyh fajlov",
+  "Menu.View.ChangedLines": "Izměnjene redky v Git/SVN",
   "Nav.ShowTabs": "Pokaži karty",
   "Nav.HideTabs": "Ukryj karty",
   "Menu.View.SplitDirectionTip": "Měnjaje položenje drugogo pogleda: dodatnogo pogleda ili podgleda HTML.",

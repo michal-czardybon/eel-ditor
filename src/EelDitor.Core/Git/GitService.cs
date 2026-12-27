@@ -668,6 +668,25 @@ public static partial class GitService
     /// </summary>
     internal static List<GitCommitFile> WithLineCounts(List<GitCommitFile> files, string numstat)
     {
+        var counts = ParseNumstat(numstat);
+        return [.. files.Select(f => counts.TryGetValue(f.Path, out var c)
+            ? f with { Insertions = c.Added, Deletions = c.Removed, Binary = c.Added is null && c.Removed is null } : f)];
+    }
+
+    /// <summary>Lines added and removed in the changed files: in the index, or in the work tree against the index.</summary>
+    internal static async Task<Dictionary<string, LineCount>> LineCountsAsync(string root, bool staged, CancellationToken ct)
+    {
+        string[] cached = staged ? ["--cached"] : [];
+        var r = await Run(root, ["diff", .. cached, "--numstat", "-z", "-M", "--no-ext-diff", "--ignore-submodules=untracked", "--"], ct).ConfigureAwait(false);
+        var counts = new Dictionary<string, LineCount>(StringComparer.Ordinal);
+        if (r.ExitCode != 0) return counts;
+        foreach (var (path, c) in ParseNumstat(Encoding.UTF8.GetString(r.Output)))
+            if (c is ({ } added, { } removed)) counts[path] = new LineCount(added, removed);
+        return counts;
+    }
+
+    private static Dictionary<string, (int? Added, int? Removed)> ParseNumstat(string numstat)
+    {
         var counts = new Dictionary<string, (int? Added, int? Removed)>(StringComparer.Ordinal);
         var fields = numstat.Split('\0');
         for (int i = 0; i < fields.Length; i++)
@@ -678,8 +697,7 @@ public static partial class GitService
             if (path.Length == 0 && i + 2 < fields.Length) { path = fields[i + 2]; i += 2; }  // a rename: old, new
             counts[path] = (int.TryParse(parts[0], out int a) ? a : null, int.TryParse(parts[1], out int d) ? d : null);
         }
-        return [.. files.Select(f => counts.TryGetValue(f.Path, out var c)
-            ? f with { Insertions = c.Added, Deletions = c.Removed, Binary = c.Added is null && c.Removed is null } : f)];
+        return counts;
     }
 
     /// <summary>" 3 files changed, 10 insertions(+), 2 deletions(-)" (git prints it in English with LC_ALL=C).</summary>

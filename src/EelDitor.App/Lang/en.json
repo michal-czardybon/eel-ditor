@@ -846,6 +846,8 @@
   "Settings.DocumentTabs": "Show open documents as tabs above the text",
   "Settings.DocumentTabsHelp": "The newest document is always last. Back and Forward go in the same order, also to documents whose tabs do not fit.",
   "Menu.View.Tabs": "Document tabs",
+  "Menu.View.FileSizes": "Sizes of open files",
+  "Menu.View.ChangedLines": "Changed line counts in Git/SVN",
   "Nav.ShowTabs": "Show tabs",
   "Nav.HideTabs": "Hide tabs",
   "Menu.View.SplitDirectionTip": "Moves the second view: the secondary pane or the HTML preview.",

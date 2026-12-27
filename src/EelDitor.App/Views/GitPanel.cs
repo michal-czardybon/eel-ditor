@@ -367,6 +367,7 @@ public sealed partial class GitPanel : DockPanel
         if (_shownStatus is null && status is not null) _info.Text = "";
         _shownStatus = status;
         Root = status?.Root;
+        if (_linesRoot != Root) { _lines = null; _linesRoot = null; }
         ShowAsSvn(status?.IsSvn == true);
         _body.IsVisible = status is not null;
         UpdateCommitButton();
@@ -389,6 +390,34 @@ public sealed partial class GitPanel : DockPanel
         _tracking.Text = tracking;
         Fill();
         if (info is not null) _info.Text = info;
+    }
+
+    private LineCounts? _lines;
+    private string? _linesRoot;
+
+    /// <summary>
+    /// The lines added and removed in the files of the lists (null: not shown). They come after the list: the rows stay, only their
+    /// numbers change. The ones before stay until then, or they would blink with every change on the disk.
+    /// </summary>
+    public void ShowLines(string? root, LineCounts? lines)
+    {
+        if (lines is not null && root != Root) return;
+        (_linesRoot, _lines) = (root, lines);
+        foreach (var list in new[] { _unstaged, _staged })
+            foreach (var cell in list.GetVisualDescendants().OfType<TextBlock>())
+                if (cell is { Name: LinesCell, Tag: GitRow row }) SetLines(cell, row);
+    }
+
+    private const string LinesCell = "Lines";
+
+    private void SetLines(TextBlock cell, GitRow row)
+    {
+        cell.Inlines!.Clear();
+        var count = _lines?.Of(row.Entry, row.Staged) ?? default;
+        if (count.Added > 0) cell.Inlines.Add(new Avalonia.Controls.Documents.Run("+" + count.Added).Res(Avalonia.Controls.Documents.TextElement.ForegroundProperty, "GitAddedBrush"));
+        if (count is { Added: > 0, Removed: > 0 }) cell.Inlines.Add(new Avalonia.Controls.Documents.Run(" "));
+        if (count.Removed > 0) cell.Inlines.Add(new Avalonia.Controls.Documents.Run("−" + count.Removed).Res(Avalonia.Controls.Documents.TextElement.ForegroundProperty, "GitDeletedBrush"));
+        cell.IsVisible = count != default;
     }
 
     /// <summary>Fills both lists from the shown status, as <see cref="ListMode"/> says.</summary>
@@ -750,6 +779,10 @@ public sealed partial class GitPanel : DockPanel
                 SetDock(letter, Dock.Right);
                 row.Children.Add(letter);
                 if (_svn) AddBox(row, r);
+                var lines = new TextBlock { Name = LinesCell, Tag = r, FontSize = 11, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                SetLines(lines, r);
+                SetDock(lines, Dock.Right);
+                row.Children.Add(lines);
                 if (r.InPart)
                 {
                     // Otherwise the same file in both lists is a riddle, and a part left out of the commit a surprise.

@@ -39,6 +39,7 @@ public partial class MainWindow
     private void SetupSidebar()
     {
         SetupFileListModes();
+        EditorDocument.ShowSizes = _settings.ShowFileSizes;
         _documentMap = new DocumentMap(Editor);
         _documentMap.ApplyPalette(Palette);
         MapHost.Child = _documentMap;
@@ -170,9 +171,46 @@ public partial class MainWindow
             return;
         }
         bool scanned = _gitScans.TryGetValue(root, out int scan);
-        if (_gitStatus.TryGetValue(root, out var status)) _gitPanel.Show(status);
+        if (_gitStatus.TryGetValue(root, out var status))
+        {
+            _gitPanel.Show(status);
+            ReadLineCountsAsync(status).Watch();
+        }
         else _gitPanel.Show(null, rescan || !scanned || scan != 0 ? Loc.T("Git.LogLoading") : _svnErrors.GetValueOrDefault(root) ?? Loc.T("Git.Failed"));
         if (rescan || !scanned) RefreshGitAsync(root).Watch();
+    }
+
+    private GitStatus? _countedStatus;
+    private CancellationTokenSource? _counting;
+
+    /// <summary>The lines added and removed in the files listed: read after the list is shown, as it can take longer.</summary>
+    private async Task ReadLineCountsAsync(GitStatus status)
+    {
+        if (ReferenceEquals(_countedStatus, status) || !_settings.ShowChangedLines) return;
+        _countedStatus = status;
+        _counting?.Cancel();
+        var cts = _counting = new CancellationTokenSource();
+        LineCounts counts;
+        try { counts = await LineCounts.ReadAsync(status, cts.Token); }
+        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception) { return; }
+        if (!cts.IsCancellationRequested) _gitPanel?.ShowLines(status.Root, counts);
+    }
+
+    private void ToggleFileSizes()
+    {
+        _settings.ShowFileSizes = EditorDocument.ShowSizes = !_settings.ShowFileSizes;
+        foreach (var d in _files.Documents) d.SizeTextChanged();
+        RefreshCommandStates();
+    }
+
+    private void ToggleChangedLines()
+    {
+        _settings.ShowChangedLines = !_settings.ShowChangedLines;
+        _countedStatus = null;
+        _counting?.Cancel();
+        _gitPanel?.ShowLines(null, null);
+        UpdateGitPanel();
+        RefreshCommandStates();
     }
 
     // ---------------------------------------------------------------- operations

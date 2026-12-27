@@ -51,6 +51,46 @@ public class GitTabTests
     }
 
     [AvaloniaFact]
+    public async Task TheLists_ShowSizesAndChangedLines_AndTheBranchIsInTheTooltip()
+    {
+        string root = await Repository();
+        File.WriteAllText(Path.Combine(root, "a.txt"), "one\ntwo\nthree\n"); // two lines more
+        await Git(root, "add", "b.txt"); // one line replaced, staged
+        File.WriteAllText(Path.Combine(root, "new.txt"), "x\ny");
+        var w = Open(new AppSettings(), Path.Combine(root, "a.txt"));
+        string Lines(string name) => string.Concat(((Border)w.GitTab.Content!).GetVisualDescendants().OfType<TextBlock>()
+            .Where(t => t is { Name: "Lines", IsVisible: true, Tag: GitRow r } && r.Name == name).SelectMany(t => t.Inlines!)
+            .Select(i => ((Avalonia.Controls.Documents.Run)i).Text));
+        Until(() => Lines("a.txt") == "+2" && Lines("b.txt") == "+1 −1" && Lines("new.txt") == "+2");
+
+        var doc = ((OpenFilesModel)w.DataContext!).Documents.Single();
+        Assert.Equal("14 B", doc.SizeText);
+        w.SideTabs.SelectedIndex = 0;
+        Pump();
+        var texts = w.SideTabs.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "").ToList();
+        Assert.Contains("14 B", texts);
+        Assert.DoesNotContain(texts, t => t.Contains("main ·"));
+        var group = ((OpenFilesModel)w.DataContext!).AllGroups().First();
+        Assert.True(group.IsRepository);
+        Assert.Contains("main", group.Tooltip);
+
+        // Each is turned off by itself.
+        w.RunCommand("view.fileSizes");
+        Assert.Equal("", doc.SizeText);
+        w.SideTabs.SelectedItem = w.GitTab;
+        Until(() => Lines("a.txt") == "+2");
+        w.RunCommand("view.changedLines");
+        Pump();
+        Assert.Equal("", Lines("a.txt"));
+        w.RunCommand("view.fileSizes");
+        Assert.Equal("14 B", doc.SizeText);
+        Assert.Equal("", Lines("a.txt"));
+        w.RunCommand("view.changedLines");
+        Until(() => Lines("a.txt") == "+2");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task TheLogClosedWhileItIsRead_IsNoError()
     {
         string root = await Repository();
@@ -72,6 +112,15 @@ public class GitTabTests
         finally { Dispatcher.UIThread.UnhandledException -= Handler; }
         w.Close();
     }
+
+    [Theory]
+    [InlineData(0, "0 B")]
+    [InlineData(1023, "1023 B")]
+    [InlineData(1024, "1 KB")]
+    [InlineData(120 * 1024, "120 KB")]
+    [InlineData(1023 * 1024, "1 MB")]
+    [InlineData(50L * 1024 * 1024 * 1024, "50 GB")]
+    public void Sizes_AreShort(long bytes, string text) => Assert.Equal(text, EditorDocument.FormatSize(bytes));
 
     private static void Until(Func<bool> done, int seconds = 30)
     {

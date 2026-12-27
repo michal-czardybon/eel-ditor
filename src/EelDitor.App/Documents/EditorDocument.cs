@@ -153,7 +153,28 @@ public sealed partial class EditorDocument : ObservableObject
 
     public DateTime LastWriteTimeUtc { get; set; }
 
-    public long FileSize { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SizeText))]
+    private long _fileSize;
+
+    /// <summary>Whether the list of open files shows sizes (one setting for all).</summary>
+    internal static bool ShowSizes { get; set; } = true;
+
+    /// <summary>The size of the file on the disk, for the list; empty for a document without a file.</summary>
+    public string SizeText => ShowSizes && FilePath is not null ? FormatSize(FileSize) : "";
+
+    internal void SizeTextChanged() => OnPropertyChanged(nameof(SizeText));
+
+    /// <summary>"512 B", "3.4 KB", "120 KB", "1.2 MB" (a KB has 1024 bytes, as in Explorer).</summary>
+    internal static string FormatSize(long bytes)
+    {
+        if (bytes < 1024) return bytes + " B";
+        double size = bytes;
+        string[] units = ["KB", "MB", "GB", "TB"];
+        int unit = -1;
+        do { size /= 1024; unit++; } while (size >= 999.5 && unit < units.Length - 1);
+        return size.ToString(size < 9.95 ? "0.#" : "0") + " " + units[unit];
+    }
 
     /// <summary>Hash of the bytes we last read or wrote, to ignore our own writes in the file watcher.</summary>
     public string? LastKnownHash { get; set; }

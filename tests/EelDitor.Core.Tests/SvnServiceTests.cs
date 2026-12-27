@@ -86,6 +86,28 @@ public class SvnServiceTests
     }
 
     [Fact]
+    public async Task ChangedLines_AreCountedForEachFile()
+    {
+        if (!Available) return;
+        var (root, _) = await CheckedOut();
+        foreach (string name in new[] { "żółw.txt", "gone.txt", "sub/b.txt" }) Write(root, name, "1\n-- 2\n3\n");
+        await Commit(root, "start");
+        Write(root, "żółw.txt", "1\n3\n++ 4\n5"); // the removed line is written "--- 2", an added one "+++ 4"
+        File.Delete(Path.Combine(root, "gone.txt"));
+        Write(root, "sub/b.txt", "1\n-- 2\n3\n4\n");
+        Write(root, "new.txt", "a\nb\n");
+        File.WriteAllBytes(Path.Combine(root, "new.bin"), new byte[100]);
+        var status = await Status(root);
+        var counts = await LineCounts.ReadAsync(status);
+        LineCount? Of(string path) => counts.Of(status.Entries.Single(e => e.RelativePath == path), staged: false);
+        Assert.Equal(new LineCount(2, 1), Of("żółw.txt"));
+        Assert.Equal(new LineCount(1, 0), Of("sub/b.txt"));
+        Assert.Equal(new LineCount(2, 0), Of("new.txt"));
+        Assert.Null(Of("new.bin"));
+        Assert.Null(Of("gone.txt")); // missing, not deleted with svn: it has no diff
+    }
+
+    [Fact]
     public async Task OnlyTheChosenFiles_AreCommitted_WithWhatTheyNeed()
     {
         if (!Available) return;

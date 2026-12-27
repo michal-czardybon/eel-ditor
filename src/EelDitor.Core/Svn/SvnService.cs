@@ -78,6 +78,19 @@ public static partial class SvnService
         }, null);
     }
 
+    /// <summary>Lines added and removed in the changed files (from svn's diff, made without the server).</summary>
+    internal static async Task<Dictionary<string, LineCount>> LineCountsAsync(GitStatus status, CancellationToken ct)
+    {
+        var known = status.Entries.Where(e => !e.IsUntracked && !e.OnlyProperties).Select(e => e.RelativePath).ToHashSet(StringComparer.Ordinal);
+        if (known.Count == 0) return [];
+        var r = await Run(status.Root, ["diff", "--internal-diff"], ct).ConfigureAwait(false);
+        // The names are in the encoding of the system's language, or of its console: the one that gives a known name is right.
+        Text.TextEncoding.EnsureInitialized();
+        Encoding[] encodings = [Encoding.UTF8, Encoding.GetEncoding(SvnText.Locale.CodePage),
+            Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage is > 0 and var oem ? oem : 437)];
+        return LineCounts.OfDiff(r.Output, name => encodings.Select(e => e.GetString(name).Replace('\\', '/')).FirstOrDefault(known.Contains));
+    }
+
     private static List<GitEntry> Entries(string root, XDocument xml)
     {
         var entries = new List<GitEntry>();

@@ -38,6 +38,10 @@ public sealed class AppSettings
     public bool TypeToEditTableCell { get; set; }
     /// <summary>The documents shown lately as tabs above the text. Off by default: the list of files is made for many files.</summary>
     public bool ShowDocumentTabs { get; set; }
+    /// <summary>The size of each file in the list of open files.</summary>
+    public bool ShowFileSizes { get; set; } = true;
+    /// <summary>The lines added and removed in each file of the Git/SVN tab.</summary>
+    public bool ShowChangedLines { get; set; } = true;
     public bool DiffSyncScroll { get; set; } = true;
 
     /// <summary>How large images in Markdown are drawn (View → Images).</summary>

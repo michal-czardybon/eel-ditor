@@ -275,8 +275,13 @@ test builds away from the running app's folder.
 - Files grouped by directory; nested directories are nested in the tree. Group names are shortened from the left by
   **whole folders** (`…\src\EelDitor.Core\Git`, never cut mid-name); full path in a one-line tooltip.
 - Filter box, Ctrl+Tab in most-recently-used order (commit on Ctrl release), Ctrl+Shift+O quick open.
-- Git status per file (M, A, U untracked, D, C conflict) as a coloured letter, VS Code style; a group shows branch and
-  change count. On the hovered row a ✕ takes the letter's place and closes that file (unsaved changes are asked about).
+- Git status per file (M, A, U untracked, D, C conflict) as a coloured letter, VS Code style. The sign ⎇ marks a folder
+  in a repository, whose branch and number of changed files are in the folder's tooltip. **Why:** they stood beside the folder's name ("main · 3"),
+  which said nothing by itself, and a long branch name took the room of the path (user's feedback).
+- **Numbers in the lists** (on by default; user's request): the size on the disk of each open
+  file, and the lines added and removed (+12 −3) in each file of the Git/SVN tab. Each has its own item in the View menu (user's decision; it was one for both). The lines are counted after the list is
+  shown, since a diff of everything can take longer than the status; a new file up to 2 MB has all its lines added.
+- On the hovered row a ✕ takes the letter's place and closes that file (unsaved changes are asked about).
 - Session (open files, caret positions) and recent files are restored at start; window position is remembered (so a
   window snapped to half the screen comes back there). **The file the user opens comes first**: a file from Explorer
   (or, without one, the session's active file) is read with its backup and shown before the session's other files,
@@ -1390,7 +1395,8 @@ diff-friendly mode.
 - **The list of shortcuts (F1) takes its groups from the menus** (`CommandsByMenu`), not from the commands' ids. **Why:** a
   guess from the id put Back, Forward, Alt+Q and the conflict keys under Help. A command with a shortcut must be in a menu.
 - **A digit's key is written D8**, not 8: the key gesture parser reads a bare number as a key's number (8 is CapsLock), so
-  "Ctrl+Shift+8" was Ctrl+Shift+CapsLock. That one stays as a second shortcut (the user likes it).
+  "Ctrl+Shift+8" was Ctrl+Shift+CapsLock. Both work, and Ctrl+Shift+CapsLock is the one shown in
+  the tooltip and the menu (user's decision; on a Mac only the 8).
 - **The split's direction is on the toolbar** (user's request): one button whose icon shows how the window is divided now;
   a click changes it. It can be used only while there is a second view (the secondary pane or the HTML preview). A
   comparison is always side by side.

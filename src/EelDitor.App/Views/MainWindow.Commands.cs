@@ -464,7 +464,8 @@ public partial class MainWindow
             isChecked: () => CanToggleWrap && (_active is { IsLarge: false } && _markdown is not { Csv: not null } ? Editor.WordWrap : _settings.WordWrap), tooltipKey: "Menu.View.WordWrapTip");
         Add("view.whitespace", "Menu.View.ShowWhitespace", () => SetWhitespace(!ShowsSpaces, ShowsEndOfLine), null, () => true, () => ShowsSpaces);
         Add("view.eol", "Menu.View.ShowEol", () => SetWhitespace(ShowsSpaces, !ShowsEndOfLine), null, () => true, () => ShowsEndOfLine);
-        Add("view.allChars", "Menu.View.ShowAll", ToggleAllCharacters, ["Ctrl+Shift+D8", "Ctrl+Shift+CapsLock"], () => _active is not null || _diffView is not null,
+        // The first one is shown in the menu and the tooltip. A Mac's Caps Lock is no key to press with others.
+        Add("view.allChars", "Menu.View.ShowAll", ToggleAllCharacters, Shortcuts.IsMac ? ["Ctrl+Shift+D8"] : ["Ctrl+Shift+CapsLock", "Ctrl+Shift+D8"], () => _active is not null || _diffView is not null,
             isChecked: () => ShowsSpaces && ShowsEndOfLine);
         Add("view.lineNumbers", "Menu.View.LineNumbers", ToggleLineNumbers, null, isChecked: () => Editor.ShowLineNumbers);
         Add("view.currentLine", "Menu.View.CurrentLine", ToggleCurrentLine, null, isChecked: () => _settings.HighlightCurrentLine);
@@ -564,6 +565,8 @@ public partial class MainWindow
         Add("view.secondary", "Menu.View.Secondary", ToggleSecondaryPane, null, () => _active is not null,
             isChecked: () => _secondaryEditor is not null);
         Add("view.swapPanes", "Menu.View.SwapPanes", SwapSplitEditors, null, () => _secondaryEditor is not null && _active is not null);
+        Add("view.fileSizes", "Menu.View.FileSizes", ToggleFileSizes, isChecked: () => _settings.ShowFileSizes);
+        Add("view.changedLines", "Menu.View.ChangedLines", ToggleChangedLines, isChecked: () => _settings.ShowChangedLines);
         Add("view.tabs", "Menu.View.Tabs", ToggleDocumentTabs, isChecked: () => _settings.ShowDocumentTabs);
         Add("view.splitDirection", "Menu.View.SplitDirection", () => SetSplitStacked(!_settings.SplitStacked), null, () => SplitVisible,
             tooltipKey: "Menu.View.SplitDirectionTip");
@@ -767,7 +770,7 @@ public partial class MainWindow
             Item("view.wrap"), Item("md.raw"), Item("view.hex"), Sep(),
             Item("view.whitespace"), Item("view.eol"), Item("view.allChars"), Sep(),
             Item("view.lineNumbers"), Item("view.currentLine"), Sep(),
-            Item("view.sidebar"), Item("view.filesPanel"), Item("view.gitPanel"), Item("view.map"), Item("view.outline"), Item("view.tabs"), Item("view.preview"),
+            Item("view.sidebar"), Item("view.filesPanel"), Item("view.gitPanel"), Item("view.map"), Item("view.outline"), Item("view.tabs"), Item("view.fileSizes"), Item("view.changedLines"), Item("view.preview"),
             Item("view.secondary"), Item("view.swapPanes"),
             Sub("Menu.View.SplitDirection", Item("view.splitAcross"), Item("view.splitStacked")),
             Sub("Menu.View.Images", Item("view.imagesLarge"), Item("view.imagesMedium"), Item("view.imagesSmall"), Item("view.imagesThumbnail")),

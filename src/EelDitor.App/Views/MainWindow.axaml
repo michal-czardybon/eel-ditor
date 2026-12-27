@@ -89,7 +89,7 @@
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled">
               <TreeView.DataTemplates>
                 <TreeDataTemplate DataType="doc:FileGroup" ItemsSource="{Binding Items}">
-                  <Grid ColumnDefinitions="Auto,*,Auto" Background="Transparent">
+                  <Grid ColumnDefinitions="Auto,*" Background="Transparent">
                     <ToolTip.Tip>
                       <TextBlock Text="{Binding Tooltip}" TextWrapping="NoWrap" />
                     </ToolTip.Tip>
@@ -97,13 +97,10 @@
                                Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center" />
                     <views:PathTextBlock Grid.Column="1" FullPath="{Binding Display}" FontSize="12" Foreground="{DynamicResource DimTextBrush}"
                                          VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="2" Text="{Binding Badge}" FontSize="11" Margin="6,0,4,0"
-                               Foreground="{DynamicResource DimTextBrush}" VerticalAlignment="Center"
-                               ToolTip.Tip="{Binding BadgeTooltip}" />
                   </Grid>
                 </TreeDataTemplate>
                 <DataTemplate DataType="doc:EditorDocument">
-                  <Grid ColumnDefinitions="*,Auto,Auto" Background="Transparent" Classes="fileRow"
+                  <Grid ColumnDefinitions="*,Auto,Auto,Auto" Background="Transparent" Classes="fileRow"
                         Classes.selectedRow="{Binding $parent[TreeViewItem].IsSelected}">
                     <ToolTip.Tip>
                       <TextBlock Text="{Binding Tooltip}" TextWrapping="NoWrap" />
@@ -112,11 +109,13 @@
                                Classes.active="{Binding IsActive}"
                                Classes.gitModified="{Binding GitModified}" Classes.gitAdded="{Binding GitAdded}"
                                Classes.gitDeleted="{Binding GitDeleted}" Classes.gitConflict="{Binding GitConflict}" />
-                    <PathIcon Grid.Column="1" Classes="filePin" Data="{StaticResource IconPin}" IsVisible="{Binding Pinned}"
+                    <TextBlock Grid.Column="1" Classes="fileSize" Text="{Binding SizeText}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource DimTextBrush}" />
+                    <PathIcon Grid.Column="2" Classes="filePin" Data="{StaticResource IconPin}" IsVisible="{Binding Pinned}"
                               Width="12" Height="12" Margin="5,0,0,0" VerticalAlignment="Center"
                               Foreground="{DynamicResource IconAmberBrush}" ToolTip.Tip="{loc:T Panel.PinnedTip}" />
                     <!-- The git status letter; on hover a close button takes its place. -->
-                    <Panel Grid.Column="2" MinWidth="22">
+                    <Panel Grid.Column="3" MinWidth="22">
                       <TextBlock Classes="gitBadge" Text="{Binding GitBadge}" FontSize="11" FontWeight="SemiBold" Margin="6,0,6,0"
                                  VerticalAlignment="Center" HorizontalAlignment="Center"
                                  Classes.gitModified="{Binding GitModified}" Classes.gitAdded="{Binding GitAdded}"

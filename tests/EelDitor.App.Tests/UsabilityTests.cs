@@ -37,6 +37,8 @@ public class UsabilityTests
             Dispatcher.UIThread.RunJobs();
             Assert.NotEqual(before, w.IsCommandChecked("view.allChars"));
         }
+        // The one shown in the menu and the tooltip (user's choice).
+        Assert.Equal("Ctrl+Shift+CapsLock", w.CommandGestures().Single(c => c.Key == "view.allChars").Value[0]);
         w.Close();
     }
 

@@ -37,18 +37,15 @@ public sealed partial class FileGroup : ObservableObject
     [ObservableProperty]
     private bool _isExpanded = true;
 
-    /// <summary>Repository info shown next to the directory (branch, change count).</summary>
+    /// <summary>The repository it is in: its branch and the number of changed files (for the tooltip).</summary>
     [ObservableProperty]
-    private string _badge = "";
-
-    /// <summary>Explains the badge ("git repository, branch main, 3 changed files").</summary>
-    [ObservableProperty]
-    private string? _badgeTooltip;
+    [NotifyPropertyChangedFor(nameof(Tooltip))]
+    private string? _repositoryInfo;
 
     [ObservableProperty]
     private bool _isRepository;
 
-    public string Tooltip => string.IsNullOrEmpty(Directory) ? Display : Directory;
+    public string Tooltip => (string.IsNullOrEmpty(Directory) ? Display : Directory) + (RepositoryInfo is null ? "" : Environment.NewLine + RepositoryInfo);
 }
 
 /// <summary>How the open-files panel lists the files.</summary>
