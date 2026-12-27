@@ -1095,6 +1095,11 @@ diff-friendly mode.
   installed) nor for a PuTTY key (ssh and its agent have the keys). The git console
   shows the command; the new folder opens in a window of its own, as "Open folder" does. That window's Git tab shows the folder's
   repository before any file is open.
+- **Unstaged files: All / Changed / New** (user's request), options under the header, with the counts of both kinds. **Why a filter and not a third
+  list:** the sidebar has no height for three. The traps of a filter: the counts always tell of the hidden files; "Stage all" becomes "Stage
+  new" / "Stage changed" and takes only the listed ones; the options are shown only when there are both kinds, otherwise the filter is off (never an
+  empty list); it is not remembered between runs or repositories.
+- **Clone and Create git repository in the list of repositories have the colour of links**: they read as two more repositories (user's report).
 - **Git panel toolbars**, one per section: Rescan, Stage, Pull, Log, … above the unstaged list; Unstage, Commit, Push,
   Console under the "staged" header, followed by the commit message. **Why:** one row of seven buttons usually wrapped,
   and the split shows what each button acts on. Git's commands keep git's English names in

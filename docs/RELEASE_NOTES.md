@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- **NEW:** The unstaged files in the Git tab can be narrowed to the changed or the new ones, with the number of each. "Stage all" then takes only the files listed.
+- **CHANGED:** "Clone repository" and "Create git repository" stand out in the list of repositories.
+
 ## 1.4.0
 
 - **CHANGED:** Document tabs: every open file has its tab, and the tabs come back in the same order after a restart. Closing the last tab closes the last open file; before, a file without a tab could take its place.

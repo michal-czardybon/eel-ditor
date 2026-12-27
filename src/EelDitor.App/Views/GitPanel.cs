@@ -54,6 +54,13 @@ public sealed record GitFolderRow(string Path, string Display, int Depth, int Co
 /// </summary>
 public sealed class GitPanel : DockPanel
 {
+    /// <summary>Which unstaged files are listed: all, those git tracks (changed, deleted, in conflict), or new ones.</summary>
+    internal enum UnstagedFilter { All, Changed, New }
+
+    private readonly List<(RadioButton Button, UnstagedFilter Filter)> _filterButtons = [];
+    private UnstagedFilter _filter;
+    private Control _filterRow = null!;
+    private Button _stageAll = null!;
     private readonly ComboBox _repositories = new()
     {
         Name = "GitRepositories", PlaceholderText = Loc.T("Git.NoRepository"),
@@ -116,7 +123,8 @@ public sealed class GitPanel : DockPanel
         {
             if (item is RepositoryCommand { Key: var key })
             {
-                var command = new TextBlock { Text = Loc.T(key) };
+                // In the colour of links: a command, not one more repository.
+                var command = new TextBlock { Text = Loc.T(key) }.Res(TextBlock.ForegroundProperty, "AccentTextBrush");
                 ToolTip.SetTip(command, Loc.T(key + "Tip"));
                 if (!ReferenceEquals(item, CloneItem)) return command;
                 return new Border { Child = command, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 6, 0, 0) }.Res(Border.BorderBrushProperty, "BorderSubtleBrush");
@@ -209,7 +217,15 @@ public sealed class GitPanel : DockPanel
         // Unstaged header and list; a splitter (the two lists share the height as the user drags it); staged header,
         // its actions with the commit message, and list.
         _body = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto,Auto,*") };
-        AddSection(0, _unstagedHeader, "Git.StageAll", () => StageRequested?.Invoke(Rows(_unstaged, all: true)), _unstaged);
+        foreach (var filter in Enum.GetValues<UnstagedFilter>())
+        {
+            var option = new RadioButton { Name = "Filter" + filter };
+            ToolTip.SetTip(option, Loc.T($"Git.Filter{filter}Tip"));
+            option.Click += (_, _) => { _filter = filter; Fill(); };
+            _filterButtons.Add((option, filter));
+        }
+        _filterRow = OptionBar.Row(_filterButtons.Select(x => x.Button).ToList(), new WrapPanel());
+        _stageAll = AddSection(0, _unstagedHeader, "Git.StageAll", () => StageRequested?.Invoke(Rows(_unstaged, all: true)), _unstaged, filter: _filterRow);
         // Seen as the other splitters of the window are (a transparent one could not be found).
         ListsSplitter = new GridSplitter
         {
@@ -311,6 +327,7 @@ public sealed class GitPanel : DockPanel
             _selectedRoot = selected;
             CommitMessage = selected is null ? "" : _commitMessages.GetValueOrDefault(selected, "");
             _info.Text = "";
+            _filter = UnstagedFilter.All;
         }
         _updatingRepositories = true;
         if (!_repositoryRoots.SequenceEqual(roots))
@@ -358,6 +375,23 @@ public sealed class GitPanel : DockPanel
         if (_shownStatus is not { } status) return;
         var unstaged = status.Entries.Where(e => e.HasUnstaged).Select(e => new GitRow(e, false)).ToList();
         var staged = status.Entries.Where(e => e.HasStaged).Select(e => new GitRow(e, true)).ToList();
+        // The options are there only while there are both kinds. Then the filter is off as well: it never leaves an empty list, and
+        // does not hide files by itself when the other kind comes back.
+        int created = unstaged.Count(r => r.Entry.IsUntracked), all = unstaged.Count;
+        _filterRow.IsVisible = created > 0 && created < all;
+        if (!_filterRow.IsVisible) _filter = UnstagedFilter.All;
+        foreach (var (button, filter) in _filterButtons)
+        {
+            button.IsChecked = filter == _filter;
+            button.Content = filter switch
+            {
+                UnstagedFilter.Changed => Loc.T("Git.FilterChanged", all - created),
+                UnstagedFilter.New => Loc.T("Git.FilterNew", created),
+                _ => Loc.T("Git.FilterAll"),
+            };
+        }
+        unstaged.RemoveAll(r => !Listed(r.Entry));
+        _stageAll.Content = Loc.T(_filter switch { UnstagedFilter.Changed => "Git.StageAllChanged", UnstagedFilter.New => "Git.StageAllNew", _ => "Git.StageAll" });
         // Rows are records: a rescan's equal row is selected again by the list, which is not a click. Showing its
         // changes again brought back a comparison the user had left (another file opened, the diff closed).
         _refilling = true;
@@ -367,10 +401,12 @@ public sealed class GitPanel : DockPanel
             _staged.ItemsSource = Items(staged, "s");
         }
         finally { _refilling = false; }
-        _unstagedHeader.Text = Loc.T("Git.Unstaged", unstaged.Count);
+        _unstagedHeader.Text = Loc.T("Git.Unstaged", all);
         _stagedHeader.Text = Loc.T("Git.Staged", staged.Count);
         UpdateStageButtons();
     }
+
+    private bool Listed(GitEntry e) => _filter == UnstagedFilter.All || e.IsUntracked == (_filter == UnstagedFilter.New);
 
     /// <summary>The items of a list: its rows by name or by date, or a tree of folders (folded ones without their files).</summary>
     private List<object> Items(List<GitRow> rows, string list)
@@ -499,19 +535,20 @@ public sealed class GitPanel : DockPanel
         CommitRequested?.Invoke(CommitMessage.Trim(), Amend);
     }
 
-    /// <summary>The selected rows of a list (folders are not rows), or all its rows; "all" includes those in folded folders.</summary>
+    /// <summary>The selected rows of a list (folders are not rows), or all its rows; "all" includes those in folded folders, not those the filter hides.</summary>
     private IReadOnlyList<GitRow> Rows(ListBox list, bool all = false)
     {
         if (!all) return list.SelectedItems?.OfType<GitRow>().ToList() ?? [];
         bool staged = ReferenceEquals(list, _staged);
-        return _shownStatus?.Entries.Where(e => staged ? e.HasStaged : e.HasUnstaged).Select(e => new GitRow(e, staged)).ToList() ?? [];
+        return _shownStatus?.Entries.Where(e => staged ? e.HasStaged : e.HasUnstaged && Listed(e)).Select(e => new GitRow(e, staged)).ToList() ?? [];
     }
 
     /// <summary>The rows a list shows.</summary>
     internal static IEnumerable<GitRow> AllRows(ListBox list) =>
         (list.ItemsSource as System.Collections.IEnumerable)?.OfType<GitRow>() ?? [];
 
-    private void AddSection(int row, TextBlock header, string allKey, Action all, ListBox list, Control? tools = null)
+    /// <summary>A header with its "all" button (returned), the filter under it, the tools and the list.</summary>
+    private Button AddSection(int row, TextBlock header, string allKey, Action all, ListBox list, Control? tools = null, Control? filter = null)
     {
         var allButton = new Button { Content = Loc.T(allKey), FontSize = 11, Padding = new Thickness(6, 1), Background = Brushes.Transparent };
         allButton.Click += (_, _) => all();
@@ -519,14 +556,16 @@ public sealed class GitPanel : DockPanel
         SetDock(allButton, Dock.Right);
         head.Children.Add(allButton);
         head.Children.Add(header);
-        Grid.SetRow(head, row);
+        Control top = head;
+        if (filter is not null) top = new StackPanel { Children = { head, filter } };
+        Grid.SetRow(top, row);
         if (tools is not null)
         {
             Grid.SetRow(tools, row + 1);
             _body.Children.Add(tools);
         }
         Grid.SetRow(list, tools is null ? row + 1 : row + 2);
-        _body.Children.Add(head);
+        _body.Children.Add(top);
         _body.Children.Add(list);
 
         bool staged = ReferenceEquals(list, _staged);
@@ -600,6 +639,7 @@ public sealed class GitPanel : DockPanel
             }
         };
         list.ContextMenu = menu;
+        return allButton;
     }
 
     private static TextBlock Header() => new() { FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };

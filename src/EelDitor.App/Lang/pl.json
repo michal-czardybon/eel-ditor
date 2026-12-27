@@ -915,5 +915,13 @@
   "Git.InitNested": "Ten katalog jest już w repozytorium git:\n{0}\n\nUtworzyć w nim osobne repozytorium? Zewnętrzne przestanie widzieć te pliki.",
   "Git.Initialized": "Repozytorium gotowe. Dodaj pliki (Stage) i zrób pierwszy commit.",
   "Git.PushTrackExisting": "Gałąź „{0}” już jest na „{1}”, ale Twoja jej nie śledzi. Zacząć ją śledzić i wysłać do niej swoje commity? Jeśli są w niej commity, których nie masz, program zapyta, co zrobić.",
-  "Git.PushWhere": "Gałąź „{0}” nie śledzi jeszcze żadnej gałęzi na serwerze. Wyślij ją i śledź na (git push --set-upstream):"
+  "Git.PushWhere": "Gałąź „{0}” nie śledzi jeszcze żadnej gałęzi na serwerze. Wyślij ją i śledź na (git push --set-upstream):",
+  "Git.FilterAll": "Wszystkie",
+  "Git.FilterAllTip": "Wszystkie nieprzygotowane pliki",
+  "Git.FilterChanged": "Zmienione ({0})",
+  "Git.FilterChangedTip": "Tylko pliki, które git już śledzi: zmienione, usunięte lub w konflikcie",
+  "Git.FilterNew": "Nowe ({0})",
+  "Git.FilterNewTip": "Tylko nowe pliki, których git jeszcze nie śledzi",
+  "Git.StageAllChanged": "Dodaj zmienione",
+  "Git.StageAllNew": "Dodaj nowe"
 }

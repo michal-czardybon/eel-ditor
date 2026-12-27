@@ -209,6 +209,44 @@ public partial class GitConsoleTests
     }
 
     [AvaloniaFact]
+    public async Task TheUnstagedFiles_AreFiltered_AndStageAllTakesOnlyThoseListed()
+    {
+        if (!GitService.IsAvailable) return;
+        var (mine, _) = await TwoClones();
+        string path = Path.Combine(mine, "a.txt");
+        await Commit(mine, "b.txt", "b\n");
+        File.WriteAllText(path, "changed\n");
+        var w = Open(path);
+        Until(() => Rows(w, staged: false).Count() == 1);
+        RadioButton Option(string name) => Panel(w).GetVisualDescendants().OfType<RadioButton>().Single(b => b.Name == name);
+        void Pick(string name) => Option(name).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        string[] Listed() => [.. Rows(w, staged: false).Select(r => r.Name).Order()];
+        Assert.False(Option("FilterNew").IsEffectivelyVisible); // one kind only: nothing to choose
+
+        File.WriteAllText(Path.Combine(mine, "n1.txt"), "n\n");
+        Directory.CreateDirectory(Path.Combine(mine, "sub"));
+        File.WriteAllText(Path.Combine(mine, "sub", "n2.txt"), "n\n");
+        Click(w, "Rescan");
+        Until(() => Listed().Length == 3);
+        Assert.True(Option("FilterNew").IsEffectivelyVisible);
+        Assert.Equal(Loc.T("Git.FilterNew", 2), Option("FilterNew").Content);
+        Pick("FilterChanged");
+        Assert.Equal(["a.txt"], Listed());
+        Pick("FilterNew");
+        Assert.Equal(["n1.txt", "n2.txt"], Listed());
+
+        Click(w, Loc.T("Git.StageAllNew"));
+        Until(() => Rows(w, staged: true).Count() == 2);
+        // Only the other kind is left: it is listed, not hidden behind the filter; nor is it when a new file comes.
+        Assert.Equal(["a.txt"], Listed());
+        File.WriteAllText(Path.Combine(mine, "n3.txt"), "n\n");
+        Click(w, "Rescan");
+        Until(() => Listed().Length == 2);
+        Assert.True(Option("FilterAll").IsChecked);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task ANewRepository_IsCreated_AndItsFirstPushAsksWhereTo()
     {
         if (!GitService.IsAvailable) return;

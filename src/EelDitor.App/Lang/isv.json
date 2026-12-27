@@ -915,5 +915,13 @@
   "Git.InitNested": "Toj katalog uže jest v repozitoriju git:\n{0}\n\nStvoriti v njem osoblivy repozitorij? Vněšnji uže ne bude viděti te fajly.",
   "Git.Initialized": "Repozitorij jest gotovy. Dodaj fajly (Stage) i stvori prvy commit.",
   "Git.PushTrackExisting": "Větka „{0}” uže jest na „{1}”, ale tvoja jej ne slědi. Načeti ju slěditi i poslati do njej svoje commity? Ako sut v njej commity, ktoryh ne imaješ, program zapytaje, čto dělati.",
-  "Git.PushWhere": "Větka „{0}” ješče ne slědi nijednoj větky na serveru. Pošli ju i slědi na (git push --set-upstream):"
+  "Git.PushWhere": "Větka „{0}” ješče ne slědi nijednoj větky na serveru. Pošli ju i slědi na (git push --set-upstream):",
+  "Git.FilterAll": "Vse",
+  "Git.FilterAllTip": "Vse neprigotovjene fajly",
+  "Git.FilterChanged": "Izměnjene ({0})",
+  "Git.FilterChangedTip": "Toliko fajly, ktore git uže slědi: izměnjene, odstranjene ili v konfliktu",
+  "Git.FilterNew": "Nove ({0})",
+  "Git.FilterNewTip": "Toliko nove fajly, ktoryh git ješče ne slědi",
+  "Git.StageAllChanged": "Prigotovi izměnjene",
+  "Git.StageAllNew": "Prigotovi nove"
 }

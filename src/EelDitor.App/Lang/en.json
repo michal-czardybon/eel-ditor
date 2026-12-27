@@ -915,5 +915,13 @@
   "Git.InitNested": "The directory is already in a git repository:\n{0}\n\nCreate another one inside it? The outer repository will no longer see these files.",
   "Git.Initialized": "The repository is ready. Stage the files and make the first commit.",
   "Git.PushTrackExisting": "The branch “{0}” is already on “{1}”, but yours does not track it. Track it and push your commits to it? If it has commits you do not have, you will be asked what to do.",
-  "Git.PushWhere": "The branch “{0}” tracks no branch on a server yet. Push it to, and track it there (git push --set-upstream):"
+  "Git.PushWhere": "The branch “{0}” tracks no branch on a server yet. Push it to, and track it there (git push --set-upstream):",
+  "Git.FilterAll": "All",
+  "Git.FilterAllTip": "All unstaged files",
+  "Git.FilterChanged": "Changed ({0})",
+  "Git.FilterChangedTip": "Only files git already tracks: changed, deleted or in conflict",
+  "Git.FilterNew": "New ({0})",
+  "Git.FilterNewTip": "Only new files, which git does not track yet",
+  "Git.StageAllChanged": "Stage changed",
+  "Git.StageAllNew": "Stage new"
 }
