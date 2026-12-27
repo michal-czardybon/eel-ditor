@@ -13,6 +13,7 @@ namespace EelDitor.App.Views;
 /// The open documents as tabs above the text (off by default, <see cref="AppSettings.ShowDocumentTabs"/>): the row of
 /// Back and Forward, the newest last. The tabs cannot be moved. Only whole tabs that fit are shown: the last ones, or the ones
 /// from the current document on when it is before them; the others are reached with Back and Forward.
+/// A line under the row (in the window, behind the tabs) separates the tabs from the document; only the current tab reaches over it, one piece with the header below.
 /// </summary>
 public sealed class DocumentTabs : Panel
 {
@@ -45,6 +46,7 @@ public sealed class DocumentTabs : Panel
         _current = _documents.ToList().FindIndex(d => ReferenceEquals(d, current));
         for (int i = 0; i < Children.Count; i++) Children[i].Classes.Set("current", i == _current);
         InvalidateMeasure();
+        InvalidateArrange(); // the current tab is higher than the others
     }
 
     private Control Tab(EditorDocument doc)
@@ -54,7 +56,8 @@ public sealed class DocumentTabs : Panel
         var close = new Button { Content = "✕", Focusable = false, Classes = { "tabClose" } };
         ToolTip.SetTip(close, Loc.T("Button.Close"));
         close.Click += (_, e) => { e.Handled = true; CloseRequested?.Invoke(doc); };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Children = { name, close } };
+        // At the top: the current tab is 1 px higher, and its text must not move.
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Children = { name, close } };
         var tab = new Border { Classes = { "docTab" }, Child = new Border { Classes = { "docTabLine" }, Child = row }, ContextMenu = MenuOf?.Invoke(doc) };
         tab[!ToolTip.TipProperty] = new Binding(nameof(EditorDocument.FilePath)) { Source = doc };
         tab.PointerPressed += (_, e) =>
@@ -89,7 +92,8 @@ public sealed class DocumentTabs : Panel
         for (int i = 0; i < Children.Count; i++)
         {
             bool fits = i == first || (i > first && count == i - first && x + Width(i) <= finalSize.Width);
-            Children[i].Arrange(fits ? new Rect(x, 0, Width(i), finalSize.Height) : new Rect(-10000, 0, Width(i), finalSize.Height));
+            double height = i == _current ? finalSize.Height : Math.Max(0, finalSize.Height - 1); // the others stand on the line
+            Children[i].Arrange(new Rect(fits ? x : -10000, 0, Width(i), height));
             if (!fits) continue;
             x += Width(i);
             count++;

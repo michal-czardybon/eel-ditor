@@ -51,11 +51,33 @@ public class DocumentTabsTests
     }
 
     [AvaloniaFact]
+    public void OnlyTheCurrentTab_ReachesTheDocument_TheOthersStandOnALine()
+    {
+        var (w, d) = Open(3);
+        foreach (var current in new[] { d[2], d[0] })
+        {
+            w.Activate(current);
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            Assert.True(w.DocTabsLine.IsVisible);
+            Assert.Equal(w.DocTabs.Bounds.Bottom, w.DocTabsLine.Bounds.Bottom);
+            foreach (var doc in d)
+                Assert.Equal(w.DocTabs.Bounds.Height - (doc == current ? 0 : 1), w.DocTabs.TabOf(doc).Bounds.Bottom);
+            // The current tab is one piece with the header below; the others have another colour.
+            var header = ((Border)w.DocHeader.Content!).Background;
+            Assert.Equal(header, ((Border)w.DocTabs.TabOf(current)).Background);
+            Assert.NotEqual(header, ((Border)w.DocTabs.TabOf(d[1])).Background);
+        }
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void WithoutTheSetting_ThereAreNoTabs()
     {
         Assert.False(new AppSettings().ShowDocumentTabs);
         var (w, _) = Open(3, tabs: false);
         Assert.False(w.DocTabs.IsVisible);
+        Assert.False(w.DocTabsLine.IsVisible);
         w.Close();
     }
 

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **NEW:** The unstaged files in the Git tab can be narrowed to the changed or the new ones, with the number of each. "Stage all" then takes only the files listed.
+- **CHANGED:** Document tabs: a line separates the tabs from the document below; only the current tab is joined to it.
 - **CHANGED:** "Clone repository" and "Create git repository" stand out in the list of repositories.
 - **FIXED:** A right click on a file in the Git tab while the window did not have the focus showed the menu and closed it at once.
 

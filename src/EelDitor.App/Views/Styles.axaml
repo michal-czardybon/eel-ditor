@@ -169,9 +169,9 @@
        links): a box per tab, the others in the chrome's colour with dimmed text, the chosen one in the panel's colour
        with an accent line on top. The chosen tab is one piece with the panel below: the same colour, and it reaches
        1 px down over the panel's top line, so there is no line between them (user's request). -->
-  <!-- Tabs of documents: as the side panel's, a size smaller. -->
+  <!-- Tabs of documents: as the side panel's, a size smaller. The line under the others is in MainWindow. -->
   <Style Selector="Border.docTab">
-    <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+    <Setter Property="Background" Value="{DynamicResource ChromeBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
     <Setter Property="BorderThickness" Value="1,1,1,0" />
     <Setter Property="CornerRadius" Value="4,4,0,0" />
@@ -204,7 +204,7 @@
     <Setter Property="Background" Value="{DynamicResource BorderSubtleBrush}" />
   </Style>
   <Style Selector="Border.docTab.current">
-    <Setter Property="Background" Value="{DynamicResource EditorBrush}" />
+    <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
   </Style>
   <Style Selector="Border.docTab.current Border.docTabLine">
     <Setter Property="BorderBrush" Value="{DynamicResource AccentTextBrush}" />

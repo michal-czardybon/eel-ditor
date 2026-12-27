@@ -154,7 +154,12 @@
           <DockPanel>
               <StackPanel DockPanel.Dock="Top">
                 <!-- The documents shown lately (a setting, off by default) -->
-                <views:DocumentTabs x:Name="DocTabs" IsVisible="False" Margin="4,4,4,0" />
+                <Panel>
+                  <!-- Between the tabs and the document; the current tab covers its part of it. -->
+                  <Border x:Name="DocTabsLine" Height="1" VerticalAlignment="Bottom" IsVisible="{Binding #DocTabs.IsVisible}"
+                          Background="{DynamicResource BorderSubtleBrush}" />
+                  <views:DocumentTabs x:Name="DocTabs" IsVisible="False" Margin="4,4,4,0" />
+                </Panel>
                 <!-- Current file: name, folder, close -->
                 <views:DocumentPaneHeader x:Name="DocHeader" />
                 <!-- Notification bar: mixed EOL, file changed on disk, encoding problems -->

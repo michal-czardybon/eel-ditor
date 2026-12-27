@@ -333,6 +333,8 @@ test builds away from the running app's folder.
   ones from the current document on when it is before them): the rest is left to the arrows, with no second row and no
   scrolling. A tab closes with its ✕ (shown on the current tab and the one under the pointer; its place is always kept, so
   the tabs do not move), a middle click, or its context menu, which is the one of the file's row in the list.
+  A line runs under the whole row, broken only by the current tab, which has the header's colour; the others have the
+  chrome's. **Why:** the others had the header's colour and no line, so they ran into the document (user's feedback).
   **Every open file is in the row, and the row is kept in the session** (`SessionFile.Place`; user's decision): a file opened
   without being shown goes to its end. **Why:** the row held only the documents shown since the start, so after a restart the
   open files had no tabs, and closing the only tab showed a file that had none. Now the last tab is the last open file.
