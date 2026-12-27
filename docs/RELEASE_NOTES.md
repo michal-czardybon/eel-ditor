@@ -9,6 +9,7 @@
 - **NEW:** An unexpected error shows a window with details to copy and the address on GitHub to report it. Many such errors were silent: the command just did nothing.
 - **NEW:** The size of each open file, and the lines added and removed in each file of the Git/SVN tab. Each can be turned off in the View menu.
 - **CHANGED:** The branch and the number of changed files are in the tooltip of a folder in Open files, not beside its name.
+- **CHANGED:** A line between the two rows of options in the Git/SVN tab: how the files are listed, and which.
 - **CHANGED:** The menu and the tooltip of "Show all characters" name Ctrl+Shift+CapsLock; Ctrl+Shift+8 works too.
 - **CHANGED:** The badge of a folder's or solution's window also says whether it is in a git or an SVN repository, e.g. "Folder mode (SVN)".
 - **CHANGED:** Closing the document shown goes to the tab on its left (from the first tab: on its right). It was the document used last, which could be anywhere among the tabs.

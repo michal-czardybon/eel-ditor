@@ -198,7 +198,7 @@ public sealed partial class GitPanel : DockPanel
         var modes = OptionBar.Row(_modeButtons.Select(x => x.Button).ToList(), ListModes);
         SetDock(modes, Dock.Top);
         Children.Add(modes);
-        // The second row of options: which of the unstaged files are listed.
+        // The second row of options: which of the unstaged files are listed. A line parts it from the first: they are two settings.
         foreach (var filter in Enum.GetValues<UnstagedFilter>())
         {
             var option = new RadioButton { Name = "Filter" + filter };
@@ -206,7 +206,8 @@ public sealed partial class GitPanel : DockPanel
             option.Click += (_, _) => { _filter = filter; Fill(); };
             _filterButtons.Add((option, filter));
         }
-        _filterRow = OptionBar.Row(_filterButtons.Select(x => x.Button).ToList(), new WrapPanel());
+        _filterRow = new Border { Child = OptionBar.Row(_filterButtons.Select(x => x.Button).ToList(), new WrapPanel()), BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(0, 4, 0, 0) }
+            .Res(Border.BorderBrushProperty, "BorderSubtleBrush");
         SetDock(_filterRow, Dock.Top);
         Children.Add(_filterRow);
         ListMode = FileListMode.Folders;

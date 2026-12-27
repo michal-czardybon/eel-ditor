@@ -1113,7 +1113,7 @@ diff-friendly mode.
   installed) nor for a PuTTY key (ssh and its agent have the keys). The git console
   shows the command; the new folder opens in a window of its own, as "Open folder" does. That window's Git tab shows the folder's
   repository before any file is open.
-- **Unstaged files: All / Changed / New** (user's request), a second row of options under By folder / name / date (user's request; under the list's header they did not fit), with the counts of both kinds. **Why a filter and not a third
+- **Unstaged files: All / Changed / New** (user's request), a second row of options under By folder / name / date (user's request; under the list's header they did not fit), below a line, as the two rows looked like one setting (user's feedback), with the counts of both kinds. **Why a filter and not a third
   list:** the sidebar has no height for three. The traps of a filter: the counts always tell of the hidden files; "Stage all" becomes "Stage
   new" / "Stage changed" and takes only the listed ones; with one kind only the filter is off and cannot be chosen (never an
   empty list; the row stays, so that nothing jumps); the staged files are never filtered, or a commit would hold unseen files; it is not remembered between runs or repositories.
