@@ -53,6 +53,16 @@ public sealed class NavigationHistory
         if (_current >= 0) _current += older.Count;
     }
 
+    /// <summary>
+    /// The document to show when <paramref name="doc"/> is closed: the one before it, or after it when it is the first.
+    /// Those that <paramref name="can"/> refuses are passed over; null when there is none.
+    /// </summary>
+    public EditorDocument? Neighbour(EditorDocument doc, Func<EditorDocument, bool> can)
+    {
+        int index = _items.IndexOf(doc);
+        return index < 0 ? null : _items.Take(index).LastOrDefault(can) ?? _items.Skip(index + 1).FirstOrDefault(can);
+    }
+
     /// <summary>A closed document leaves the row.</summary>
     public void Remove(EditorDocument doc)
     {

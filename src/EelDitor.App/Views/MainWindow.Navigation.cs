@@ -78,7 +78,7 @@ public partial class MainWindow
             .OrderBy(x => x.Place).Select(x => x.Doc).ToList();
         _history.InsertFirst(restored);
         if (_active is not null) _history.GoTo(_active);
-        // Ctrl+Tab and the document shown after one is closed: not shown since the start, the newest of the row first.
+        // Ctrl+Tab: not shown since the start, the newest of the row first.
         for (int i = 0; i < restored.Count; i++) if (restored[i].LastActivated <= 0) restored[i].LastActivated = i - restored.Count;
     }
 

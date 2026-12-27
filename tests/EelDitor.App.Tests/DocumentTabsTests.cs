@@ -126,13 +126,33 @@ public class DocumentTabsTests
         Assert.Same(d[3], Active(w));
         Dispatcher.UIThread.RunJobs();
         Assert.Equal([d[0], d[2], d[3]], w.DocTabs.Shown);
-        // The current one: the document shown before it comes, and its tab stays where it was.
+        // The current one: its neighbour comes, whose tab stays where it was.
         Click(w, d[0]);
         Click(w, d[0], MouseButton.Middle);
         Until(() => d[0].IsClosed, "closed");
         Dispatcher.UIThread.RunJobs();
         Assert.Equal([d[2], d[3]], w.DocTabs.Shown);
-        Assert.Same(d[3], Active(w));
+        Assert.Same(d[2], Active(w));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void AfterClosing_TheTabToTheLeftIsShown_OrToTheRightOfTheFirst()
+    {
+        var (w, d) = Open(5);
+        // Looked at in another order than that of the tabs: the one used last does not matter.
+        foreach (int i in new[] { 0, 4, 3 }) Click(w, d[i]);
+        void CloseShown(EditorDocument shown, EditorDocument next)
+        {
+            Assert.Same(shown, Active(w));
+            Click(w, shown, MouseButton.Middle);
+            Until(() => shown.IsClosed, "closed");
+            Assert.Same(next, Active(w));
+        }
+        CloseShown(d[3], d[2]);
+        CloseShown(d[2], d[1]);
+        CloseShown(d[1], d[0]);
+        CloseShown(d[0], d[4]); // the first: to the right
         w.Close();
     }
 
@@ -234,12 +254,12 @@ public class DocumentTabsTests
         Assert.Equal(d[3].FilePath, Active(w)!.FilePath);
         Assert.Equal(paths[0], w.HistoryForTests.BackTarget!.FilePath);
         Assert.Equal(paths[2], w.HistoryForTests.ForwardTarget!.FilePath);
-        // Not shown since the start: the newest one follows a closed document, and its tab stays where it was.
+        // The tab to the left follows a closed document, also one not shown since the start, and stays where it was.
         var shown = Active(w)!;
         Click(w, shown, MouseButton.Middle);
         Until(() => shown.IsClosed, "closed");
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(paths[3], Active(w)!.FilePath);
+        Assert.Equal(paths[0], Active(w)!.FilePath);
         Assert.Equal([paths[0], paths[2], paths[3]], Tabs(w));
         w.Close();
     }

@@ -6,6 +6,7 @@
 - **NEW:** The unstaged files in the Git tab can be narrowed to the changed or the new ones, with the number of each. "Stage all" then takes only the files listed.
 - **NEW:** The log of one file or folder, and Blame, in the menus of the files and folders in the Git tab and in Open files.
 - **CHANGED:** The badge of a folder's or solution's window also says whether it is in a git or an SVN repository, e.g. "Folder mode (SVN)".
+- **CHANGED:** Closing the document shown goes to the tab on its left (from the first tab: on its right). It was the document used last, which could be anywhere among the tabs.
 - **CHANGED:** Document tabs: a line separates the tabs from the document below; only the current tab is joined to it.
 - **CHANGED:** "Clone repository" and "Create git repository" stand out in the list of repositories.
 - **FIXED:** A table from Word with a bold first row and an empty cell in it (such as the corner) could not be pasted: nothing happened.

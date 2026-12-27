@@ -615,8 +615,10 @@ public partial class MainWindow
     private async Task CloseDocumentAsync(EditorDocument doc, bool force = false)
     {
         if (!force && !await ConfirmCloseAsync(doc)) return;
-        // Choose the next document: the most recently used one.
-        var next = _files.MostRecentlyUsed().FirstOrDefault(d => !ReferenceEquals(d, doc));
+        // The next document is the tab to the left, where Back leads (the first one: to the right).
+        AddOpenedToHistory();
+        var next = _history.Neighbour(doc, d => !d.Temporary && _files.Documents.Contains(d))
+            ?? _files.MostRecentlyUsed().FirstOrDefault(d => !ReferenceEquals(d, doc));
         if (doc.FilePath is not null) _monitor.Unwatch(doc.FilePath);
         // Saved or discarded by the user: its backup goes.
         _backups?.Forget(doc);

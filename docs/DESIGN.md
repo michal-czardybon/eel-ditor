@@ -338,8 +338,10 @@ test builds away from the running app's folder.
   **Every open file is in the row, and the row is kept in the session** (`SessionFile.Place`; user's decision): a file opened
   without being shown goes to its end. **Why:** the row held only the documents shown since the start, so after a restart the
   open files had no tabs, and closing the only tab showed a file that had none. Now the last tab is the last open file.
-  A session of an older version has its files in the order of opening. The row also gives the order of use (Ctrl+Tab, the
-  document shown after one is closed) of the files not shown since the start.
+  **After the document shown is closed comes the tab to its left**, where Back leads; after the first one, the tab to its right (user's
+  decision, the same without tabs). **Why:** it was the document used last, as in Ctrl+Tab. A click on a tab moves no tab, so that one could be
+  anywhere in the row and looked chosen at random. A document opened from another stands right after it, so closing it still returns there.
+  A session of an older version has its files in the order of opening. The row also gives the order of use (Ctrl+Tab) of the files not shown since the start.
   Beside the arrows a small one opens the ten documents shown last (order of Ctrl+Tab); while search results are shown, the
   document the search was started in stands first. **Why:** each result clicked is one more step of Back, so the way to
   the document one came from was long. The arrows stay arrows (a browser's meaning; the user wondered about other icons).
