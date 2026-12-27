@@ -148,7 +148,7 @@ public sealed record BlameLine(int Line, string Hash, string Author, DateTimeOff
 /// Thin wrapper over the <c>git</c> command line. Runs at below-normal priority so it never competes with
 /// typing, and works with any git installation on PATH (no native libgit2 dependency).
 /// </summary>
-public static class GitService
+public static partial class GitService
 {
     private static bool? _available;
 
@@ -500,12 +500,12 @@ public static class GitService
     /// <summary>Raised when a command the user started begins and when it ends (on the thread that awaits it).</summary>
     public static event Action<Command>? CommandStarted, CommandFinished;
 
-    private static async Task<Result> RunLogged(string root, IReadOnlyList<string> args, CancellationToken ct = default)
+    private static async Task<Result> RunLogged(string root, IReadOnlyList<string> args, CancellationToken ct = default, string? workingDirectory = null)
     {
         var command = new Command(root, "git " + string.Join(' ', args.Select(Quote)));
         CommandStarted?.Invoke(command);
         Result r;
-        try { r = await Run(root, args, ct); }
+        try { r = await Run(workingDirectory ?? root, args, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
             r = new Result(-1, [], ex.Message);
@@ -771,8 +771,10 @@ public static class GitService
     public readonly record struct Result(int ExitCode, byte[] Output, string Error);
 
     /// <summary>Runs git on a thread-pool thread: starting a process can take long (antivirus), never on the UI thread.</summary>
-    public static Task<Result> Run(string workingDirectory, IReadOnlyList<string> args, CancellationToken ct) =>
-        Task.Run(() => RunCore(workingDirectory, args, ct), ct);
+    /// <param name="input">Given to git on its standard input.</param>
+    /// <param name="indexFile">An index of its own instead of the repository's.</param>
+    public static Task<Result> Run(string workingDirectory, IReadOnlyList<string> args, CancellationToken ct, byte[]? input = null, string? indexFile = null) =>
+        Task.Run(() => RunCore(workingDirectory, args, ct, input, indexFile), ct);
 
     /// <summary>Git where it is installed (see <see cref="Files.Executables"/>); by name where PATH has none (it then fails to start).</summary>
     private static readonly Lazy<string> GitPath = new(() => Files.Executables.Find(OperatingSystem.IsWindows() ? "git.exe" : "git") ?? "git");
@@ -1045,11 +1047,13 @@ public static class GitService
         args.Count > 0 && args[0] is "add" or "restore" or "rm" or "ls-files" or "log" or "blame" or "diff" or "diff-tree"
             ? ["--literal-pathspecs"] : [];
 
-    private static async Task<Result> RunCore(string workingDirectory, IReadOnlyList<string> args, CancellationToken ct)
+    private static async Task<Result> RunCore(string workingDirectory, IReadOnlyList<string> args, CancellationToken ct, byte[]? input = null, string? indexFile = null)
     {
         var (guards, refusal) = await GuardsFor(workingDirectory, ct).ConfigureAwait(false);
         if (refusal is not null) return new Result(128, [], refusal);
         var psi = StartInfo(workingDirectory, [.. guards, "-c", "core.quotepath=off", "--no-pager", .. LiteralPaths(args), .. WithoutDiffPrograms(args)]);
+        if (indexFile is not null) psi.Environment["GIT_INDEX_FILE"] = indexFile;
+        psi.RedirectStandardInput = input is not null;
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("git");
         try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception) { }
         using var ms = new MemoryStream();
@@ -1057,6 +1061,11 @@ public static class GitService
         var err = p.StandardError.ReadToEndAsync(ct);
         try
         {
+            if (input is not null)
+            {
+                await p.StandardInput.BaseStream.WriteAsync(input, ct).ConfigureAwait(false);
+                p.StandardInput.Close();
+            }
             await Task.WhenAll(copy, err).ConfigureAwait(false);
             await p.WaitForExitAsync(ct).ConfigureAwait(false);
         }

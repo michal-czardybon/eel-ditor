@@ -26,6 +26,9 @@ public sealed record GitRow(GitEntry Entry, bool Staged)
     /// <summary>VS Code style letter: U = untracked (new), C = conflict.</summary>
     public string Letter => State switch { '?' => "U", 'U' => "C", var c => c.ToString() };
 
+    /// <summary>A part of the file's changes is staged and a part is not: the file is in both lists.</summary>
+    public bool InPart => Entry.HasStaged && Entry.HasUnstaged;
+
     public string Name => Path.GetFileName(Entry.RelativePath);
 
     public string Folder => Path.GetDirectoryName(Entry.RelativePath)?.Replace('\\', '/') ?? "";
@@ -57,6 +60,9 @@ public sealed class GitPanel : DockPanel
         HorizontalAlignment = HorizontalAlignment.Stretch,
     };
     private IReadOnlyList<string> _repositoryRoots = [];
+
+    /// <summary>The last item of the list of repositories: a command, never the selected repository.</summary>
+    internal static readonly object CloneItem = new();
     private readonly Dictionary<string, string> _commitMessages = new();
     private string? _selectedRoot;
     private GitStatus? _shownStatus;
@@ -103,15 +109,38 @@ public sealed class GitPanel : DockPanel
         _branch.Click += (_, _) => BranchMenuRequested?.Invoke(_branch);
         ToolTip.SetTip(_more, Loc.T("Git.MoreTip"));
         _more.Click += (_, _) => MoreMenuRequested?.Invoke(_more);
-        _repositories.ItemTemplate = new FuncDataTemplate<string>((path, _) =>
+        _repositories.ItemsSource = new[] { CloneItem };
+        _repositories.ItemTemplate = new FuncDataTemplate<object>((item, _) =>
         {
+            if (ReferenceEquals(item, CloneItem))
+            {
+                var command = new TextBlock { Text = Loc.T("Menu.File.Clone") };
+                ToolTip.SetTip(command, Loc.T("Menu.File.CloneTip"));
+                return new Border { Child = command, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 6, 0, 0) }.Res(Border.BorderBrushProperty, "BorderSubtleBrush");
+            }
+            string path = item as string ?? "";
             var label = new PathTextBlock { FullPath = path };
             ToolTip.SetTip(label, path);
             return label;
         });
         _repositories.SelectionChanged += (_, _) =>
         {
-            if (!_updatingRepositories && _repositories.SelectedItem is string root) RepositorySelected?.Invoke(root);
+            if (_updatingRepositories) return;
+            if (_repositories.SelectedItem is string root) RepositorySelected?.Invoke(root);
+            else if (ReferenceEquals(_repositories.SelectedItem, CloneItem))
+            {
+                // Chosen in the open list; the arrow keys and the wheel over the closed one only pass by, and must not open a dialog.
+                bool chosen = _repositories.IsDropDownOpen;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _updatingRepositories = true;
+                    _repositories.SelectedItem = _selectedRoot;
+                    _updatingRepositories = false;
+                    if (!chosen) return;
+                    _repositories.IsDropDownOpen = false;
+                    CloneRequested?.Invoke();
+                });
+            }
         };
 
         var rescan = new Button { Content = Loc.T("Git.Rescan") };
@@ -199,6 +228,7 @@ public sealed class GitPanel : DockPanel
     }
 
     public event Action? RescanRequested;
+    public event Action? CloneRequested;
     public event Action<string>? RepositorySelected;
     public event Action<string, bool>? CommitRequested;
 
@@ -282,10 +312,9 @@ public sealed class GitPanel : DockPanel
         if (!_repositoryRoots.SequenceEqual(roots))
         {
             _repositoryRoots = roots;
-            _repositories.ItemsSource = roots;
+            _repositories.ItemsSource = new List<object>(roots) { CloneItem };
         }
         _repositories.SelectedItem = selected;
-        _repositories.IsEnabled = roots.Count > 0;
         ToolTip.SetTip(_repositories, selected);
         _updatingRepositories = false;
     }
@@ -627,6 +656,15 @@ public sealed class GitPanel : DockPanel
                 var row = new DockPanel { Background = Brushes.Transparent, Margin = new Thickness(r.Depth < 0 ? 0 : r.Depth * Indent + ArrowRoom, 0, 0, 0) };
                 SetDock(letter, Dock.Right);
                 row.Children.Add(letter);
+                if (r.InPart)
+                {
+                    // Otherwise the same file in both lists is a riddle, and a part left out of the commit a surprise.
+                    var part = new TextBlock { Text = Loc.T("Git.Partly"), FontSize = 11, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }
+                        .Res(TextBlock.ForegroundProperty, "DimTextBrush");
+                    ToolTip.SetTip(part, Loc.T("Git.PartlyTip"));
+                    SetDock(part, Dock.Right);
+                    row.Children.Add(part);
+                }
                 if (r.Depth < 0)
                 {
                     SetDock(name, Dock.Left);

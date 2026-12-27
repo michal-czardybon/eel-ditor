@@ -115,7 +115,17 @@ public sealed partial class DiffView : Grid
         rightHeader.Children.Add(_summary);
         rightHeader.Children.Add(_rightTitle);
 
-        AddAt(Title(_leftTitle), 0, 0);
+        // Over the index: what is staged goes there (in a comparison of the Git tab, see DiffView.Staging.cs).
+        var leftHeader = new DockPanel();
+        foreach (var (button, header) in new[] { (_stagePart, leftHeader), (_unstagePart, rightHeader) })
+        {
+            DockPanel.SetDock(button, Dock.Right);
+            header.Children.Insert(header == rightHeader ? 1 : 0, button);
+        }
+        leftHeader.Children.Add(_leftTitle);
+        SetupStaging();
+
+        AddAt(Title(leftHeader), 0, 0);
         AddAt(Title(rightHeader), 0, 2);
         AddAt(_left, 1, 0);
         _splitter = new GridSplitter { ResizeDirection = GridResizeDirection.Columns }.Res(BackgroundProperty, "BorderSubtleBrush");
@@ -141,7 +151,7 @@ public sealed partial class DiffView : Grid
         leftDocument.Changed += OnDocumentChanged;
         rightDocument.Changed += OnDocumentChanged;
         UpdateSummary();
-        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => GoToChange(1), DispatcherPriority.Background);
+        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(GoToFirstChange, DispatcherPriority.Background);
         DetachedFromVisualTree += (_, _) =>
         {
             _closed = true;
@@ -390,9 +400,22 @@ public sealed partial class DiffView : Grid
     {
         if (_left.Document.Text == leftText && (rightText is null || _right.Document.Text == rightText))
             return Task.CompletedTask;
-        if (_left.Document.Text != leftText) _left.Document.Text = leftText;
-        if (rightText is not null && _right.Document.Text != rightText) _right.Document.Text = rightText;
+        ReplaceDifference(_left.Document, leftText);
+        if (rightText is not null) ReplaceDifference(_right.Document, rightText);
         return RecomputeAsync();
+    }
+
+    /// <summary>Gives a document another text by replacing only what differs, so the caret and the scrolling stay.</summary>
+    private static void ReplaceDifference(TextDocument doc, string text)
+    {
+        string old = doc.Text;
+        if (old == text) return;
+        int start = 0, end = 0, limit = Math.Min(old.Length, text.Length);
+        while (start < limit && old[start] == text[start]) start++;
+        while (start > 0 && (old[start - 1] == '\r' || char.IsHighSurrogate(old[start - 1]))) start--; // no pair is split
+        while (end < limit - start && old[^(end + 1)] == text[^(end + 1)]) end++;
+        while (end > 0 && (old[^end] == '\n' || char.IsLowSurrogate(old[^end]))) end--;
+        doc.Replace(start, old.Length - start - end, text[start..(text.Length - end)]);
     }
 
     private async Task RecomputeAsync()
@@ -509,7 +532,24 @@ public sealed partial class DiffView : Grid
             idx = current >= 0 ? current - 1 : blocks.FindLastIndex(b => Start(b) + Math.Max(1, Count(b)) - 1 < caretLine);
             if (idx < 0) return false;
         }
-        var block = blocks[idx];
+        GoToBlock(blocks[idx]);
+        return true;
+    }
+
+    /// <summary>
+    /// A comparison opens at its first change. The caret may be in it already (a change on the first line; the word view
+    /// goes there by itself), and the next change after that would be the second one.
+    /// </summary>
+    private void GoToFirstChange()
+    {
+        if (_closed || !HasCurrentChange) GoToChange(1);
+        else if (_wordMode) _words.Focus();
+        else GoToBlock(_diff.Blocks[CurrentBlock]);
+    }
+
+    private void GoToBlock(DiffBlock block)
+    {
+        var editor = _leftActive ? _left : _right;
         // On the first changed character of the block (in a long line it may be far to the right).
         int column = ChangedColumn(block);
         MoveCaret(_right, block.NewStart, FirstChange(_diff.NewInline, block.NewStart, block.NewCount, column));
@@ -517,7 +557,6 @@ public sealed partial class DiffView : Grid
         editor.Focus();
         Reveal(editor);
         InvalidateBlocks();
-        return true;
     }
 
     private static void MoveCaret(TextEditor editor, int line0, int column0 = 0)
@@ -661,9 +700,15 @@ public sealed partial class DiffView : Grid
         revert.Click += (_, _) => RevertCurrentChange();
         var copy = new MenuItem { Header = Loc.T("Menu.Edit.Copy") };
         copy.Click += (_, _) => editor.Copy();
-        var menu = new ContextMenu { Items = { revert, new Separator(), copy } };
+        var stage = new MenuItem();
+        stage.Click += (_, _) => RequestPart();
+        var stageEnd = new Separator();
+        var menu = new ContextMenu { Items = { stage, stageEnd, revert, new Separator(), copy } };
         void Update()
         {
+            stage.IsVisible = stageEnd.IsVisible = Staging != DiffStaging.None;
+            stage.Header = PartLabel();
+            stage.IsEnabled = CanTakePart;
             revert.IsEnabled = LeftIsBase && RightEditable && (_wordMode ? CurrentWordChange >= 0 : CurrentBlock >= 0);
             copy.IsEnabled = editor.SelectionLength > 0;
         }
@@ -862,7 +907,9 @@ public sealed partial class DiffView : Grid
             int firstVisible = textView.VisualLines[0].FirstDocumentLine.LineNumber - 1;
             int lastVisible = textView.VisualLines[^1].LastDocumentLine.LineNumber - 1;
             double width = Math.Max(textView.Bounds.Width, 1);
-            int current = view.CurrentBlock;
+            // The outline is what a command takes: the current change, or in a comparison that stages the selected lines.
+            var part = view.SelectedPart(isLeft);
+            int current = part is null ? view.CurrentBlock : -1;
             var outline = new Pen(p.Accent, 1.5);
 
             for (int bi = 0; bi < diff.Blocks.Count; bi++)
@@ -900,6 +947,14 @@ public sealed partial class DiffView : Grid
                 }
                 if (bi == current && !double.IsNaN(top))
                     dc.DrawRectangle(null, outline, new Rect(0.75, top + 0.75, width - 1.5, bottom - top - 1.5));
+            }
+
+            foreach (var (start, count) in part ?? [])
+            {
+                var shown = textView.VisualLines.Where(v => v.FirstDocumentLine.LineNumber - 1 >= start && v.FirstDocumentLine.LineNumber - 1 < start + count).ToList();
+                if (shown.Count == 0) continue;
+                double top = shown[0].VisualTop - textView.VerticalOffset, bottom = shown[^1].VisualTop + shown[^1].Height - textView.VerticalOffset;
+                dc.DrawRectangle(null, outline, new Rect(0.75, top + 0.75, width - 1.5, bottom - top - 1.5));
             }
 
             var inline = isLeft ? diff.OldInline : diff.NewInline;

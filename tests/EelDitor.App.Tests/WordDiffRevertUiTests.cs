@@ -145,7 +145,7 @@ public class WordDiffRevertUiTests
         var menu = view.WordsEditor.ContextMenu!;
         menu.Open(view.WordsEditor);
         Dispatcher.UIThread.RunJobs();
-        var revert = menu.Items.OfType<MenuItem>().First();
+        var revert = menu.Items.OfType<MenuItem>().Single(m => Equals(m.Header, EelDitor.App.Services.Loc.T("Diff.RevertThisChange")));
         Assert.True(revert.IsEnabled);
         revert.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         Dispatcher.UIThread.RunJobs();

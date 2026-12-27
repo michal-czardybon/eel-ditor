@@ -73,7 +73,7 @@ public class GitConsoleTests
         var w = Open(a, b);
         Until(() => Panel(w).Root == second);
         var picker = Panel(w).GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "GitRepositories");
-        Assert.Equal(new[] { first, second }.Order(StringComparer.OrdinalIgnoreCase), picker.Items.Cast<string>());
+        Assert.Equal(new[] { first, second }.Order(StringComparer.OrdinalIgnoreCase), picker.Items.OfType<string>());
         Panel(w).CommitMessage = "second draft";
         picker.SelectedItem = first;
         Until(() => Panel(w).Root == first && Rows(w, staged: false).Any(r => r.Name == "a.txt"));

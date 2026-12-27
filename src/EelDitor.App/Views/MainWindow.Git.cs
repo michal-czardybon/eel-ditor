@@ -52,6 +52,7 @@ public partial class MainWindow
         panel.ListModeChanged += mode => _settings.GitListMode = mode.ToString();
         panel.ListsSplitChanged += split => _settings.GitListsSplit = split;
         panel.RescanRequested += () => UpdateGitPanel(rescan: true);
+        panel.CloneRequested += () => _ = CloneAsync();
         panel.RepositorySelected += root =>
         {
             _selectedGitRoot = root;
@@ -147,7 +148,7 @@ public partial class MainWindow
         string? activeRoot = _active?.FilePath is { } p ? GitService.FindRoot(p) : null;
         string[] roots = _files.Documents.Where(doc => doc.FilePath is not null).Select(doc => doc.DirectoryPath)
             .Distinct(RepositoryComparer).Select(GitService.FindRoot)
-            .Append(_launchedGitRoot).OfType<string>().Distinct(RepositoryComparer).Order(RepositoryComparer).ToArray();
+            .Append(_launchedGitRoot).Append(FolderRepository).Concat(_clonedRoots).OfType<string>().Distinct(RepositoryComparer).Order(RepositoryComparer).ToArray();
         if (_selectedGitRoot is not null && !roots.Contains(_selectedGitRoot, RepositoryComparer)) _selectedGitRoot = null;
         string? root = roots.FirstOrDefault(candidate => RepositoryComparer.Equals(candidate, _selectedGitRoot ?? activeRoot))
             ?? roots.FirstOrDefault();
@@ -622,7 +623,8 @@ public partial class MainWindow
     {
         static string Norm(string p) => Path.GetFullPath(p).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
         string r = Norm(root);
-        return (_gitPanel?.Root is { } shown && RepositoryComparer.Equals(Norm(shown), r))
+        return _clonedRoots.Contains(root, RepositoryComparer) || (_cloning is { } target && RepositoryComparer.Equals(target, root))
+            || (_gitPanel?.Root is { } shown && RepositoryComparer.Equals(Norm(shown), r))
             || (_launchedGitRoot is { } launched && RepositoryComparer.Equals(Norm(launched), r))
             || _files.Documents.Any(d => d.FilePath is { } path && RepositoryComparer.Equals(GitService.FindRoot(path), root));
     }
@@ -698,6 +700,7 @@ public partial class MainWindow
             if (shown is { IsHex: true }) { CloseDiff(); SetStatusMessage(Loc.T("Hex.NoCompare")); return; }
             OpenDiff($"HEAD: {rel}", DiffView.ReadOnlyDocument(head), false, $"{Loc.T("Git.Index")}: {rel}", DiffView.ReadOnlyDocument(index), false, e.FullPath);
             _headComparison = new(root, rel, null, e.OriginalPath);
+            if (e.Index != 'D' && _diffView is { } staged) StartPartialStaging(staged, DiffStaging.Unstage);
             RefreshCommandStates();
             return;
         }
@@ -713,6 +716,7 @@ public partial class MainWindow
             OpenDiff($"{Loc.T("Git.Index")}: {rel}", baseBytes is null ? "" : DecodeFor(open, baseBytes),
                 Loc.T("Diff.Working", open.FileName), open.Document, true, e.FullPath);
             _headComparison = new(root, rel, open, e.OriginalPath, baseRevision);
+            if (_diffView is { } unstaged) StartPartialStaging(unstaged, DiffStaging.Stage);
             RefreshCommandStates();
             return;
         }

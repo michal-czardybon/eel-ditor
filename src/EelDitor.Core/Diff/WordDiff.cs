@@ -17,7 +17,15 @@ public readonly record struct WordSpan(int Start, int Length, WordChange Kind)
 /// (EndLine, EndColumn) — lines of the new text, 0-based, without line ends — with <see cref="OldText"/> (lines joined
 /// with "\n"); or, for whole changed lines (<see cref="Lines"/> set), put back those lines of the old text.
 /// </summary>
-public sealed record WordRevert(DiffBlock? Lines, int Line, int Column, int EndLine, int EndColumn, string OldText);
+public sealed record WordRevert(DiffBlock? Lines, int Line, int Column, int EndLine, int EndColumn, string OldText)
+{
+    /// <summary>The other way (the change made in the old text): this place of the old text gives way to <see cref="NewText"/>.</summary>
+    public int OldLine { get; init; }
+    public int OldColumn { get; init; }
+    public int OldEndLine { get; init; }
+    public int OldEndColumn { get; init; }
+    public string NewText { get; init; } = "";
+}
 
 /// <summary>One text with the old and the new words of every change side by side, like <c>git diff --word-diff</c>.</summary>
 public sealed class WordDiffResult
@@ -109,12 +117,19 @@ public static class WordDiff
             else
             {
                 int blockLine = b.NewStart;
+                int oldBlockLine = b.OldStart;
                 var positions = new Positions(newBlock);
-                AppendWordDiff(oldBlock, newBlock, Mark, s => sb.Append(s), (from, to, oldText) =>
+                var oldPositions = new Positions(oldBlock);
+                AppendWordDiff(oldBlock, newBlock, Mark, s => sb.Append(s), (from, oldFrom, oldText, newText) =>
                 {
                     var (l0, c0) = positions.At(from);
-                    var (l1, c1) = positions.At(to);
-                    current = new WordRevert(null, blockLine + l0, c0, blockLine + l1, c1, oldText);
+                    var (l1, c1) = positions.At(from + newText.Length);
+                    var (m0, d0) = oldPositions.At(oldFrom);
+                    var (m1, d1) = oldPositions.At(oldFrom + oldText.Length);
+                    current = new WordRevert(null, blockLine + l0, c0, blockLine + l1, c1, oldText)
+                    {
+                        OldLine = oldBlockLine + m0, OldColumn = d0, OldEndLine = oldBlockLine + m1, OldEndColumn = d1, NewText = newText,
+                    };
                 });
             }
             if (!lastNew) sb.Append('\n');
@@ -165,26 +180,27 @@ public static class WordDiff
         }
     }
 
-    /// <param name="revert">Called before each change's runs are marked: the change's range in the new block and the
-    /// old text that replaces it to revert the change (whitespace included, exactly).</param>
+    /// <param name="revert">Called before each change's runs are marked: where the change starts in the new and in the old
+    /// block, and its old and new text (whitespace included, exactly).</param>
     private static void AppendWordDiff(string oldBlock, string newBlock, Action<string, WordChange> mark, Action<string> plain,
-        Action<int, int, string> revert)
+        Action<int, int, string, string> revert)
     {
         var chunker = new WhitespaceChunker();
         var oldTokens = chunker.Chunk(oldBlock);
         var newTokens = chunker.Chunk(newBlock);
-        int ni = 0, from = 0; // from: where newTokens[ni] starts in the new block
+        int ni = 0, from = 0, oldFrom = 0; // from: where newTokens[ni] starts in the new block; oldFrom: the same place in the old one
         foreach (var d in SharedItemsDiff.Compute(oldTokens, newTokens))
         {
-            for (; ni < d.NewStart; ni++) { plain(newTokens[ni]); from += newTokens[ni].Length; }
+            for (; ni < d.NewStart; ni++) { plain(newTokens[ni]); from += newTokens[ni].Length; oldFrom += newTokens[ni].Length; }
             // Removed words; whitespace around them is not marked (git does the same).
             string removed = string.Concat(oldTokens.Skip(d.OldStart).Take(d.OldCount));
             string added = string.Concat(newTokens.Skip(d.NewStart).Take(d.NewCount));
-            revert(from, from + added.Length, removed);
+            revert(from, oldFrom, removed, added);
             EmitTrimmed(removed, WordChange.Deleted, mark, plain, keepWhitespace: false);
             EmitTrimmed(added, WordChange.Inserted, mark, plain, keepWhitespace: true);
             ni = d.NewStart + d.NewCount;
             from += added.Length;
+            oldFrom += removed.Length;
         }
         for (; ni < newTokens.Count; ni++) plain(newTokens[ni]);
     }

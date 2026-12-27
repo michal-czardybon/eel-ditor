@@ -3,6 +3,10 @@
 ## Unreleased
 
 - **CHANGED:** Document tabs: every open file has its tab, and the tabs come back in the same order after a restart. Closing the last tab closes the last open file; before, a file without a tab could take its place.
+- **NEW:** Stage a part of a file: click the file in the Git tab and press **Stage change** above the comparison (Ctrl+Shift+Enter). Select lines to stage only them; in the word view a single change of a paragraph can be staged. In the staged list the same button unstages. A file staged in part is marked "in part".
+- **NEW:** **Clone repository** in the File menu and at the end of the list of repositories in the Git tab, with a choice of the branch, the new directory's name and whether to download the submodules (on by default).
+- **NEW:** The window of a folder shows the folder's git repository in the Git tab before any file is open.
+- **FIXED:** A comparison whose first change was on the first line opened at the second change; the word view always did.
 
 ## 1.3.1
 

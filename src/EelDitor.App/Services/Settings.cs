@@ -94,6 +94,8 @@ public sealed class AppSettings
     /// <summary>The hints already shown (see MainWindow.Hints): each once.</summary>
     public List<string> SeenHints { get; set; } = [];
     public List<string> ReplaceHistory { get; set; } = [];
+    /// <summary>Where the last repository was cloned to (the folder its folder was made in).</summary>
+    public string CloneDirectory { get; set; } = "";
     public string FindInFilesDirectory { get; set; } = "";
     public string FindInFilesFilter { get; set; } = "*.*";
     public string FindInFilesExclude { get; set; } = "bin;obj;.git;node_modules;.vs";

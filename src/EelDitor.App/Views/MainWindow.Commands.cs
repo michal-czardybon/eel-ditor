@@ -354,6 +354,7 @@ public partial class MainWindow
         Add("file.new", "Menu.File.New", NewDocument, ["Ctrl+N"]);
         Add("file.open", "Menu.File.Open", () => _ = OpenFilesDialogAsync(), ["Ctrl+O"]);
         Add("file.openFolder", "Menu.File.OpenFolder", () => _ = OpenFolderDialogAsync(), null, tooltipKey: "Menu.File.OpenFolderTip");
+        Add("file.clone", "Menu.File.Clone", () => _ = CloneAsync(), null, tooltipKey: "Menu.File.CloneTip");
         Add("file.openSolution", "Menu.File.OpenSolution", () => _ = OpenSolutionDialogAsync(), null, tooltipKey: "Menu.File.OpenSolutionTip");
         // Before "file.reload": the first command that can run takes F5, and while comparing it is this one.
         Add("diff.refresh", "Menu.Compare.Refresh", () => _ = RefreshDiffAsync(), ["F5"], () => _diffView is not null, tooltipKey: "Menu.Compare.RefreshTip");
@@ -515,6 +516,11 @@ public partial class MainWindow
         // Whole-file operations work in the word view too; single blocks only in the side-by-side one.
         Add("diff.revertAll", "Diff.RevertAll", () => _diffView?.CopyAll(toRight: true), null,
             () => _diffView is { RightEditable: true, HasChanges: true }, tooltipKey: "Diff.RevertAllTip");
+        // One key for both: a comparison of the Git tab has one of them. Not Alt+Left, which is Back elsewhere.
+        Add("git.stagePart", "Menu.Compare.StagePart", () => _diffView?.RequestPart(), ["Ctrl+Shift+Enter"],
+            () => _diffView is { Staging: DiffStaging.Stage, CanTakePart: true }, tooltipKey: "Diff.StageTip");
+        Add("git.unstagePart", "Menu.Compare.UnstagePart", () => _diffView?.RequestPart(), ["Ctrl+Shift+Enter"],
+            () => _diffView is { Staging: DiffStaging.Unstage, CanTakePart: true }, tooltipKey: "Diff.UnstageTip");
         Add("diff.next", "Menu.Compare.NextChange", () => GoToDiffChange(1), ["F7", "Alt+Down"], () => _diffView?.HasChanges == true);
         Add("diff.prev", "Menu.Compare.PrevChange", () => GoToDiffChange(-1), ["Shift+F7", "Alt+Up"], () => _diffView?.HasChanges == true);
         Add("diff.copyRight", "Menu.Compare.CopyRight", () => { if (_diffView is { WordMode: true } words) words.RevertCurrentChange(); else _diffView?.CopyBlock(toRight: true); },
@@ -717,7 +723,7 @@ public partial class MainWindow
         indentMenu.Items.Add(new MenuItem { Header = "…" });
 
         MainMenu.Items.Add(Sub("Menu.File",
-            Item("file.new"), Item("file.open"), Item("file.openFolder"), Item("file.openSolution"), _recentMenu, Item("file.reload"), Sep(),
+            Item("file.new"), Item("file.open"), Item("file.openFolder"), Item("file.openSolution"), Item("file.clone"), _recentMenu, Item("file.reload"), Sep(),
             Item("file.save"), Item("file.saveAs"), Item("file.saveAll"), Sep(),
             Item("file.exportPdf"), Item("file.exportHtml"), Item("file.print"), Sep(),
             Item("file.close"), Item("file.closeOthers"), Item("file.closeAll"), Sep(),
@@ -791,6 +797,7 @@ public partial class MainWindow
             Item("diff.head"), Item("diff.disk"), Item("diff.file"), Sep(),
             Item("diff.next"), Item("diff.prev"), Item("diff.words"), Item("diff.refresh"), Sep(),
             Item("diff.copyRight"), Item("diff.copyLeft"), Item("diff.copyAllRight"), Item("diff.copyAllLeft"), Sep(),
+            Item("git.stagePart"), Item("git.unstagePart"), Sep(),
             Item("diff.close"), Sep(),
             _conflictsMenu = Sub("Menu.Compare.Conflicts", Item("conflict.next"), Item("conflict.prev"), Sep(),
                 Item("conflict.current"), Item("conflict.incoming"), Item("conflict.both")), Sep(),

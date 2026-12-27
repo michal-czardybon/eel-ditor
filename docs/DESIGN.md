@@ -1060,6 +1060,39 @@ diff-friendly mode.
   subject in the tooltip). It is the blame of the text as it is in the editor (`git blame --contents`), so lines
   changed since the last commit say "not committed", and it follows the edits after a pause and the document shown.
   A click opens the repository log at that commit (loading further back until it is found).
+- **Staging a part of a file** (user's request) is done in the comparison a click on the file in the Git tab opens; there is no
+  separate "staging mode" and no patch to edit. One button over the index's side: "Stage change" in index ↔ file, "Unstage
+  change" in HEAD ↔ index; also in the context menu and the Compare menu, Ctrl+Shift+Enter for both. The traps, and what is done about them:
+  - *What exactly will be staged?* What is outlined: the change F7 goes to, or, when text is selected, the changed lines of the
+    selection (the outline shrinks to them and the button says "Stage selected lines (3)"). A line goes with the similar line it
+    replaces. A selection with no change in it stages nothing (the button is off), never the change around it. In the word view it is one
+    change of words, the rest of the paragraph stays: staging the whole line there would take changes the outline does not show.
+  - *Text not saved.* The comparison shows the editor's text, git and the next commit know the file: "Save and stage" is asked
+    for, or nothing happens. Otherwise a commit would hold text that is in no file.
+  - *The change disappears from view.* It went to the other list: the status bar says so and how many are left, the next change
+    becomes the current one, and a file in both lists is marked "in part" in each.
+  - *A stale comparison* (the file or the index changed by another program): both texts are compared with git's just before; when they
+    differ nothing is staged, the comparison is refreshed and the status bar says it.
+  - *Noise in the commit.* Staged lines take the index's line endings and byte order mark. When only those differ in the end, the
+    status bar says why the file is still in the unstaged list.
+  - *HEAD ↔ file* (Compare with HEAD) has no such button: its left side is not the index, so a change shown there may be staged already.
+  - The key is not Alt+Left (copy to the left, as in WinMerge): Alt+Left is Back everywhere else, and would stage by mistake.
+
+  How: the new content of the index is built from the bytes git stores and written with `hash-object` and
+  `update-index --cacheinfo`, not with `git apply` (no patch that may fail to fit, any subset of lines). The file's lines as git stores them come from `git add` into a copy
+  of the index, so line endings and attributes are git's own. Staging the last part is a plain `git add`; unstaging the last one a
+  plain `git restore --staged`. Binary files, UTF-16, links and files that go through a filter (git-lfs) are staged whole only.
+- **A comparison opens at its first change**, also when that one is on the first line (it opened at the second one).
+- **Clone** (user's request): File → Clone repository, and the last item of the Git tab's list of repositories, under a line (there also while
+  the list is empty). **Why there:** it adds a repository to that list; a button beside the list took the room of the repository's path, and the "…" menu
+  is about the current repository. Only a choice in the open list runs it, not the arrow keys or the wheel over the closed one. An address in the clipboard is filled in only when it is surely a repository's; the folder to be made is shown before it is made.
+  The folder's name follows the address until the user types another one. The branches are read from the server when their list is opened, not while the address
+  is typed: each reading is a connection and may ask for a password. "Download the submodules too" is ticked each time (a project seldom builds without
+  them; the user's decision: a checkbox, for who does not want them at once). They are a second command (`submodule update --init --recursive`): when one cannot be
+  read, the repository is there and opens, and a message says what is missing. No options for LFS (git runs it by itself where it is
+  installed) nor for a PuTTY key (ssh and its agent have the keys). The git console
+  shows the command; the new folder opens in a window of its own, as "Open folder" does. That window's Git tab shows the folder's
+  repository before any file is open.
 - **Git panel toolbars**, one per section: Rescan, Stage, Pull, Log, … above the unstaged list; Unstage, Commit, Push,
   Console under the "staged" header, followed by the commit message. **Why:** one row of seven buttons usually wrapped,
   and the split shows what each button acts on. Git's commands keep git's English names in
