@@ -9,6 +9,7 @@
 - **NEW:** An unexpected error shows a window with details to copy and the address on GitHub to report it. Many such errors were silent: the command just did nothing.
 - **NEW:** The size of each open file, and the lines added and removed in each file of the Git/SVN tab. Each can be turned off in the View menu.
 - **CHANGED:** The branch and the number of changed files are in the tooltip of a folder in Open files, not beside its name.
+- **CHANGED:** Document tabs stay in their places, as in a browser: drag one with the mouse to move it. A new tab is the last, one opened from a link stands next to the document with the link. When they do not all fit, the arrows at the end of the row or the mouse wheel scroll them, and the last one in sight is cut off where the room ends. Back and Forward follow the order in which you viewed the documents, whatever the order of the tabs.
 - **CHANGED:** A line between the two rows of options in the Git/SVN tab: how the files are listed, and which.
 - **CHANGED:** The menu and the tooltip of "Show all characters" name Ctrl+Shift+CapsLock; Ctrl+Shift+8 works too.
 - **CHANGED:** Line endings in the Edit menu and the status bar are named "Windows (CR LF)", "Unix (LF)", "Mac (CR)", with the document's own marked. Choosing another still converts the whole document.

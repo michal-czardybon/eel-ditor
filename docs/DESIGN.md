@@ -329,26 +329,33 @@ test builds away from the running app's folder.
   tabs, so it must stand out.
 - **Back and Forward between documents** (user's request: after a look at another document, the one being edited
   was forgotten): ← → in the document's header, Alt+Left / Alt+Right, the mouse's back and forward buttons. One row of
-  documents, each in it once (`NavigationHistory`): Back and Forward go along it and never change it; another document shown
-  goes to the end, with the one it was opened from right before it, so Back returns there; closed documents drop out. It is
-  not the most-recently-used order of Ctrl+Tab. **Why not a browser's history** (as it was): it held a document several times
-  and showing another one cleared Forward; as tabs that would be doubled tabs, and tabs lost by opening a file. Alt+Left/Right in a table still move
+  documents in the order of viewing, each in it once (`NavigationHistory`): Back and Forward go along it and never change it;
+  another document shown, also by its tab, goes to the end, with the one shown before right before it, so Back returns there;
+  closed documents drop out. It is not the order of Ctrl+Tab, which Back and Forward change. The row is kept in the session
+  (`SessionFile.Viewed`). **Why not a browser's history** (as it was): it held a document several times
+  and showing another one cleared Forward. Alt+Left/Right in a table still move
   columns (that binding comes first); elsewhere they go back and forward. The tooltips say where the buttons lead.
   **Tabs** (`DocumentTabs`; user's request, a setting, off by default; also a button in the document's header and View →
-  Document tabs) show this row above the header, the newest last. A click
-  is as many steps of Back or Forward; the tabs cannot be moved. Only whole tabs that fit are shown (the newest ones, or the
-  ones from the current document on when it is before them): the rest is left to the arrows, with no second row and no
-  scrolling. A tab closes with its ✕ (shown on the current tab and the one under the pointer; its place is always kept, so
+  Document tabs) stand above the header, **each in its place, as in a browser** (user's decision): a new one is the last, one
+  opened from a link stands right after the document with the link, and only the user moves them, by dragging. **Why:** they
+  showed the row of Back and Forward, so going to a document by the list, Ctrl+Tab or a search result moved its tab;
+  the user expected people to find that irritating. One row cannot both stay in place and show what was used last: that is what
+  Back, Ctrl+Tab and the list of recent documents are for.
+  When they do not all fit in the one row, **it has arrows of its own** (‹ ›, at its right end;
+  user's decision) that scroll it, as the mouse wheel does, without showing another document; a document that comes to be shown
+  brings its whole tab into sight. **The tab after the last whole one is drawn cut off at the arrows**, as in Notepad++ (user's
+  request). **Why:** the empty place there looked like the end of the row. A click on it shows its document, and the row scrolls
+  when the button is released, not when it is pressed: the tab would jump away from the pointer. A tab closes with its ✕ (shown on the current tab and the one under the pointer; its place is always kept, so
   the tabs do not move), a middle click, or its context menu, which is the one of the file's row in the list.
   A line runs under the whole row, broken only by the current tab, which has the header's colour; the others have the
   chrome's. **Why:** the others had the header's colour and no line, so they ran into the document (user's feedback).
-  **Every open file is in the row, and the row is kept in the session** (`SessionFile.Place`; user's decision): a file opened
-  without being shown goes to its end. **Why:** the row held only the documents shown since the start, so after a restart the
-  open files had no tabs, and closing the only tab showed a file that had none. Now the last tab is the last open file.
-  **After the document shown is closed comes the tab to its left**, where Back leads; after the first one, the tab to its right (user's
-  decision, the same without tabs). **Why:** it was the document used last, as in Ctrl+Tab. A click on a tab moves no tab, so that one could be
-  anywhere in the row and looked chosen at random. A document opened from another stands right after it, so closing it still returns there.
-  A session of an older version has its files in the order of opening. The row also gives the order of use (Ctrl+Tab) of the files not shown since the start.
+  **Every open file has a tab, and their order is kept in the session** (`SessionFile.Place`; user's decision), also a file opened
+  without being shown. **Why:** only the documents shown since the start had one, so after a restart the
+  open files had no tabs, and closing the only tab showed a file that had none.
+  **After the document shown is closed comes the tab to its left**; after the first one, the tab to its right (user's
+  decision, the same without tabs). **Why:** it was the document used last, as in Ctrl+Tab, which could be
+  anywhere in the row and looked chosen at random.
+  A session of an older version has its files in the order of opening. The order of viewing also gives the order of use (Ctrl+Tab) of the files not shown since the start.
   Beside the arrows a small one opens the ten documents shown last (order of Ctrl+Tab); while search results are shown, the
   document the search was started in stands first. **Why:** each result clicked is one more step of Back, so the way to
   the document one came from was long. The arrows stay arrows (a browser's meaning; the user wondered about other icons).

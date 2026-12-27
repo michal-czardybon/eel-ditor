@@ -8,12 +8,16 @@ namespace EelDitor.App.Views;
 
 /// <summary>
 /// Back and Forward between the documents shown (user's request: after a look at another document, the way back to
-/// the one being edited was forgotten). The ← → buttons in the document's header, the tabs, Alt+Left / Alt+Right outside a
-/// table (in a table those keys move columns), and the mouse's back and forward buttons.
+/// the one being edited was forgotten). The ← → buttons in the document's header, Alt+Left / Alt+Right outside a
+/// table (in a table those keys move columns), and the mouse's back and forward buttons. They follow the order of viewing;
+/// the tabs have an order of their own, which only the user changes.
 /// </summary>
 public partial class MainWindow
 {
     private readonly NavigationHistory _history = new();
+
+    /// <summary>The tabs, from left to right.</summary>
+    private readonly List<EditorDocument> _tabs = [];
 
     /// <summary>A document is being shown by Back or Forward (it is not a new visit).</summary>
     private bool _navigating;
@@ -25,7 +29,8 @@ public partial class MainWindow
         DocHeader.RecentButton.Click += (_, _) => RecentMenu().ShowAt(DocHeader.RecentButton);
         InitResultsPanel();
         DocTabs.MenuOf = doc => BuildFileContextMenu(() => _files.Documents.Contains(doc) ? doc : null);
-        DocTabs.Chosen += GoToDocument;
+        DocTabs.Chosen += ChooseTab;
+        DocTabs.Moved += MoveTab;
         DocTabs.CloseRequested += CloseByUser;
         DocHeader.TabsButton.Click += (_, _) => { ToggleDocumentTabs(); FocusEditor(); };
         DocHeader.BackButton.Click += (_, _) => NavigateDocuments(back: true);
@@ -55,37 +60,80 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Every open file is in the row, also one opened without being shown (the order of the row is then the order of
-    /// opening). While the session is being read its files wait for <see cref="RestoreHistory"/>.
+    /// Every open file has a tab: a new one is the last, the others stay where they are. While the session is being read
+    /// only the documents shown have one; its files wait for <see cref="RestoreTabsAndHistory"/>.
     /// </summary>
-    private void AddOpenedToHistory()
+    private void UpdateTabRow()
     {
-        if (!_sessionRestored) return;
-        foreach (var doc in _files.Documents) if (!doc.Temporary) _history.Append(doc);
+        var open = _files.Documents.ToHashSet();
+        _tabs.RemoveAll(d => !open.Contains(d));
+        var present = _tabs.ToHashSet();
+        foreach (var doc in _files.Documents)
+            if (!present.Contains(doc) && ((_sessionRestored && !doc.Temporary) || ReferenceEquals(doc, _active) || _history.Items.Contains(doc))) _tabs.Add(doc);
+    }
+
+    /// <summary>The document to show when one is closed: the tab to its left, or to the right of the first.</summary>
+    private EditorDocument? NeighbourTab(EditorDocument doc)
+    {
+        int index = _tabs.IndexOf(doc);
+        return index < 0 ? null : _tabs.Take(index).LastOrDefault(d => !d.Temporary) ?? _tabs.Skip(index + 1).FirstOrDefault(d => !d.Temporary);
+    }
+
+    /// <summary>A tab dragged by the user to another place.</summary>
+    private void MoveTab(EditorDocument doc, int index)
+    {
+        if (!_tabs.Remove(doc)) return;
+        _tabs.Insert(Math.Clamp(index, 0, _tabs.Count), doc);
+        UpdateNavigationButtons();
+        ScheduleSessionSave();
+    }
+
+    /// <summary>A document opened from a link stands right after the one with the link, as in a browser.</summary>
+    private void PlaceTabAfter(EditorDocument from, EditorDocument opened)
+    {
+        UpdateTabRow();
+        if (ReferenceEquals(from, opened) || !_tabs.Contains(from) || !_tabs.Remove(opened)) return;
+        _tabs.Insert(_tabs.IndexOf(from) + 1, opened);
+        UpdateNavigationButtons();
     }
 
     /// <summary>
-    /// The last session's row comes back: its documents in their order, and after them the ones the user has opened or
-    /// shown since the start. <paramref name="shownBySession"/>: the document shown first is the session's active one,
-    /// not the user's choice, so it keeps its place too.
+    /// The last session's tabs come back in their order, and after them the files the user has opened since the start.
+    /// Back and Forward go on from the session's order of viewing. <paramref name="shownBySession"/>: the document shown
+    /// first is the session's active one, not the user's choice, so it keeps its place too.
     /// </summary>
-    private void RestoreHistory(bool shownBySession)
+    private void RestoreTabsAndHistory(bool shownBySession)
     {
         DropClosedFromHistory();
-        if (shownBySession && _history.Items.Count == 1) _history.Remove(_history.Items[0]);
+        UpdateTabRow();
+        if (shownBySession && _history.Items.Count == 1)
+        {
+            _tabs.Remove(_history.Items[0]);
+            _history.Remove(_history.Items[0]);
+        }
         // A session of an older version has no places: its files are in the order of opening.
-        var restored = _files.Documents.Where(d => !d.Temporary).Select((d, i) => (Doc: d, Place: d.RestoredPlace ?? i))
-            .OrderBy(x => x.Place).Select(x => x.Doc).ToList();
-        _history.InsertFirst(restored);
-        if (_active is not null) _history.GoTo(_active);
-        // Ctrl+Tab: not shown since the start, the newest of the row first.
-        for (int i = 0; i < restored.Count; i++) if (restored[i].LastActivated <= 0) restored[i].LastActivated = i - restored.Count;
+        var restored = _files.Documents.Where(d => !d.Temporary && (d.RestoredPlace is not null || !_tabs.Contains(d)))
+            .Select((d, i) => (Doc: d, Place: d.RestoredPlace ?? i)).OrderBy(x => x.Place).Select(x => x.Doc).ToList();
+        _tabs.RemoveAll(restored.Contains);
+        _tabs.InsertRange(0, restored);
+
+        // The ones never shown are not in the history, unless the session does not say which they are.
+        var byViewing = restored.OrderBy(d => d.RestoredViewed ?? -1).ToList(); // stable: else in the order of the tabs
+        _history.InsertFirst(byViewing.Any(d => d.RestoredViewed is not null) ? byViewing.Where(d => d.RestoredViewed is not null) : byViewing);
+        if (_active is not null && !_history.GoTo(_active)) _history.Visit(null, _active);
+        // Ctrl+Tab: not shown since the start, the ones viewed last first.
+        for (int i = 0; i < byViewing.Count; i++) if (byViewing[i].LastActivated <= 0) byViewing[i].LastActivated = i - byViewing.Count;
     }
 
-    /// <summary>
-    /// Shows a document of the row of Back and Forward, which stays as it is: a step of theirs, or a click on a tab (as many
-    /// steps). A tab closes a comparison, as choosing a file in the list does.
-    /// </summary>
+    /// <summary>A click on a tab shows its document, as choosing the file in the list does; it closes a comparison.</summary>
+    private void ChooseTab(EditorDocument doc)
+    {
+        if (_diffView is not null) CloseDiff();
+        Activate(doc);
+        FocusEditor();
+    }
+
+    /// <summary>Shows a document of the row of Back and Forward, which stays as it is.</summary>
     private void GoToDocument(EditorDocument target)
     {
         if (!_history.GoTo(target)) return;
@@ -108,9 +156,9 @@ public partial class MainWindow
     private void UpdateNavigationButtons()
     {
         DropClosedFromHistory();
-        AddOpenedToHistory();
-        DocTabs.IsVisible = _settings.ShowDocumentTabs && _history.Items.Count > 0;
-        if (DocTabs.IsVisible) DocTabs.Show(_history.Items, _active);
+        UpdateTabRow();
+        DocTabs.IsVisible = _settings.ShowDocumentTabs && _tabs.Count > 0;
+        if (DocTabs.IsVisible) DocTabs.Show(_tabs, _active);
         DocHeader.TabsButton.IsVisible = _active is not null;
         ToolTip.SetTip(DocHeader.TabsButton, Loc.T(_settings.ShowDocumentTabs ? "Nav.HideTabs" : "Nav.ShowTabs"));
         void Set(Button button, bool back)

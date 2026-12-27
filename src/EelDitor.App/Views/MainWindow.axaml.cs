@@ -471,7 +471,7 @@ public partial class MainWindow : Window
     internal void Activate(EditorDocument? doc)
     {
         if (ReferenceEquals(doc, _active)) return;
-        AddOpenedToHistory();
+        UpdateTabRow();
         if (!_navigating && doc is not null) _history.Visit(_active, doc);
         CloseCellEditor();
         // The comparison belongs to the document it was opened for; switching files closes it. A document set aside
@@ -720,7 +720,10 @@ public partial class MainWindow : Window
             return;
         if (resolved is { } full && File.Exists(full))
         {
-            if (await OpenFileByUserAsync(full) is { } opened && anchor is not null) GoToHeading(opened, anchor);
+            var (from, isNew) = (_active, _files.FindByPath(full) is null);
+            var opened = await OpenFileByUserAsync(full);
+            if (opened is not null && from is not null && isNew) PlaceTabAfter(from, opened);
+            if (opened is not null && anchor is not null) GoToHeading(opened, anchor);
         }
         else SetStatusMessage(Loc.T("Link.NotFound", url));
     }

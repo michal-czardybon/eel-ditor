@@ -1,9 +1,9 @@
 namespace EelDitor.App.Documents;
 
 /// <summary>
-/// The open documents, each once, in one row (kept in the session): Back and Forward go along it and change nothing in it, so a tab a few places away
-/// is the same as that many steps of Back or Forward. Showing another document puts it at the end, with the one it was opened
-/// from right before it: Back returns there, and no document drops out of the row until it is closed.
+/// The documents shown, each once, in the order of viewing (kept in the session): Back and Forward go along the row and
+/// change nothing in it. Showing another document puts it at the end, with the one shown before right before it: Back
+/// returns there, and no document drops out of the row until it is closed. The tabs have another order.
 /// </summary>
 public sealed class NavigationHistory
 {
@@ -16,7 +16,7 @@ public sealed class NavigationHistory
     public EditorDocument? BackTarget => _current > 0 ? _items[_current - 1] : null;
     public EditorDocument? ForwardTarget => _current >= 0 && _current < _items.Count - 1 ? _items[_current + 1] : null;
 
-    /// <summary>Another document is shown instead of <paramref name="from"/> (not by Back, Forward or a tab).</summary>
+    /// <summary>Another document is shown instead of <paramref name="from"/> (not by Back or Forward).</summary>
     public void Visit(EditorDocument? from, EditorDocument to)
     {
         if (ReferenceEquals(from, to)) return;
@@ -39,28 +39,12 @@ public sealed class NavigationHistory
         return true;
     }
 
-    /// <summary>A document opened but not shown: the last of the row, which stays where it is.</summary>
-    public void Append(EditorDocument doc)
-    {
-        if (!_items.Contains(doc)) _items.Add(doc);
-    }
-
     /// <summary>The last session's documents, in their order, before the ones already in the row.</summary>
     public void InsertFirst(IEnumerable<EditorDocument> documents)
     {
         var older = documents.Where(d => !_items.Contains(d)).Distinct().ToList();
         _items.InsertRange(0, older);
         if (_current >= 0) _current += older.Count;
-    }
-
-    /// <summary>
-    /// The document to show when <paramref name="doc"/> is closed: the one before it, or after it when it is the first.
-    /// Those that <paramref name="can"/> refuses are passed over; null when there is none.
-    /// </summary>
-    public EditorDocument? Neighbour(EditorDocument doc, Func<EditorDocument, bool> can)
-    {
-        int index = _items.IndexOf(doc);
-        return index < 0 ? null : _items.Take(index).LastOrDefault(can) ?? _items.Skip(index + 1).FirstOrDefault(can);
     }
 
     /// <summary>A closed document leaves the row.</summary>

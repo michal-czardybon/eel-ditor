@@ -602,7 +602,7 @@ public partial class MainWindow
     /// Closing a file by hand (Ctrl+W, ✕, the file's menu, a middle click): when the file is being compared, the first
     /// close ends the comparison and only the next one closes the file, so closing the diff never closes the file.
     /// </summary>
-    private void CloseByUser(EditorDocument doc)
+    internal void CloseByUser(EditorDocument doc)
     {
         if (_diffView is not null && ReferenceEquals(doc, _active))
         {
@@ -615,9 +615,9 @@ public partial class MainWindow
     private async Task CloseDocumentAsync(EditorDocument doc, bool force = false)
     {
         if (!force && !await ConfirmCloseAsync(doc)) return;
-        // The next document is the tab to the left, where Back leads (the first one: to the right).
-        AddOpenedToHistory();
-        var next = _history.Neighbour(doc, d => !d.Temporary && _files.Documents.Contains(d))
+        // The next document is the tab to the left, or to the right of the first one.
+        UpdateTabRow();
+        var next = NeighbourTab(doc)
             ?? _files.MostRecentlyUsed().FirstOrDefault(d => !ReferenceEquals(d, doc));
         if (doc.FilePath is not null) _monitor.Unwatch(doc.FilePath);
         // Saved or discarded by the user: its backup goes.
@@ -633,10 +633,7 @@ public partial class MainWindow
         }
         if (ReferenceEquals(doc, _active))
         {
-            // Closing opens nothing: the next document keeps its place among the tabs.
-            _navigating = next is not null && _history.GoTo(next);
-            try { Activate(next); }
-            finally { _navigating = false; }
+            Activate(next);
         }
         _files.Remove(doc);
         _history.Remove(doc);
@@ -860,8 +857,9 @@ public partial class MainWindow
         // A document opened for a look is not in the session: the last of the open files shown is the active one.
         var shown = _active ?? _documentBeforeDiff;
         if (shown is { Temporary: true }) shown = _files.MostRecentlyUsed().FirstOrDefault();
-        AddOpenedToHistory();
-        var places = _history.Items.Select((d, i) => (d, i)).ToDictionary(x => x.d, x => x.i);
+        UpdateTabRow();
+        var places = _tabs.Select((d, i) => (d, i)).ToDictionary(x => x.d, x => x.i);
+        var viewed = _history.Items.Select((d, i) => (d, i)).ToDictionary(x => x.d, x => x.i);
         var session = new Session
         {
             ActivePath = shown?.FilePath,
@@ -879,6 +877,7 @@ public partial class MainWindow
                 CsvHeader = d.CsvHeader,
                 Syntax = d.SyntaxOverride,
                 Place = places.TryGetValue(d, out int place) ? place : null,
+                Viewed = viewed.TryGetValue(d, out int turn) ? turn : null,
             }).ToList(),
         };
         return session;
@@ -909,7 +908,7 @@ public partial class MainWindow
             });
         if (!launching) await openLaunchFiles(); // a repository to show in the Git tab
         if (_active is null) Activate(SessionActive(session) ?? _files.Documents.FirstOrDefault());
-        RestoreHistory(shownBySession: !launching);
+        RestoreTabsAndHistory(shownBySession: !launching);
         if (restored > 0) SetStatusMessage(Loc.T("Status.BackupsRestored", restored));
     }
 

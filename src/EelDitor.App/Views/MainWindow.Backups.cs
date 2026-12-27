@@ -135,6 +135,7 @@ public partial class MainWindow
         doc.VerticalOffset = entry.VerticalOffset;
         doc.Pinned = entry.Pinned;
         doc.RestoredPlace = entry.Place;
+        doc.RestoredViewed = entry.Viewed;
         // A confidential document comes back hidden: the window may open with someone watching.
         doc.Confidential = entry.Confidential;
         doc.CsvHeader = entry.CsvHeader;

@@ -152,7 +152,7 @@
         <Grid x:Name="EditorArea" ColumnDefinitions="*,0,0" RowDefinitions="*,0,0">
           <DockPanel>
               <StackPanel DockPanel.Dock="Top">
-                <!-- The documents shown lately (a setting, off by default) -->
+                <!-- Tabs of the open documents (a setting, off by default) -->
                 <Panel>
                   <!-- Between the tabs and the document; the current tab covers its part of it. -->
                   <Border x:Name="DocTabsLine" Height="1" VerticalAlignment="Bottom" IsVisible="{Binding #DocTabs.IsVisible}"

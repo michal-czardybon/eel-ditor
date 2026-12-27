@@ -121,8 +121,11 @@ public sealed class SessionFile
     public bool? CsvHeader { get; set; }
     public string? Syntax { get; set; }
 
-    /// <summary>Its place in the row of Back and Forward, which the tabs show (null: a session of an older version).</summary>
+    /// <summary>Its place among the tabs (null: a session of an older version).</summary>
     public int? Place { get; set; }
+
+    /// <summary>Its place in the row of Back and Forward (null: not shown yet, or a session of an older version).</summary>
+    public int? Viewed { get; set; }
 }
 
 public sealed class Session
