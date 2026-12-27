@@ -9,6 +9,10 @@
 - **CHANGED:** Document tabs: a line separates the tabs from the document below; only the current tab is joined to it.
 - **CHANGED:** "Clone repository" and "Create git repository" stand out in the list of repositories.
 - **FIXED:** A table from Word with a bold first row and an empty cell in it (such as the corner) could not be pasted: nothing happened.
+- **FIXED:** Pasting a table with merged cells moved the cells after them to the wrong columns.
+- **FIXED:** A cell with several lines, copied from Excel or Word, was split into several rows when pasted into a CSV file.
+- **FIXED:** A link pasted from Word whose address has brackets was not a link.
+- **FIXED:** Code and quotes inside a table cell or a list item pasted from Word showed their Markdown signs.
 - **FIXED:** A right click on a file in the Git tab while the window did not have the focus showed the menu and closed it at once.
 
 ## 1.4.0

@@ -109,6 +109,37 @@ public class HtmlToMarkdownTests
         Assert.Equal("|  |  |\n|---|---|\n| **Imię** i **nazwisko** | **Wiek** |\n| Jan | 3 |", md);
     }
 
+    [Theory]
+    // Merged cells: the others stay in their columns (they moved to the left, "b2" under "A").
+    [InlineData("<table><tr><td rowspan=2>A</td><td>b1</td><td>c1</td></tr><tr><td>b2</td><td>c2</td></tr><tr><td>a3</td><td>b3</td><td>c3</td></tr></table>",
+        "| A | b1 | c1 |\n|  | b2 | c2 |\n| a3 | b3 | c3 |")]
+    [InlineData("<table><tr><td colspan=2>A</td><td>c1</td></tr><tr><td>a2</td><td>b2</td><td>c2</td></tr></table>", "| A |  | c1 |\n| a2 | b2 | c2 |")]
+    [InlineData("<table><tr><td>a1</td><td rowspan=2 colspan=2>B</td><td>d1</td></tr><tr><td>a2</td><td>d2</td></tr></table>", "| a1 | B |  | d1 |\n| a2 |  |  | d2 |")]
+    // Code and a quote in a cell: a fence and ">" showed as text there.
+    [InlineData("<table><tr><td><pre>x = 1\ny = 2</pre></td><td><blockquote><p>q1</p><p>q2</p></blockquote></td></tr></table>", "| `x = 1`<br>`y = 2` | q1<br>q2 |")]
+    public void TablesFromWord_KeepTheirColumnsAndText(string table, string rows) =>
+        Assert.EndsWith("---|\n" + rows, HtmlToMarkdown.Convert(InWord(table)));
+
+    [Fact]
+    public void Code_InAListItem_AndWithAFenceInside()
+    {
+        Assert.Equal("- a `x = 1` `y = 2`", HtmlToMarkdown.Convert(InWord("<ul><li>a<pre>x = 1\ny = 2</pre></li></ul>")));
+        Assert.Equal("````\n```\na\n```\n````", HtmlToMarkdown.Convert(InWord("<pre>```\na\n```</pre>")));
+    }
+
+    [Fact]
+    public void AnAddressWithBrackets_StaysALink() => // only the closing one was escaped, which left the link open
+        Assert.Equal("[t](https://pl.wikipedia.org/wiki/Tabela_%28HTML%29)", HtmlToMarkdown.Convert(InWord("<p class=MsoNormal><a href=\"https://pl.wikipedia.org/wiki/Tabela_(HTML)\">t</a></p>")));
+
+    [Fact]
+    public void TableText_HasNoMarkup()
+    {
+        var (rows, alone) = HtmlToMarkdown.TableText(InWord("<table><tr><td><p><b>1. a_b*</b></p><p>c</p></td><td rowspan=2>x</td><td>&nbsp;</td></tr></table>"))!.Value;
+        Assert.Equal([["1. a_b* c", "x", ""]], rows);
+        Assert.True(alone);
+        Assert.False(HtmlToMarkdown.TableText(InWord("<p>text</p><table><tr><td>a</td></tr></table>"))!.Value.Alone);
+    }
+
     [Fact]
     public void ATableInACell_GivesALinePerRow()
     {

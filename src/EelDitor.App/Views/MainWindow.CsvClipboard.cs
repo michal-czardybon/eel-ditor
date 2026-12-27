@@ -80,12 +80,13 @@ public partial class MainWindow
     /// <summary>Cells on the clipboard as values: tab-separated text, Markdown rows, or an HTML table; null otherwise.</summary>
     private static List<List<string>>? CsvValues(string? html, string? text)
     {
-        if (text is not null && TableClipboard.FromTsv(text) is { } tsv) return tsv;
+        var table = html is not null ? HtmlToMarkdown.TableText(html) : null;
+        // Word writes the paragraphs of a cell as lines of the text, which made rows of their own: then the table counts.
+        if (text is not null && TableClipboard.FromTsv(text) is { } tsv && !(table is { Alone: true } t && t.Rows.Count < tsv.Count))
+            return tsv.Select(r => r.Select(v => v.Replace('\n', ' ')).ToList()).ToList();
         if (text is not null && TableClipboard.MarkdownRows(text) is { Count: > 0 } markdown)
             return markdown.Select(line => RowContents(line).Select(MarkdownCellValue).ToList()).Where(r => r.Count > 0).ToList();
-        if (html is not null && HtmlToMarkdown.TableCells(html) is { } cells)
-            return cells.Rows.Select(r => r.Select(MarkdownCellValue).ToList()).ToList();
-        return null;
+        return table?.Rows;
     }
 
     /// <summary>The text of a Markdown cell as a CSV value: its line breaks as spaces, its escaped pipes as pipes.</summary>

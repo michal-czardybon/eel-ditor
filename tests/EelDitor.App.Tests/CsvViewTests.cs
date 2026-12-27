@@ -139,6 +139,23 @@ public class CsvViewTests
         w.Close();
     }
 
+    [AvaloniaTheory]
+    // Word: a cell of two paragraphs is two lines of the text, and bold must not come as stars.
+    [InlineData("<table><tr><td><p><b>Anna</b></p><p>Maria</p></td><td>Gdynia</td></tr></table>", "Anna\r\nMaria\tGdynia\r\n")]
+    // Excel: a line break in a cell, whose text is then in quotes.
+    [InlineData(null, "\"Anna\nMaria\"\tGdynia\r\n")]
+    public async Task PastingACellOfSeveralLines_IsOneValue(string? table, string text)
+    {
+        var (w, doc) = Open(People, wrap: true);
+        int lines = doc.Document.LineCount;
+        w.Editor.CaretOffset = At(doc, "Nowak");
+        await w.PasteContentAsync(table is null ? null : "<html xmlns:w=\"urn:schemas-microsoft-com:office:word\"><body>" + table + "</body></html>", text);
+        Settle();
+        Assert.EndsWith("Anna Maria,Gdynia,7\n", Text(doc));
+        Assert.Equal(lines, doc.Document.LineCount);
+        w.Close();
+    }
+
     [AvaloniaFact]
     public void MarkdownFormatting_DoesNotApply()
     {

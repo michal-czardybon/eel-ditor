@@ -91,7 +91,7 @@ test builds away from the running app's folder.
   as `<mark>`, `<sub>`, `<sup>`; text that would read as markup (`~x~`, `^x^`, `==`, `<br>` typed in Word, a
   paragraph `---`) is escaped. A header row is taken unbolded only when each cell is one bold span
   (`**Imię** i **nazwisko**` lost its outer stars). A table pasted into a table, or from a web page, goes through
-  the same conversion (`HtmlToMarkdown.TableCells`); the regex reader it replaced wrote `**Hello **world`.
+  the same conversion (`HtmlToMarkdown.TableCells`); a merged cell leaves its other places empty, so the rest keep their columns; the regex reader it replaced wrote `**Hello **world`.
 - **Atomic save** via a temp file and replace, keeping attributes. The temp file is flushed to the disk itself
   (`Flush(true)`) before the replace, and so are the settings and the session: with only the system cache flushed,
   a power cut just after the replace can leave an empty file in place of both versions. A symbolic link is followed

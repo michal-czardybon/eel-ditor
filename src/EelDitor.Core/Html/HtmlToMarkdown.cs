@@ -38,6 +38,9 @@ public static partial class HtmlToMarkdown
     {
         /// <summary>The cells of a "table" block (for a table inside a table cell).</summary>
         public List<List<string>>? Rows { get; init; }
+
+        /// <summary>What a "quote" block holds (for a quote inside a table cell or a list item).</summary>
+        public List<MdBlock>? Inner { get; init; }
     }
 
     /// <summary>The Markdown for the HTML; lines separated by "\n".</summary>
@@ -121,7 +124,8 @@ public static partial class HtmlToMarkdown
                     foreach (var c in own) holder.Children.Add(c);
                     Blocks(holder, parts, listLevel + 1);
                     // A table in an item goes after it (on one line with the item's text its rows showed as pipes).
-                    string item = string.Join(" ", parts.Where(p => p.Kind != "table").Select(p => p.Text.Replace("\n", " "))).Trim();
+                    string item = string.Join(" ", parts.Where(p => p.Kind != "table")
+                        .Select(p => (p.Kind is "pre" or "quote" ? CellText([p]) : p.Text).Replace("\n", " "))).Trim();
                     blocks.Add(new MdBlock("li", item, listLevel + 1, e.Name == "ol", number++));
                     blocks.AddRange(parts.Where(p => p.Kind == "table"));
                     foreach (var list in nested) Block(list, blocks, listLevel + 1);
@@ -139,12 +143,12 @@ public static partial class HtmlToMarkdown
                 var inner = new List<MdBlock>();
                 Blocks(e, inner, listLevel);
                 string quote = Write(inner);
-                if (quote.Length > 0) blocks.Add(new MdBlock("raw", string.Join("\n", quote.Split('\n').Select(l => l.Length > 0 ? "> " + l : ">"))));
+                if (quote.Length > 0) blocks.Add(new MdBlock("quote", string.Join("\n", quote.Split('\n').Select(l => l.Length > 0 ? "> " + l : ">"))) { Inner = inner });
                 return;
             }
             case "pre":
                 string code = e.InnerText.Replace("\r\n", "\n").Trim('\n');
-                if (code.Length > 0) blocks.Add(new MdBlock("raw", "```\n" + code + "\n```"));
+                if (code.Length > 0) blocks.Add(new MdBlock("pre", code));
                 return;
             case "hr":
                 blocks.Add(new MdBlock("raw", "---"));
@@ -201,24 +205,72 @@ public static partial class HtmlToMarkdown
         return CellText(parts);
     }
 
-    /// <summary>Blocks as the lines of a cell: a list item with its bullet or number, a table a line per row.</summary>
+    /// <summary>
+    /// Blocks as the lines of a cell: a list item with its bullet or number, a table a line per row, code as a code span per
+    /// line and a quote as its text (a fence or a "&gt;" works only at the start of a line of its own, and showed as text).
+    /// </summary>
     private static string CellText(List<MdBlock> parts) => string.Join("\n", parts.Select(b => b.Kind switch
     {
         "li" => (b.Ordered ? b.Number + ". " : "• ") + b.Text,
         "table" => string.Join("\n", b.Rows!.Select(r => string.Join(" · ", r.Where(c => c.Length > 0))).Where(l => l.Length > 0)),
+        "pre" => string.Join("\n", b.Text.Split('\n').Select(l => l.Trim().Length > 0 ? CodeSpan(l.TrimEnd()) : "")),
+        "quote" => CellText(b.Inner!),
         _ => b.Text,
     }));
 
-    private static List<(List<string> Cells, bool Header, bool AllBold)> TableRows(HtmlElement table)
+    /// <summary>
+    /// The rows of the first table as plain text, for values that hold no Markdown (CSV): the lines of a cell joined by spaces.
+    /// <c>Alone</c>: there is no text besides the table. Null when there is no table.
+    /// </summary>
+    public static (List<List<string>> Rows, bool Alone)? TableText(string html)
     {
+        var root = HtmlParser.Parse(html);
+        if (root.Find("table") is not { } table) return null;
+        var rows = TableRows(table, plain: true).Select(r => r.Cells).ToList();
+        if (rows.Count == 0) return null;
+        return (rows, PlainText(root.Find("body") ?? root, except: table).Length == 0);
+    }
+
+    /// <summary>The text of an element without markup, in one line.</summary>
+    private static string PlainText(HtmlElement e, HtmlElement? except = null)
+    {
+        var sb = new StringBuilder();
+        void Add(HtmlNode node)
+        {
+            if (node is HtmlText t) sb.Append(t.Text);
+            if (node is not HtmlElement x || Skipped.Contains(x.Name) || ReferenceEquals(x, except)) return;
+            bool apart = x.Name is "br" or "tr" or "td" or "th" || BlockNames.Contains(x.Name);
+            if (apart) sb.Append(' ');
+            foreach (var c in x.Children) Add(c);
+            if (apart) sb.Append(' ');
+        }
+        foreach (var c in e.Children) Add(c);
+        return Regex.Replace(sb.ToString().Replace('\u00A0', ' '), @"\s+", " ").Trim();
+    }
+
+    /// <summary>
+    /// The rows of a table. A merged cell has its text in its first place and leaves the others empty: without them the cells
+    /// after it, and those of the rows below a cell merged downwards, moved to the wrong columns.
+    /// </summary>
+    private static List<(List<string> Cells, bool Header, bool AllBold)> TableRows(HtmlElement table, bool plain = false)
+    {
+        static int Span(HtmlElement td, string name, int max) => int.TryParse(td.Attr(name), out int n) ? Math.Clamp(n, 1, max) : 1;
+        var covered = new Dictionary<int, int>(); // column → how many of the next rows a cell above takes
         var rows = new List<(List<string> Cells, bool Header, bool AllBold)>();
         foreach (var tr in table.Descendants().Where(d => d.Name == "tr" && ReferenceEquals(Closest(d, "table"), table)))
         {
             var cells = new List<string>();
             bool header = tr.Parent?.Name == "thead", allBold = true, any = false;
+            int column = 0;
+            var down = new List<(int Column, int Rows)>();
             foreach (var td in tr.Elements.Where(c => c.Name is "td" or "th"))
             {
                 header |= td.Name == "th";
+                while (covered.ContainsKey(column)) column++;
+                while (cells.Count < column) cells.Add("");
+                int across = Span(td, "colspan", 100), below = Span(td, "rowspan", 1000) - 1;
+                for (int c = 0; c < across; c++, column++) if (below > 0) down.Add((column, below));
+                if (plain) { cells.Add(PlainText(td)); continue; }
                 // A cell's paragraphs and list items are lines of the cell (<br> in Markdown); a table inside the cell
                 // gives a line per row (a Markdown cell cannot hold a table).
                 var parts = new List<MdBlock>();
@@ -228,6 +280,8 @@ public static partial class HtmlToMarkdown
                 if (text.Length > 0) { any = true; allBold &= IsAllBold(text); }
                 cells.Add(text);
             }
+            foreach (int c in covered.Keys.ToList()) if (--covered[c] <= 0) covered.Remove(c);
+            foreach (var (c, n) in down) covered[c] = Math.Max(n, covered.GetValueOrDefault(c));
             if (cells.Count > 0) rows.Add((cells, header, any && allBold));
         }
         return rows;
@@ -311,6 +365,10 @@ public static partial class HtmlToMarkdown
                     sb.Append(pad).Append(marker).Append(b.Text.Replace("\n", "\n" + new string(' ', indent + marker.Length)));
                     break;
                 }
+                case "pre":
+                    string fence = new('`', Math.Max(3, LongestBackticks(b.Text) + 1));
+                    sb.Append(fence).Append('\n').Append(b.Text).Append('\n').Append(fence);
+                    break;
                 default:
                     sb.Append(b.Text);
                     break;
@@ -461,7 +519,7 @@ public static partial class HtmlToMarkdown
                 if (delimited.HasFlag(st)) written = marker + written + marker;
             foreach (var (st, tag) in Tags)
                 if (tagged.HasFlag(st)) written = "<" + tag + ">" + written + "</" + tag + ">";
-            if (link is not null) written = "[" + written + "](" + link.Replace(" ", "%20").Replace(")", "%29") + ")";
+            if (link is not null) written = "[" + written + "](" + link.Replace(" ", "%20").Replace("(", "%28").Replace(")", "%29") + ")";
             sb.Append(Escape(outerLead)).Append(written).Append(Escape(outerTrail)).Append(trail);
         }
         // Line breaks: no spaces around them; a line after a break must not start a heading, a list or a quote.
@@ -470,12 +528,12 @@ public static partial class HtmlToMarkdown
         return string.Join("\n", lines);
     }
 
+    private static int LongestBackticks(string code) => Regex.Matches(code, "`+").Select(m => m.Length).DefaultIfEmpty(0).Max();
+
     /// <summary>A code span: as many backticks as needed to hold the ones inside.</summary>
     private static string CodeSpan(string code)
     {
-        int longest = 0;
-        foreach (Match m in Regex.Matches(code, "`+")) longest = Math.Max(longest, m.Length);
-        string fence = new('`', longest + 1);
+        string fence = new('`', LongestBackticks(code) + 1);
         string pad = code.StartsWith('`') || code.EndsWith('`') ? " " : "";
         return fence + pad + code + pad + fence;
     }

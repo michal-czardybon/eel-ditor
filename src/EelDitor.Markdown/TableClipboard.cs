@@ -16,12 +16,51 @@ public static partial class TableClipboard
     /// <summary>
     /// Rows of tab-separated text (Excel, Google Sheets), or null for one line without tabs (plain text). Several
     /// lines without tabs are one column (a column copied from Excel): pasted into a table as text, they broke its row.
+    /// A cell with line breaks, which Excel puts in quotes, is one cell with "\n" (each of its lines made a row).
     /// </summary>
     public static List<List<string>>? FromTsv(string text)
     {
-        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n').Split('\n');
-        if (lines.Length == 0 || lines.Length == 1 && !lines[0].Contains('\t')) return null;
-        return lines.Select(l => l.Split('\t').Select(c => c.Trim()).ToList()).ToList();
+        text = text.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n');
+        var rows = new List<List<string>> { new() };
+        bool quoted = false;
+        for (int i = 0; ; i++)
+        {
+            int end;
+            if (QuotedEnd(text, i) is var close and > 0)
+            {
+                rows[^1].Add(text[(i + 1)..close].Replace("\"\"", "\"").Trim());
+                quoted = true;
+                end = close + 1;
+            }
+            else
+            {
+                end = text.AsSpan(i).IndexOfAny('\t', '\n') is var n and >= 0 ? i + n : text.Length;
+                rows[^1].Add(text[i..end].Trim());
+            }
+            if (end >= text.Length) break;
+            if (text[end] == '\n') rows.Add([]);
+            i = end;
+        }
+        return rows is [{ Count: 1 }] && !quoted ? null : rows;
+    }
+
+    /// <summary>
+    /// The closing quote of a field Excel has quoted: one that starts with a quote, holds a line break or a tab, and ends
+    /// with a quote before a tab or the end of the line; -1 for any other field, whose quotes are its text.
+    /// </summary>
+    private static int QuotedEnd(string text, int start)
+    {
+        if (start >= text.Length || text[start] != '"') return -1;
+        bool needed = false;
+        int limit = Math.Min(text.Length, start + 70_000); // Excel's longest cell has 32,767 characters
+        for (int i = start + 1; i < limit; i++)
+        {
+            if (text[i] is '\n' or '\t') needed = true;
+            if (text[i] != '"') continue;
+            if (i + 1 < text.Length && text[i + 1] == '"') { i++; continue; }
+            return needed && (i + 1 == text.Length || text[i + 1] is '\t' or '\n') ? i : -1;
+        }
+        return -1;
     }
 
     /// <summary>Markdown table rows in <paramref name="text"/> (every non-empty line a row), separators left out; or null.</summary>

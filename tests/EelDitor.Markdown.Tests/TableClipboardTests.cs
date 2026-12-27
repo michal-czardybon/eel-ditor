@@ -10,6 +10,10 @@ public class TableClipboardTests
         Assert.Equal([["a", "b"], ["1", "2"]], TableClipboard.FromTsv("a\tb\r\n1\t2\r\n")!);
         Assert.Null(TableClipboard.FromTsv("zwykły tekst"));
         Assert.Null(TableClipboard.FromTsv("zwykły tekst\r\n"));
+        // A cell with a line break (Alt+Enter), as Excel writes it; other quotes are the cell's text.
+        Assert.Equal([["a", "one\ntwo \"x\"", "c"], ["1", "2", "3"]], TableClipboard.FromTsv("a\t\"one\ntwo \"\"x\"\"\"\tc\r\n1\t2\t3\r\n")!);
+        Assert.Equal([["one\ntwo"]], TableClipboard.FromTsv("\"one\ntwo\"\r\n")!);
+        Assert.Equal([["\"a\" b", "\"c\""], ["\"d", ""]], TableClipboard.FromTsv("\"a\" b\t\"c\"\n\"d\t")!);
         Assert.Equal([["x"], ["y"]], TableClipboard.FromTsv("x\r\ny\r\n")!);   // one column from Excel
         Assert.Equal(["| a | b |", "| 1 | 2 |"], TableClipboard.MarkdownRows("| a | b |\n|---|---|\n| 1 | 2 |\n")!);
         Assert.Null(TableClipboard.MarkdownRows("| a |\nnie wiersz"));
