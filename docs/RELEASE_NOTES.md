@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 1.4.0
 
 - **CHANGED:** Document tabs: every open file has its tab, and the tabs come back in the same order after a restart. Closing the last tab closes the last open file; before, a file without a tab could take its place.
 - **NEW:** Stage a part of a file: click the file in the Git tab and press **Stage change** above the comparison (Ctrl+Shift+Enter). Select lines to stage only them; in the word view a single change of a paragraph can be staged. In the staged list the same button unstages. A file staged in part is marked "in part".

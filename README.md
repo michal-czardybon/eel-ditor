@@ -31,7 +31,7 @@ The reasons behind these principles and the decisions made along the way are in 
 - Pasting from Word keeps lists, tables, headings and styles as Markdown
 - Any Unicode character from a window of categories (Edit → Insert special character)
 - CSV and TSV files as tables: aligned columns or a grid with word wrap, cell editing, row and column commands; only the changed fields are written, and irregular rows are found and repaired
-- Git tab and repository log: commit (also amend), push, pull (with stash, rebase or merge), branches, stashes, submodules; the log has a branch graph, filters, file history, commit commands (checkout, reset, revert, cherry-pick) and blame
+- Git tab and repository log: clone or create a repository, stage whole files or parts of them, commit (also amend), push, pull (with stash, rebase or merge), branches (merge, rebase, rename), tags, remotes, stashes, submodules; the log has a branch graph, filters, file history, commit commands (checkout, reset, revert, cherry-pick) and blame
 - Comparisons of the file with the disk, HEAD, the index, another file or a commit, line by line and word by word, with similar lines paired; merge of changes made on disk into a file with unsaved edits
 - Visual Studio solutions and projects (.sln, .slnx, .csproj …) browsed in a window of their own, and so is a folder
 - Hex view and editing of binary files (up to 256 MB)
