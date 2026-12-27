@@ -189,6 +189,17 @@ public sealed class GitPanel : DockPanel
         var modes = OptionBar.Row(_modeButtons.Select(x => x.Button).ToList(), ListModes);
         SetDock(modes, Dock.Top);
         Children.Add(modes);
+        // The second row of options: which of the unstaged files are listed.
+        foreach (var filter in Enum.GetValues<UnstagedFilter>())
+        {
+            var option = new RadioButton { Name = "Filter" + filter };
+            ToolTip.SetTip(option, Loc.T($"Git.Filter{filter}Tip"));
+            option.Click += (_, _) => { _filter = filter; Fill(); };
+            _filterButtons.Add((option, filter));
+        }
+        _filterRow = OptionBar.Row(_filterButtons.Select(x => x.Button).ToList(), new WrapPanel());
+        SetDock(_filterRow, Dock.Top);
+        Children.Add(_filterRow);
         ListMode = FileListMode.Folders;
 
         // The repository, then the two sections, each with its own actions as a mini toolbar across the panel.
@@ -217,15 +228,7 @@ public sealed class GitPanel : DockPanel
         // Unstaged header and list; a splitter (the two lists share the height as the user drags it); staged header,
         // its actions with the commit message, and list.
         _body = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto,Auto,*") };
-        foreach (var filter in Enum.GetValues<UnstagedFilter>())
-        {
-            var option = new RadioButton { Name = "Filter" + filter };
-            ToolTip.SetTip(option, Loc.T($"Git.Filter{filter}Tip"));
-            option.Click += (_, _) => { _filter = filter; Fill(); };
-            _filterButtons.Add((option, filter));
-        }
-        _filterRow = OptionBar.Row(_filterButtons.Select(x => x.Button).ToList(), new WrapPanel());
-        _stageAll = AddSection(0, _unstagedHeader, "Git.StageAll", () => StageRequested?.Invoke(Rows(_unstaged, all: true)), _unstaged, filter: _filterRow);
+        _stageAll = AddSection(0, _unstagedHeader, "Git.StageAll", () => StageRequested?.Invoke(Rows(_unstaged, all: true)), _unstaged);
         // Seen as the other splitters of the window are (a transparent one could not be found).
         ListsSplitter = new GridSplitter
         {
@@ -347,7 +350,7 @@ public sealed class GitPanel : DockPanel
         if (_shownStatus is null && status is not null) _info.Text = "";
         _shownStatus = status;
         Root = status?.Root;
-        _body.IsVisible = status is not null;
+        _body.IsVisible = _filterRow.IsVisible = status is not null;
         UpdateCommitButton();
         _push.IsEnabled = _pull.IsEnabled = _log.IsEnabled = _more.IsEnabled = status is not null;
         _branch.IsVisible = status is not null;
@@ -375,14 +378,15 @@ public sealed class GitPanel : DockPanel
         if (_shownStatus is not { } status) return;
         var unstaged = status.Entries.Where(e => e.HasUnstaged).Select(e => new GitRow(e, false)).ToList();
         var staged = status.Entries.Where(e => e.HasStaged).Select(e => new GitRow(e, true)).ToList();
-        // The options are there only while there are both kinds. Then the filter is off as well: it never leaves an empty list, and
-        // does not hide files by itself when the other kind comes back.
+        // With one kind only there is nothing to choose and the filter is off: it never leaves an empty list, and does not
+        // hide files by itself when the other kind comes back. The row stays, or everything under it would jump.
         int created = unstaged.Count(r => r.Entry.IsUntracked), all = unstaged.Count;
-        _filterRow.IsVisible = created > 0 && created < all;
-        if (!_filterRow.IsVisible) _filter = UnstagedFilter.All;
+        bool both = created > 0 && created < all;
+        if (!both) _filter = UnstagedFilter.All;
         foreach (var (button, filter) in _filterButtons)
         {
             button.IsChecked = filter == _filter;
+            button.IsEnabled = both || filter == UnstagedFilter.All;
             button.Content = filter switch
             {
                 UnstagedFilter.Changed => Loc.T("Git.FilterChanged", all - created),
@@ -547,8 +551,8 @@ public sealed class GitPanel : DockPanel
     internal static IEnumerable<GitRow> AllRows(ListBox list) =>
         (list.ItemsSource as System.Collections.IEnumerable)?.OfType<GitRow>() ?? [];
 
-    /// <summary>A header with its "all" button (returned), the filter under it, the tools and the list.</summary>
-    private Button AddSection(int row, TextBlock header, string allKey, Action all, ListBox list, Control? tools = null, Control? filter = null)
+    /// <summary>A header with its "all" button (returned), the tools and the list.</summary>
+    private Button AddSection(int row, TextBlock header, string allKey, Action all, ListBox list, Control? tools = null)
     {
         var allButton = new Button { Content = Loc.T(allKey), FontSize = 11, Padding = new Thickness(6, 1), Background = Brushes.Transparent };
         allButton.Click += (_, _) => all();
@@ -556,16 +560,14 @@ public sealed class GitPanel : DockPanel
         SetDock(allButton, Dock.Right);
         head.Children.Add(allButton);
         head.Children.Add(header);
-        Control top = head;
-        if (filter is not null) top = new StackPanel { Children = { head, filter } };
-        Grid.SetRow(top, row);
+        Grid.SetRow(head, row);
         if (tools is not null)
         {
             Grid.SetRow(tools, row + 1);
             _body.Children.Add(tools);
         }
         Grid.SetRow(list, tools is null ? row + 1 : row + 2);
-        _body.Children.Add(top);
+        _body.Children.Add(head);
         _body.Children.Add(list);
 
         bool staged = ReferenceEquals(list, _staged);

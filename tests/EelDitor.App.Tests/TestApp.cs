@@ -18,6 +18,7 @@ public sealed class TestApp : Application
         EelDitor.App.Services.Shortcuts.MacForTests = false;
         EelDitor.App.Editor.MarkdownParagraphs.Register();
         EelDitor.App.Views.AccessKeys.Register();
+        EelDitor.App.Views.ContextMenus.Register();
     }
 
     public static AppBuilder BuildAvaloniaApp()

@@ -223,6 +223,99 @@ public class GitTabTests
         w.Close();
     }
 
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheMenuOfAFile_StaysOpen_WhenTheListIsRefreshed(bool mouse)
+    {
+        // A right click in a window without the focus activates it, which refreshes the status: the clicked row was made
+        // anew, and the menu closed with the old one as soon as it opened (user's report).
+        if (!GitService.IsAvailable) return;
+        string root = await Repository();
+        var w = Open(new AppSettings(), Path.Combine(root, "b.txt"));
+        Until(() => GitPanel.AllRows(Unstaged(w)).Count() == 4);
+        w.UpdateLayout();
+        var list = Unstaged(w);
+        var item = (Control)list.ContainerFromItem(GitPanel.AllRows(list).Single(r => r.Name == "a.txt"))!;
+        var point = item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), w)!.Value;
+        if (mouse)
+        {
+            w.MouseDown(point, MouseButton.Right);
+            w.MouseUp(point, MouseButton.Right);
+        }
+        else
+        {
+            Panel(w).SelectRows(staged: false, r => r.Name == "a.txt");
+            Pump();
+            item.RaiseEvent(new ContextRequestedEventArgs()); // the menu key
+        }
+        Pump();
+        Assert.True(list.ContextMenu!.IsOpen);
+
+        File.WriteAllText(Path.Combine(root, "new.txt"), "n");
+        Panel(w).GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == Loc.T("Git.Rescan"))
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Until(() => GitPanel.AllRows(list).Count() == 5);
+        Pump();
+        Assert.True(list.ContextMenu.IsOpen);
+        list.ContextMenu.Close();
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task EveryContextMenuOfTheWindow_StaysOpen_WhenTheWindowIsActivated()
+    {
+        // The general case of the one above: what the window refreshes when it gets the focus closes no menu.
+        if (!GitService.IsAvailable) return;
+        string root = await Repository();
+        var w = Open(new AppSettings { ShowDocumentTabs = true }, Path.Combine(root, "a.txt"), Path.Combine(root, "b.txt"));
+        Until(() => GitPanel.AllRows(Unstaged(w)).Count() == 4);
+        int activated = 0, files = 4;
+        w.Activated += (_, _) => activated++;
+        var tabs = w.GetVisualDescendants().OfType<TabControl>().First();
+        var tried = new List<string>();
+        for (int tab = 0; tab < tabs.ItemCount; tab++)
+        {
+            tabs.SelectedIndex = tab;
+            Pump();
+            w.UpdateLayout();
+            foreach (var owner in w.GetVisualDescendants().OfType<Control>().Where(c => c.ContextMenu is not null && c.IsEffectivelyVisible).ToList())
+            {
+                // On its text, as the pointer finds it: the first row's, in a list.
+                var row = owner is ListBox list ? list.GetVisualDescendants().OfType<ListBoxItem>().FirstOrDefault(i => i.Content is GitRow) : owner;
+                if (row is null) continue;
+                if (row is ListBoxItem { Content: GitRow git }) { Panel(w).SelectRows(staged: false, r => r == git); Pump(); }
+                (row.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c is TextBlock or PathTextBlock) ?? row).RaiseEvent(new ContextRequestedEventArgs());
+                Pump();
+                var menu = owner.ContextMenu!;
+                Assert.True(menu.IsOpen, $"not opened: {owner.GetType().Name} {owner.Name}");
+                File.WriteAllText(Path.Combine(root, $"new{files}.txt"), "n");
+                files++;
+                int before = activated;
+                // What the system's message does; the headless platform sends none.
+                typeof(WindowBase).GetMethod("HandleActivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(w, null);
+                Assert.True(activated > before);
+                // Awaited, not pumped: the refresh waits for a timer, which only the dispatcher's own loop runs.
+                if (owner is ListBox shown)
+                {
+                    for (int i = 0; i < 200 && GitPanel.AllRows(shown).Count() != files; i++) await Task.Delay(50);
+                    Assert.True(GitPanel.AllRows(shown).Count() == files, $"{files} expected in tab {tab} after {string.Join(' ', tried)}: {string.Join(' ', GitPanel.AllRows(shown).Select(r => r.Name))}");
+                }
+                else await Task.Delay(900);
+                Pump();
+                Assert.True(menu.IsOpen, $"{owner.GetType().Name} {owner.Name}");
+                menu.Close();
+                Pump();
+                tried.Add(owner.GetType().Name);
+            }
+        }
+        Assert.Contains("ListBox", tried);
+        Assert.Contains("TreeViewItem", tried);
+        Assert.Contains("TextEditor", tried);
+        Assert.Contains("Border", tried); // a document's tab
+        w.Close();
+    }
+
     [AvaloniaFact]
     public async Task ARightClickOnAFolder_StagesOrUnstagesTheWholeFolder_AndNoEmptyMenuOpens()
     {

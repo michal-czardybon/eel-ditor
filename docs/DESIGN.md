@@ -988,6 +988,9 @@ diff-friendly mode.
   read as the same thing twice; opening means joining the open files everywhere else too).
 - **A right click on a Git row only selects it for its menu**: it does not show the row's changes (that took the focus
   to the comparison and closed the menu as it opened), nor fold a folder.
+- **A context menu is held by its list, not by the clicked row** (`ContextMenus`, one handler for the whole program). Avalonia closes a menu
+  whose row goes away, and a refresh makes the rows anew: a right click in a window without the focus activated it, refreshed the Git tab and
+  closed the menu. It looked like the bug above but had another cause. A test opens every menu of the window and activates the window.
 - **The Git tab's two lists share their height by a splitter** between them (user's request: the proportion could not
   be changed); the unstaged list's share is kept in the settings (`GitListsSplit`). The splitter is drawn as the
   window's other splitters are: a transparent one would be as hard to find.
@@ -1095,10 +1098,10 @@ diff-friendly mode.
   installed) nor for a PuTTY key (ssh and its agent have the keys). The git console
   shows the command; the new folder opens in a window of its own, as "Open folder" does. That window's Git tab shows the folder's
   repository before any file is open.
-- **Unstaged files: All / Changed / New** (user's request), options under the header, with the counts of both kinds. **Why a filter and not a third
+- **Unstaged files: All / Changed / New** (user's request), a second row of options under By folder / name / date (user's request; under the list's header they did not fit), with the counts of both kinds. **Why a filter and not a third
   list:** the sidebar has no height for three. The traps of a filter: the counts always tell of the hidden files; "Stage all" becomes "Stage
-  new" / "Stage changed" and takes only the listed ones; the options are shown only when there are both kinds, otherwise the filter is off (never an
-  empty list); it is not remembered between runs or repositories.
+  new" / "Stage changed" and takes only the listed ones; with one kind only the filter is off and cannot be chosen (never an
+  empty list; the row stays, so that nothing jumps); the staged files are never filtered, or a commit would hold unseen files; it is not remembered between runs or repositories.
 - **Clone and Create git repository in the list of repositories have the colour of links**: they read as two more repositories (user's report).
 - **Git panel toolbars**, one per section: Rescan, Stage, Pull, Log, … above the unstaged list; Unstage, Commit, Push,
   Console under the "staged" header, followed by the commit message. **Why:** one row of seven buttons usually wrapped,

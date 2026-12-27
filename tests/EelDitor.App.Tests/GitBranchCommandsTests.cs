@@ -221,14 +221,14 @@ public partial class GitConsoleTests
         RadioButton Option(string name) => Panel(w).GetVisualDescendants().OfType<RadioButton>().Single(b => b.Name == name);
         void Pick(string name) => Option(name).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         string[] Listed() => [.. Rows(w, staged: false).Select(r => r.Name).Order()];
-        Assert.False(Option("FilterNew").IsEffectivelyVisible); // one kind only: nothing to choose
+        Assert.False(Option("FilterNew").IsEnabled); // one kind only: nothing to choose
 
         File.WriteAllText(Path.Combine(mine, "n1.txt"), "n\n");
         Directory.CreateDirectory(Path.Combine(mine, "sub"));
         File.WriteAllText(Path.Combine(mine, "sub", "n2.txt"), "n\n");
         Click(w, "Rescan");
         Until(() => Listed().Length == 3);
-        Assert.True(Option("FilterNew").IsEffectivelyVisible);
+        Assert.True(Option("FilterNew").IsEnabled);
         Assert.Equal(Loc.T("Git.FilterNew", 2), Option("FilterNew").Content);
         Pick("FilterChanged");
         Assert.Equal(["a.txt"], Listed());
