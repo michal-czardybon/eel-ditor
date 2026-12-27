@@ -53,6 +53,7 @@ public partial class MainWindow
         panel.ListsSplitChanged += split => _settings.GitListsSplit = split;
         panel.RescanRequested += () => UpdateGitPanel(rescan: true);
         panel.CloneRequested += () => _ = CloneAsync();
+        panel.InitRequested += () => _ = InitRepositoryAsync();
         panel.RepositorySelected += root =>
         {
             _selectedGitRoot = root;
@@ -251,14 +252,30 @@ public partial class MainWindow
         if (_gitPanel?.Root is not { } root) return;
         string? branch = await GitService.CurrentBranchAsync(root);
         GitService.Result r;
+        // A new repository (git init): where to is asked, instead of git's "No configured push destination".
+        if (branch is not null && (await GitService.RemotesAsync(root)).Count == 0
+            && await AddRemoteAsync(root, "origin", Loc.T("Git.PushNoRemote")) is null) return;
         if (branch is not null && await GitService.UpstreamNameAsync(root, branch) is null
             && await GitService.RemotesAsync(root) is { Count: > 0 } remotes)
         {
-            string remote = remotes.Contains("origin") ? "origin" : remotes[0];
-            if (await Dialogs.Ask(this, "git push", Loc.T("Git.PushSetUpstream", branch, remote), "Push", Loc.T("Button.Cancel")) != 0) return;
+            string usual = remotes.Contains("origin") ? "origin" : remotes[0];
+            if ((remotes.Count > 1 ? await ChooseRemoteAsync(branch, remotes, usual) : usual) is not { } remote) return;
             _gitPanel.SetInfo(root, Loc.T("Git.Pushing"));
+            // One of this name may be there already (a colleague's, or pushed from another computer).
+            bool exists = await GitService.RemoteHasBranchAsync(root, remote, branch) == true;
+            // Where to was just chosen: only a branch that exists is asked about again.
+            if ((exists || remotes.Count == 1)
+                && await Dialogs.Ask(this, "git push", Loc.T(exists ? "Git.PushTrackExisting" : "Git.PushSetUpstream", branch, remote), "Push", Loc.T("Button.Cancel")) != 0)
+            {
+                _gitPanel.SetInfo(root, "");
+                return;
+            }
             ShowGitConsole();
-            r = await GitService.PushSetUpstreamAsync(root, remote, branch);
+            if (!exists) r = await GitService.PushSetUpstreamAsync(root, remote, branch);
+            // Tracked first: when the server's branch has other commits, the refused push is followed by what can be done (below).
+            else if ((r = await GitService.FetchRemoteAsync(root, remote)).ExitCode == 0
+                && (r = await GitService.SetUpstreamAsync(root, remote, branch)).ExitCode == 0)
+                r = await GitService.PushAsync(root);
         }
         else
         {
@@ -269,6 +286,14 @@ public partial class MainWindow
         _gitPanel.SetInfo(root, Loc.T(r.ExitCode == 0 ? "Git.Pushed" : "Git.Failed"));
         await RefreshGitAsync(root);
         if (branch is not null && GitService.IsPushBehindRemote(r)) await OfferAfterRejectedPushAsync(root, branch);
+    }
+
+    /// <summary>Which of several remotes a branch that tracks none goes to; null: cancelled.</summary>
+    private async Task<string?> ChooseRemoteAsync(string branch, IReadOnlyList<string> remotes, string usual)
+    {
+        var list = new ComboBox { Name = "PushRemote", ItemsSource = remotes, SelectedItem = usual, MinWidth = 300 };
+        return await Dialogs.Form(this, "git push", "Push", list,
+            new TextBlock { Text = Loc.T("Git.PushWhere", branch), TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 460 }, list) ? list.SelectedItem as string : null;
     }
 
     /// <summary>
@@ -487,8 +512,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Commands without a button: finishing a stopped merge or rebase, fetch, merging and deleting branches, stashes
-    /// and submodules.
+    /// Commands without a button: finishing a stopped merge, rebase, cherry-pick or revert, fetch, merging, rebasing, renaming and
+    /// deleting branches, remotes, stashes and submodules.
     /// </summary>
     internal async Task<MenuFlyout> BuildGitMoreMenuAsync(string root)
     {
@@ -514,11 +539,11 @@ public partial class MainWindow
 
         if (operation != GitOperation.None)
         {
-            string name = operation == GitOperation.Rebase ? "rebase" : "merge";
-            menu.Items.Add(GitMenuItem(Loc.T("Git.ContinueOperation", name),
-                () => RunRepositoryCommandAsync(this, root, name, () => GitService.ContinueAsync(root, operation))));
-            menu.Items.Add(GitMenuItem(Loc.T("Git.AbortOperation", name),
-                () => RunRepositoryCommandAsync(this, root, name, () => GitService.AbortAsync(root, operation))));
+            string name = GitService.CommandOf(operation);
+            menu.Items.Add(GitMenuItem(Loc.T("Git.ContinueOperation", name), () => GoOnAsync(root, operation, GitService.ContinueAsync)));
+            if (operation != GitOperation.Merge)
+                menu.Items.Add(GitMenuItem(Loc.T("Git.SkipOperation", name), () => GoOnAsync(root, operation, GitService.SkipAsync)));
+            menu.Items.Add(GitMenuItem(Loc.T("Git.AbortOperation", name), () => GoOnAsync(root, operation, GitService.AbortAsync)));
             menu.Items.Add(new Separator());
         }
 
@@ -533,8 +558,17 @@ public partial class MainWindow
         var merge = Sub("Git.MergeBranch", others.Select(r => GitMenuItem(r.Name, () => MergeBranchAsync(root, r.Name, current))));
         merge.IsEnabled &= operation == GitOperation.None && current is not null;
         menu.Items.Add(merge);
+        var rebase = Sub("Git.RebaseBranch", others.Select(r => GitMenuItem(r.Name, () => RebaseBranchAsync(root, r.Name, current ?? "HEAD"))));
+        rebase.IsEnabled &= operation == GitOperation.None && current is not null;
+        menu.Items.Add(rebase);
+        // The current branch first: the one most often renamed.
+        var rename = Sub("Git.RenameBranch", refs.Where(r => r.Kind == GitRefKind.Branch).OrderByDescending(r => r.Name == current)
+            .Select(r => GitMenuItem(r.Name, () => RenameBranchAsync(root, r.Name))));
+        rename.IsEnabled &= operation == GitOperation.None;
+        menu.Items.Add(rename);
         menu.Items.Add(Sub("Git.DeleteBranch", others.Where(r => r.Kind == GitRefKind.Branch)
             .Select(r => GitMenuItem(r.Name, () => DeleteBranchAsync(root, r.Name)))));
+        menu.Items.Add(RemotesMenu(root, await GitService.RemoteAddressesAsync(root)));
         menu.Items.Add(new Separator());
 
         menu.Items.Add(GitMenuItem(Loc.T("Git.StashPush"), async () =>

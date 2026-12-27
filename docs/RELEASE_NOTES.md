@@ -5,6 +5,11 @@
 - **CHANGED:** Document tabs: every open file has its tab, and the tabs come back in the same order after a restart. Closing the last tab closes the last open file; before, a file without a tab could take its place.
 - **NEW:** Stage a part of a file: click the file in the Git tab and press **Stage change** above the comparison (Ctrl+Shift+Enter). Select lines to stage only them; in the word view a single change of a paragraph can be staged. In the staged list the same button unstages. A file staged in part is marked "in part".
 - **NEW:** **Clone repository** in the File menu and at the end of the list of repositories in the Git tab, with a choice of the branch, the new directory's name and whether to download the submodules (on by default).
+- **NEW:** Rebase the current branch onto another one, and rename a branch ("…" menu in the Git tab).
+- **NEW:** The first Push of a branch lets you choose among several remotes, and recognizes a branch of the same name that is already on the server.
+- **NEW:** Push a tag: when it is created, or later from the menu of its commit in the repository log.
+- **NEW:** A cherry-pick or revert that stops at a conflict can be continued, skipped or aborted in the Git tab.
+- **NEW:** **Create git repository** in the File menu and in the list of repositories. The first Push asks for the server's address; the addresses can be changed in "…" → Remotes.
 - **NEW:** The window of a folder shows the folder's git repository in the Git tab before any file is open.
 - **FIXED:** A comparison whose first change was on the first line opened at the second change; the word view always did.
 

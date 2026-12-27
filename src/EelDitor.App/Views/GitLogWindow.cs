@@ -25,6 +25,7 @@ internal sealed class GitLogWindow : Window
     private const int Page = 100;
     private const int MaxLanes = 24;
     private readonly MainWindow? _main;
+    private IReadOnlyList<string> _remotes = [];
     private readonly AppSettings? _settings;
     private readonly FontFamily _font;
     private double _textSize;
@@ -355,6 +356,9 @@ internal sealed class GitLogWindow : Window
             items.Add(Item(Loc.T("Git.LogCheckoutDetached"), () => CheckoutAsync(commit), Loc.T("Git.LogCheckoutDetachedTip")));
             items.Add(Item(Loc.T("Git.LogCreateBranch"), () => CreateBranchAsync(commit)));
             items.Add(Item(Loc.T("Git.LogCreateTag"), () => CreateTagAsync(commit)));
+            foreach (var tag in commit.Refs.Where(r => r.Kind == GitRefKind.Tag))
+                foreach (string remote in _remotes)
+                    items.Add(Item(Loc.T("Git.LogPushTag", tag.Name, remote), () => PushTagAsync(remote, tag.Name), Loc.T("Git.LogPushTagTip")));
             items.Add(new Separator());
             items.Add(Item(Loc.T("Git.LogReset"), () => ResetAsync(commit), Loc.T("Git.LogResetTip")));
         }
@@ -414,11 +418,21 @@ internal sealed class GitLogWindow : Window
     {
         var name = new TextBox { Watermark = Loc.T("Git.LogTagName"), MinWidth = 360 };
         var message = new TextBox { Watermark = Loc.T("Git.LogTagMessage"), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 80 };
+        // Not ticked: a tag on the server is public, and hard to take back once others have it.
+        string? remote = _remotes.Contains("origin") ? "origin" : _remotes.FirstOrDefault();
+        var push = new CheckBox { Name = "PushTag", Content = Loc.T("Git.LogTagPush", remote ?? ""), IsVisible = remote is not null };
         if (!await Dialogs.Form(this, Loc.T("Git.LogCreateTagTitle", commit.ShortHash), Loc.T("Git.LogCreate"), name,
-                Caption(commit), name, message)
+                Caption(commit), name, message, push)
             || (name.Text ?? "").Trim() is not { Length: > 0 } tag) return;
-        await GitService.CreateTagAsync(Root, tag, commit.Hash, message.Text);
+        var created = await GitService.CreateTagAsync(Root, tag, commit.Hash, message.Text);
+        if (created.ExitCode == 0 && push.IsChecked == true && remote is not null) await PushTagAsync(remote, tag);
         await AfterCommandAsync();
+    }
+
+    private async Task PushTagAsync(string remote, string tag)
+    {
+        if (_main is { } main) await main.PushTagAsync(Root, remote, tag);
+        else await GitService.PushTagAsync(Root, remote, tag);
     }
 
     /// <summary>Reset of the current branch to the commit; the kind is chosen, mixed by default (git's own).</summary>
@@ -442,7 +456,7 @@ internal sealed class GitLogWindow : Window
     {
         var newestFirst = commits.Reverse().ToList();
         if (await Dialogs.Ask(this, "git revert", Loc.T("Git.LogRevertConfirm", List(newestFirst)), "Revert", Loc.T("Button.Cancel")) != 0) return;
-        await RunAsync("revert", () => GitService.RevertAsync(Root, newestFirst));
+        await RunSequenceAsync("revert", () => GitService.RevertAsync(Root, newestFirst));
     }
 
     private async Task CherryPickAsync(IReadOnlyList<GitCommit> commits)
@@ -450,7 +464,7 @@ internal sealed class GitLogWindow : Window
         string branch = await GitService.CurrentBranchAsync(Root, _lifetime.Token) ?? "HEAD";
         if (_closed) return;
         if (await Dialogs.Ask(this, "git cherry-pick", Loc.T("Git.LogCherryPickConfirm", branch, List(commits)), "Cherry-pick", Loc.T("Button.Cancel")) != 0) return;
-        await RunAsync("cherry-pick", () => GitService.CherryPickAsync(Root, commits));
+        await RunSequenceAsync("cherry-pick", () => GitService.CherryPickAsync(Root, commits));
     }
 
     private static string List(IEnumerable<GitCommit> commits)
@@ -475,6 +489,14 @@ internal sealed class GitLogWindow : Window
     private async Task RunAsync(string name, Func<Task<GitService.Result>> command)
     {
         if (_main is { } main) await main.RunRepositoryCommandAsync(this, Root, name, command);
+        else await command();
+        await AfterCommandAsync();
+    }
+
+    /// <summary>A command that can stop on a conflict (revert, cherry-pick): what to do then is asked over the log.</summary>
+    private async Task RunSequenceAsync(string name, Func<Task<GitService.Result>> command)
+    {
+        if (_main is { } main) await main.RunSequenceAsync(this, Root, name, command);
         else await command();
         await AfterCommandAsync();
     }
@@ -743,6 +765,7 @@ internal sealed class GitLogWindow : Window
     /// </summary>
     private async Task LoadBranchesAsync()
     {
+        _remotes = await GitService.RemotesAsync(Root, _lifetime.Token);
         var refs = await GitService.RefsAsync(Root, _lifetime.Token);
         string? current = await GitService.CurrentBranchAsync(Root, _lifetime.Token);
         if (_closed) return;

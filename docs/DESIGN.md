@@ -1052,9 +1052,11 @@ diff-friendly mode.
   `-m 1`, i.e. what it brought into the branch). Names in commands are quoted (Checkout branch „works”): bare,
   a branch name read as part of the command. A dialog about one commit shows its hash in amber and subject in bold. Like pull, the commands that touch files ask first when documents
   of the repository have unsaved edits, then reload the files git changed and refresh the Git tab; every command
-  shows in the git console, which opens when one fails. A revert or cherry-pick stopped by a conflict is left to the
-  conflict bar and the terminal (`--continue` / `--abort`, said in the console): no sequencer UI. Merge, rebase (both only
-  through Pull), branch deletion and push of tags are not offered here.
+  shows in the git console, which opens when one fails. A revert or cherry-pick stopped by a conflict asks what a pull asks:
+  resolve it or abort; Continue, Skip and Abort are then in the Git tab's "…" menu (it was left to a terminal, although the editor resolves the
+  conflict itself). While one operation waits no other is started: its "Abort" would abort the earlier one. A tag is sent by "Push tag" on its commit, or
+  at once by a box in the dialog that makes it. **Why** one at a time and not `--tags`: that sends every local tag; the box is not ticked, because a
+  public tag is hard to take back.
 - **Blame** (Compare → Blame): a column left of the line numbers with the commit that last changed each line (short
   hash, date, author; the label on the first line of a block in view, blocks of one commit shaded alternately, the
   subject in the tooltip). It is the blame of the text as it is in the editor (`git blame --contents`), so lines
@@ -1116,12 +1118,22 @@ diff-friendly mode.
   empty message with the last one. It asks first when that commit is already on the server, and refuses if HEAD moved
   since the box was ticked.
 - **Push offers what git would refuse without it**, instead of separate commands: `--set-upstream` for a branch that
-  tracks none; after a rejection it fetches and looks at the remote's extra commits. If the local branch had all of them
+  tracks none (with several remotes the question has their list; the server is asked first whether it has a branch of that name: then tracking it is
+  offered, and its other commits are dealt with as after any rejected push); after a rejection it fetches and looks at the remote's extra commits. If the local branch had all of them
   once (reflog: they are its own versions from before an amend or rebase), "Force push" is offered
   (`--force-with-lease` pinned to the commit shown). If any is somebody else's, only Pull is: force would destroy work.
-- **The "…" menu** has what is used less: continue / abort, fetch --prune, merge a branch into the current one (asked,
-  autostash), delete a local branch (`-d`; `-D` only after a second question; remote branches are not deleted), stash
+- **The "…" menu** has what is used less: continue / skip / abort, fetch --prune, merge a branch into the current one (asked,
+  autostash), rebase the current one onto a branch, rename a local branch, remotes, delete a local branch (`-d`; `-D` only after a second question; remote branches are not deleted), stash
   (new files included), pop, the list of stashes with apply / pop / delete, and the submodule commands.
+- **Rebase onto a branch** (user's request): the question lists the commits that are made again, and says how many are on the server
+  already: rewriting those is the trap of rebase, and merge is named as the way out. When the branch has all the other's commits nothing is run.
+- **Renaming a branch** renames the local one only. When it tracks the branch of its old name, it stops tracking it (git refuses to push to a
+  branch of another name) and the next Push offers to create the new one. The old one on the server stays: others, or an open pull request, may use it.
+- **A new repository** (File → Create git repository, and in the list of repositories after Clone): `git init` in the active file's or the
+  window's folder. The first branch is the user's `init.defaultBranch`, else "main" as on servers. A folder inside a repository is asked about. **Its first Push asks for the
+  server's address** and adds it as "origin", instead of git's "No configured push destination". Addresses are otherwise in "…" → Remotes; a
+  password in one is not shown in the menu.
+- **Left to a terminal** on purpose: interactive rebase, worktrees, bisect, deleting tags and branches on the server.
 - **git never opens an editor** (`GIT_EDITOR=:`): its default messages are kept.
 - **Git console** (like Git GUI's output window): every git command started from the editor (stage, unstage, discard,
   untrack, commit, push, pull) is shown as typed in a shell, with git's output and whether it succeeded. It opens by

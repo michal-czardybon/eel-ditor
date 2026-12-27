@@ -16,11 +16,11 @@ public sealed record GitStatus(string Root, string Branch, IReadOnlyDictionary<s
     public int Behind { get; init; }
     public bool HasUpstream { get; init; }
 
-    /// <summary>A merge or rebase that stopped (on a conflict) and waits to be continued or aborted.</summary>
+    /// <summary>A merge, rebase, cherry-pick or revert that stopped (on a conflict) and waits to be continued or aborted.</summary>
     public GitOperation InProgress { get; init; }
 }
 
-public enum GitOperation { None, Merge, Rebase }
+public enum GitOperation { None, Merge, Rebase, CherryPick, Revert }
 
 /// <summary>How the upstream branch's commits are brought into the current branch.</summary>
 public enum GitPullMode { FastForward, Merge, Rebase }
@@ -301,7 +301,7 @@ public static partial class GitService
         return r.ExitCode == 0 ? Encoding.UTF8.GetString(r.Output).Split('\0', StringSplitOptions.RemoveEmptyEntries) : [];
     }
 
-    /// <summary>Whether a merge or a rebase waits to be finished (read from the repository's own files).</summary>
+    /// <summary>The merge, rebase, cherry-pick or revert that waits to be finished (read from the repository's own files).</summary>
     public static GitOperation OperationInProgress(string root)
     {
         string git = Path.Combine(root, ".git");
@@ -313,15 +313,38 @@ public static partial class GitService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return GitOperation.None; }
         if (Directory.Exists(Path.Combine(git, "rebase-merge")) || Directory.Exists(Path.Combine(git, "rebase-apply"))) return GitOperation.Rebase;
-        return File.Exists(Path.Combine(git, "MERGE_HEAD")) ? GitOperation.Merge : GitOperation.None;
+        // After the rebase, which leaves a CHERRY_PICK_HEAD of its own.
+        if (File.Exists(Path.Combine(git, "MERGE_HEAD"))) return GitOperation.Merge;
+        if (File.Exists(Path.Combine(git, "CHERRY_PICK_HEAD"))) return GitOperation.CherryPick;
+        if (File.Exists(Path.Combine(git, "REVERT_HEAD"))) return GitOperation.Revert;
+        // Several commits, and the one that stopped was committed by itself (Commit, not Continue): the rest still wait.
+        try
+        {
+            string todo = Path.Combine(git, "sequencer", "todo");
+            if (File.Exists(todo) && File.ReadLines(todo).FirstOrDefault(l => l.Length > 0 && l[0] != '#') is { } next)
+                return next.StartsWith("revert ", StringComparison.Ordinal) ? GitOperation.Revert : GitOperation.CherryPick;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return GitOperation.None;
     }
 
-    public static Task<Result> AbortAsync(string root, GitOperation operation) =>
-        RunLogged(root, [operation == GitOperation.Rebase ? "rebase" : "merge", "--abort"]);
+    /// <summary>The git command of an operation ("cherry-pick").</summary>
+    public static string CommandOf(GitOperation operation) => operation switch
+    {
+        GitOperation.Rebase => "rebase",
+        GitOperation.CherryPick => "cherry-pick",
+        GitOperation.Revert => "revert",
+        _ => "merge",
+    };
+
+    public static Task<Result> AbortAsync(string root, GitOperation operation) => RunLogged(root, [CommandOf(operation), "--abort"]);
+
+    /// <summary>Leaves out the commit an operation stopped at and goes on with the next one (not for a merge).</summary>
+    public static Task<Result> SkipAsync(string root, GitOperation operation) => RunLogged(root, [CommandOf(operation), "--skip"]);
 
     /// <summary>Goes on after the conflicts are resolved and staged (a merge: its commit, with git's message).</summary>
     public static Task<Result> ContinueAsync(string root, GitOperation operation) =>
-        RunLogged(root, operation == GitOperation.Rebase ? ["rebase", "--continue"] : ["commit", "--no-edit"]);
+        RunLogged(root, operation == GitOperation.Merge ? ["commit", "--no-edit"] : [CommandOf(operation), "--continue"]);
 
     public static bool HasSubmodules(string root) => File.Exists(Path.Combine(root, ".gitmodules"));
 

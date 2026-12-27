@@ -1,10 +1,11 @@
+using Avalonia.Headless.XUnit;
 using EelDitor.App.Services;
 
 namespace EelDitor.App.Tests;
 
 public class SettingsStoreTests
 {
-    [Fact]
+    [AvaloniaFact]
     public void TwoWindows_KeepEachOthersChanges()
     {
         // Each window wrote its whole copy, loaded at its start: a theme set in one window was undone when another
@@ -34,7 +35,7 @@ public class SettingsStoreTests
         Assert.Empty(Directory.GetFiles(SettingsStore.Directory, "*.tmp"));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void TwoWindowsAddingToOneList_KeepBothAdditions()
     {
         // The merged list was cut to the longer of the two windows' lists: when each window added one entry, the other
@@ -59,7 +60,7 @@ public class SettingsStoreTests
         Assert.Equal(["h1", "h2", "h3"], next.SeenHints.Order());
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void AMergedList_KeepsItsLimit()
     {
         // Each list keeps no more entries than the editor keeps in it.

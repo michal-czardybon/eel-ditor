@@ -208,3 +208,6 @@ klonuj
 klonovanje
 klonovano
 clone
+--skip
+remote
+init

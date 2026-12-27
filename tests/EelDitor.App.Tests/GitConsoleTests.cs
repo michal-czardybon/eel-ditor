@@ -11,7 +11,7 @@ using EelDitor.Core.Git;
 namespace EelDitor.App.Tests;
 
 /// <summary>Stage / Unstage on the selected files, Push and Pull, branches, submodules, and the git console.</summary>
-public class GitConsoleTests
+public partial class GitConsoleTests
 {
     private static string NewDir()
     {
@@ -590,7 +590,7 @@ public class GitConsoleTests
         using (var dialogs = new Answers("Merge", Loc.T("Git.PullResolve")))
         {
             Click(w, "Pull");
-            Until(() => dialogs.Messages.Count == 2 && Panel(w).BranchText.Contains(Loc.T("Git.MergeInProgress")), () => Info(w) + Panel(w).BranchText);
+            Until(() => dialogs.Messages.Count == 2 && Panel(w).BranchText.Contains(Loc.T("Git.OperationInProgress", "merge")), () => Info(w) + Panel(w).BranchText);
         }
         Assert.Contains("<<<<<<<", File.ReadAllText(path));
         var headers = (await MoreMenu(w, mine)).Select(Text).ToList();
@@ -627,7 +627,10 @@ public class GitConsoleTests
         string file = Path.Combine(mine, "lib", "lib.txt");
         using var dialogs = new Answers(Loc.T("Git.SubmodulesUpdate"));
         Click(w, "Pull");
-        Until(() => File.ReadAllText(file).Trim() == "v2", () => Info(w) + w.GitConsole?.Text);
+        // Read once git is done: while it replaces the file there is none for a moment.
+        Until(() => w.GitConsole?.Text is { } text && text[Math.Max(0, text.IndexOf("$ git submodule update", StringComparison.Ordinal))..] is var last
+            && last.StartsWith("$ git submodule update") && last.Contains(Loc.T("Git.ConsoleDone")), () => Info(w) + w.GitConsole?.Text);
+        Assert.Equal("v2", File.ReadAllText(file).Trim());
         Assert.Contains(Loc.T("Git.SubmodulesChanged", "lib"), Assert.Single(dialogs.Messages));
         Assert.Contains("$ git submodule update --init --recursive -- lib", w.GitConsole!.Text);
         w.Close();

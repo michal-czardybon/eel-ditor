@@ -355,6 +355,7 @@ public partial class MainWindow
         Add("file.open", "Menu.File.Open", () => _ = OpenFilesDialogAsync(), ["Ctrl+O"]);
         Add("file.openFolder", "Menu.File.OpenFolder", () => _ = OpenFolderDialogAsync(), null, tooltipKey: "Menu.File.OpenFolderTip");
         Add("file.clone", "Menu.File.Clone", () => _ = CloneAsync(), null, tooltipKey: "Menu.File.CloneTip");
+        Add("file.init", "Menu.File.Init", () => _ = InitRepositoryAsync(), null, tooltipKey: "Menu.File.InitTip");
         Add("file.openSolution", "Menu.File.OpenSolution", () => _ = OpenSolutionDialogAsync(), null, tooltipKey: "Menu.File.OpenSolutionTip");
         // Before "file.reload": the first command that can run takes F5, and while comparing it is this one.
         Add("diff.refresh", "Menu.Compare.Refresh", () => _ = RefreshDiffAsync(), ["F5"], () => _diffView is not null, tooltipKey: "Menu.Compare.RefreshTip");
@@ -723,7 +724,7 @@ public partial class MainWindow
         indentMenu.Items.Add(new MenuItem { Header = "…" });
 
         MainMenu.Items.Add(Sub("Menu.File",
-            Item("file.new"), Item("file.open"), Item("file.openFolder"), Item("file.openSolution"), Item("file.clone"), _recentMenu, Item("file.reload"), Sep(),
+            Item("file.new"), Item("file.open"), Item("file.openFolder"), Item("file.openSolution"), Item("file.clone"), Item("file.init"), _recentMenu, Item("file.reload"), Sep(),
             Item("file.save"), Item("file.saveAs"), Item("file.saveAll"), Sep(),
             Item("file.exportPdf"), Item("file.exportHtml"), Item("file.print"), Sep(),
             Item("file.close"), Item("file.closeOthers"), Item("file.closeAll"), Sep(),

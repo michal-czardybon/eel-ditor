@@ -12,7 +12,7 @@ namespace EelDitor.App.Views;
 /// <summary>File → Clone repository, also the last item of the list of repositories in the Git tab.</summary>
 public partial class MainWindow
 {
-    /// <summary>Repositories cloned from this window: in its list of repositories until it closes.</summary>
+    /// <summary>Repositories cloned or created from this window: in its list of repositories until it closes.</summary>
     private readonly List<string> _clonedRoots = [];
 
     /// <summary>The folder being cloned to; the git console shows the command.</summary>
@@ -65,16 +65,7 @@ public partial class MainWindow
     {
         var addressBox = new TextBox { Name = "CloneAddress", Text = address, Width = 460, Watermark = "https://github.com/…/….git" };
         var folderBox = new TextBox { Name = "CloneFolder", Text = folder };
-        var browse = new Button { Content = "…", Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center };
-        ToolTip.SetTip(browse, Loc.T("Git.CloneBrowse"));
-        browse.Click += async (_, _) =>
-        {
-            if (TopLevel.GetTopLevel(browse) is not { } dialog) return;
-            var picked = await dialog.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = Loc.T("Git.CloneFolder"), AllowMultiple = false });
-            if (picked.FirstOrDefault()?.TryGetLocalPath() is { } path) folderBox.Text = path;
-        };
-        DockPanel.SetDock(browse, Dock.Right);
-        var folderRow = new DockPanel { Width = 460, Children = { browse, folderBox } };
+        var folderRow = FolderRow(folderBox, Loc.T("Git.CloneFolder"));
         // The repository's name until the user types another one.
         string automatic = GitService.CloneName(address) ?? "";
         var nameBox = new TextBox { Name = "CloneName", Text = name.Length > 0 ? name : automatic, Width = 460 };
@@ -106,6 +97,21 @@ public partial class MainWindow
         closed.Cancel();
         return ok ? (GitService.CloneAddress(addressBox.Text ?? ""), (folderBox.Text ?? "").Trim(), (nameBox.Text ?? "").Trim(),
             branches.SelectedIndex > 0 ? branches.SelectedItem as string : null, withSubmodules.IsChecked == true) : null;
+    }
+
+    /// <summary>A folder's box with a "…" button that lets it be chosen.</summary>
+    private static DockPanel FolderRow(TextBox folderBox, string title)
+    {
+        var browse = new Button { Content = "…", Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(browse, Loc.T("Git.CloneBrowse"));
+        browse.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(browse) is not { } dialog) return;
+            var picked = await dialog.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = false });
+            if (picked.FirstOrDefault()?.TryGetLocalPath() is { } path) folderBox.Text = path;
+        };
+        DockPanel.SetDock(browse, Dock.Right);
+        return new DockPanel { Width = 460, Children = { browse, folderBox } };
     }
 
     /// <summary>Another address: the branches in the list are another repository's.</summary>

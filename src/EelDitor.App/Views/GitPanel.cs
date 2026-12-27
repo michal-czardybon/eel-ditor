@@ -61,8 +61,10 @@ public sealed class GitPanel : DockPanel
     };
     private IReadOnlyList<string> _repositoryRoots = [];
 
-    /// <summary>The last item of the list of repositories: a command, never the selected repository.</summary>
-    internal static readonly object CloneItem = new();
+    /// <summary>The last items of the list of repositories: commands (by their texts' key), never the selected repository.</summary>
+    internal sealed record RepositoryCommand(string Key);
+
+    internal static readonly RepositoryCommand CloneItem = new("Menu.File.Clone"), InitItem = new("Menu.File.Init");
     private readonly Dictionary<string, string> _commitMessages = new();
     private string? _selectedRoot;
     private GitStatus? _shownStatus;
@@ -109,13 +111,14 @@ public sealed class GitPanel : DockPanel
         _branch.Click += (_, _) => BranchMenuRequested?.Invoke(_branch);
         ToolTip.SetTip(_more, Loc.T("Git.MoreTip"));
         _more.Click += (_, _) => MoreMenuRequested?.Invoke(_more);
-        _repositories.ItemsSource = new[] { CloneItem };
+        _repositories.ItemsSource = new[] { CloneItem, InitItem };
         _repositories.ItemTemplate = new FuncDataTemplate<object>((item, _) =>
         {
-            if (ReferenceEquals(item, CloneItem))
+            if (item is RepositoryCommand { Key: var key })
             {
-                var command = new TextBlock { Text = Loc.T("Menu.File.Clone") };
-                ToolTip.SetTip(command, Loc.T("Menu.File.CloneTip"));
+                var command = new TextBlock { Text = Loc.T(key) };
+                ToolTip.SetTip(command, Loc.T(key + "Tip"));
+                if (!ReferenceEquals(item, CloneItem)) return command;
                 return new Border { Child = command, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 6, 0, 0) }.Res(Border.BorderBrushProperty, "BorderSubtleBrush");
             }
             string path = item as string ?? "";
@@ -127,7 +130,7 @@ public sealed class GitPanel : DockPanel
         {
             if (_updatingRepositories) return;
             if (_repositories.SelectedItem is string root) RepositorySelected?.Invoke(root);
-            else if (ReferenceEquals(_repositories.SelectedItem, CloneItem))
+            else if (_repositories.SelectedItem is RepositoryCommand command)
             {
                 // Chosen in the open list; the arrow keys and the wheel over the closed one only pass by, and must not open a dialog.
                 bool chosen = _repositories.IsDropDownOpen;
@@ -138,7 +141,7 @@ public sealed class GitPanel : DockPanel
                     _updatingRepositories = false;
                     if (!chosen) return;
                     _repositories.IsDropDownOpen = false;
-                    CloneRequested?.Invoke();
+                    (command == CloneItem ? CloneRequested : InitRequested)?.Invoke();
                 });
             }
         };
@@ -229,6 +232,7 @@ public sealed class GitPanel : DockPanel
 
     public event Action? RescanRequested;
     public event Action? CloneRequested;
+    public event Action? InitRequested;
     public event Action<string>? RepositorySelected;
     public event Action<string, bool>? CommitRequested;
 
@@ -312,7 +316,7 @@ public sealed class GitPanel : DockPanel
         if (!_repositoryRoots.SequenceEqual(roots))
         {
             _repositoryRoots = roots;
-            _repositories.ItemsSource = new List<object>(roots) { CloneItem };
+            _repositories.ItemsSource = new List<object>(roots) { CloneItem, InitItem };
         }
         _repositories.SelectedItem = selected;
         ToolTip.SetTip(_repositories, selected);
@@ -337,8 +341,7 @@ public sealed class GitPanel : DockPanel
             _info.Text = info ?? "";
             return;
         }
-        string tracking = status.InProgress == GitOperation.Merge ? Loc.T("Git.MergeInProgress")
-            : status.InProgress == GitOperation.Rebase ? Loc.T("Git.RebaseInProgress")
+        string tracking = status.InProgress != GitOperation.None ? Loc.T("Git.OperationInProgress", GitService.CommandOf(status.InProgress))
             : !status.HasUpstream ? Loc.T("Git.NoUpstream")
             : status.Ahead == 0 && status.Behind == 0 ? Loc.T("Git.UpToDate")
             : $"↑{status.Ahead} ↓{status.Behind}";
