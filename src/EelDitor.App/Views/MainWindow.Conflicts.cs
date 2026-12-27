@@ -95,7 +95,7 @@ public partial class MainWindow
         {
             bool svn = d.GitRoot is { } root && Repositories.IsSvn(root);
             ConflictBarText.Text = Loc.T(svn ? "Svn.NoneLeft" : "Conflict.NoneLeft");
-            B(svn ? "Svn.MarkResolved" : "Conflict.MarkResolved", () => _ = MarkResolvedAsync(d));
+            B(svn ? "Svn.MarkResolved" : "Conflict.MarkResolved", () => MarkResolvedAsync(d).Watch());
             return;
         }
         int current = _conflicts.FindIndex(c => c.Contains(CaretLine));
@@ -107,7 +107,7 @@ public partial class MainWindow
         B("Conflict.AcceptCurrent", () => ResolveConflict(ConflictChoice.Current), Loc.T("Conflict.AcceptCurrentTip"));
         B("Conflict.AcceptIncoming", () => ResolveConflict(ConflictChoice.Incoming), Loc.T("Conflict.AcceptIncomingTip"));
         B("Conflict.AcceptBoth", () => ResolveConflict(ConflictChoice.Both));
-        if (gitConflict) B("Conflict.CompareSides", () => _ = CompareConflictSidesAsync(d));
+        if (gitConflict) B("Conflict.CompareSides", () => CompareConflictSidesAsync(d).Watch());
     }
 
     private void GoToConflict(int direction)

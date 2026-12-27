@@ -6,6 +6,7 @@
 - **NEW:** The **Contents** tab also lists the types and functions of C, C++, C#, Java, JavaScript, TypeScript, Python and Rust files, the tables, views and procedures an SQL script creates, and the elements of HTML and XML files (4 levels).
 - **NEW:** The unstaged files in the Git tab can be narrowed to the changed or the new ones, with the number of each. "Stage all" then takes only the files listed.
 - **NEW:** The log of one file or folder, and Blame, in the menus of the files and folders in the Git tab and in Open files.
+- **NEW:** An unexpected error shows a window with details to copy and the address on GitHub to report it. Many such errors were silent: the command just did nothing.
 - **CHANGED:** The badge of a folder's or solution's window also says whether it is in a git or an SVN repository, e.g. "Folder mode (SVN)".
 - **CHANGED:** Closing the document shown goes to the tab on its left (from the first tab: on its right). It was the document used last, which could be anywhere among the tabs.
 - **CHANGED:** Document tabs: a line separates the tabs from the document below; only the current tab is joined to it.

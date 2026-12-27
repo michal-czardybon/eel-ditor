@@ -50,6 +50,29 @@ public class GitTabTests
         return w;
     }
 
+    [AvaloniaFact]
+    public async Task TheLogClosedWhileItIsRead_IsNoError()
+    {
+        string root = await Repository();
+        var w = Open(new AppSettings(), Path.Combine(root, "a.txt"));
+        var errors = new List<Exception>();
+        void Handler(object sender, DispatcherUnhandledExceptionEventArgs e) { errors.Add(e.Exception); e.Handled = true; }
+        Dispatcher.UIThread.UnhandledException += Handler;
+        try
+        {
+            foreach (int wait in new[] { 0, 30, 90, 150 })
+            {
+                var log = w.ShowGitLog(root);
+                Pump(wait / 20);
+                log.Close();
+                Pump(40);
+            }
+            Assert.Empty(errors);
+        }
+        finally { Dispatcher.UIThread.UnhandledException -= Handler; }
+        w.Close();
+    }
+
     private static void Until(Func<bool> done, int seconds = 30)
     {
         var until = DateTime.UtcNow.AddSeconds(seconds);

@@ -1626,4 +1626,8 @@ Developer ID signature and notarization need a Mac and an Apple account. Unteste
 - `RandomEditingExplorer` (enabled with `EELDITOR_EXPLORE=1`) types random keys into Markdown documents and reports
   states where visible markers or broken tables appear.
 - Tests must not touch the user's settings: `SettingsStore.UseDirectory(TestDirs.New())`.
-- Unexpected exceptions that did not stop the program go to `%APPDATA%/Eel-ditor/errors.log`.
+- Unexpected exceptions that did not stop the program go to `%APPDATA%/Eel-ditor/errors.log`, **and a dialog shows them, with details to copy
+  and send to the developer** (user's decision, over a message in the status bar), and the address of the issues on GitHub: version, system, the last command, the stack; the home
+  folder is written `~`. **Why:** a paste that failed did nothing and said nothing. Nothing is sent by the program itself. The same error
+  is shown at most three times and not within 5 s of closing the dialog (an error in drawing comes with every frame), then in the status bar only.
+- An operation is started with `SomethingAsync().Watch()`, never `_ = SomethingAsync()`, which keeps its error to itself.

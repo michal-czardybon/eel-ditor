@@ -53,30 +53,30 @@ public partial class MainWindow
         panel.ListModeChanged += mode => _settings.GitListMode = mode.ToString();
         panel.ListsSplitChanged += split => _settings.GitListsSplit = split;
         panel.RescanRequested += () => UpdateGitPanel(rescan: true);
-        panel.CloneRequested += () => _ = CloneAsync();
-        panel.InitRequested += () => _ = InitRepositoryAsync();
+        panel.CloneRequested += () => CloneAsync().Watch();
+        panel.InitRequested += () => InitRepositoryAsync().Watch();
         panel.RepositorySelected += root =>
         {
             _selectedGitRoot = root;
             if (_gitWindow) { _launchedGitRoot = root; UpdateRepositoryMode(); }
             UpdateGitPanel(rescan: true);
         };
-        panel.StageRequested += rows => _ = panel.Root is { } root && Repositories.IsSvn(root) ? SvnOnFilesAsync(rows, SvnService.AddAsync) : GitOnRowsAsync(rows, GitService.StageAsync);
-        panel.UnstageRequested += rows => _ = GitOnRowsAsync(rows, GitService.UnstageAsync);
-        panel.DiscardRequested += rows => _ = DiscardRowsAsync(rows);
-        panel.DeleteRequested += rows => _ = DeleteFilesAsync(rows.Select(r => r.Entry.FullPath).ToList());
-        panel.ShowChangesRequested += row => _ = ShowGitChangesAsync(row);
-        panel.OpenRequested += row => _ = OpenGitFileAsync(row);
-        panel.KeepRequested += row => _ = KeepGitFileAsync(row);
-        panel.CommitRequested += (message, amend) => _ = CommitAsync(message, amend);
-        panel.AmendRequested += () => _ = PrepareAmendAsync();
-        panel.PushRequested += () => _ = PushAsync();
-        panel.PullRequested += () => _ = PullAsync();
-        panel.BranchMenuRequested += anchor => _ = ShowBranchMenuAsync(anchor);
-        panel.MoreMenuRequested += anchor => _ = ShowGitMoreMenuAsync(anchor);
+        panel.StageRequested += rows => (panel.Root is { } root && Repositories.IsSvn(root) ? SvnOnFilesAsync(rows, SvnService.AddAsync) : GitOnRowsAsync(rows, GitService.StageAsync)).Watch();
+        panel.UnstageRequested += rows => GitOnRowsAsync(rows, GitService.UnstageAsync).Watch();
+        panel.DiscardRequested += rows => DiscardRowsAsync(rows).Watch();
+        panel.DeleteRequested += rows => DeleteFilesAsync(rows.Select(r => r.Entry.FullPath).ToList()).Watch();
+        panel.ShowChangesRequested += row => ShowGitChangesAsync(row).Watch();
+        panel.OpenRequested += row => OpenGitFileAsync(row).Watch();
+        panel.KeepRequested += row => KeepGitFileAsync(row).Watch();
+        panel.CommitRequested += (message, amend) => CommitAsync(message, amend).Watch();
+        panel.AmendRequested += () => PrepareAmendAsync().Watch();
+        panel.PushRequested += () => PushAsync().Watch();
+        panel.PullRequested += () => PullAsync().Watch();
+        panel.BranchMenuRequested += anchor => ShowBranchMenuAsync(anchor).Watch();
+        panel.MoreMenuRequested += anchor => ShowGitMoreMenuAsync(anchor).Watch();
         panel.LogRequested += () => { if (panel.Root is { } root) ShowLog(root); };
         panel.PathLogRequested += path => { if (panel.Root is { } root) ShowLog(root, path); };
-        panel.BlameRequested += row => _ = BlameFileAsync(row.Entry.FullPath);
+        panel.BlameRequested += row => BlameFileAsync(row.Entry.FullPath).Watch();
         panel.ConsoleRequested += ShowGitConsole;
         // Static events: this window stops listening when it closes.
         Action<GitService.Command> started = c => Dispatcher.UIThread.Post(() => OnGitCommand(c, finished: false));
@@ -172,7 +172,7 @@ public partial class MainWindow
         bool scanned = _gitScans.TryGetValue(root, out int scan);
         if (_gitStatus.TryGetValue(root, out var status)) _gitPanel.Show(status);
         else _gitPanel.Show(null, rescan || !scanned || scan != 0 ? Loc.T("Git.LogLoading") : _svnErrors.GetValueOrDefault(root) ?? Loc.T("Git.Failed"));
-        if (rescan || !scanned) _ = RefreshGitAsync(root);
+        if (rescan || !scanned) RefreshGitAsync(root).Watch();
     }
 
     // ---------------------------------------------------------------- operations
@@ -462,7 +462,7 @@ public partial class MainWindow
     {
         // A TextBlock: an underscore in a branch name is not an access key.
         var item = new MenuItem { Header = new TextBlock { Text = text } };
-        item.Click += (_, _) => _ = action();
+        item.Click += (_, _) => action().Watch();
         return item;
     }
 
@@ -690,7 +690,7 @@ public partial class MainWindow
     {
         if (!IsVisible) return;
         if (_gitConsole is { } open) { open.Refresh(); open.Activate(); return; }
-        var window = _gitConsole = new GitConsoleWindow(_gitCommands, GitNote, () => _gitCommands.Clear(), _settings, url => _ = OpenLinkAsync(url, (string?)null));
+        var window = _gitConsole = new GitConsoleWindow(_gitCommands, GitNote, () => _gitCommands.Clear(), _settings, url => OpenLinkAsync(url, (string?)null).Watch());
         window.Closed += (_, _) => _gitConsole = null;
         window.Show(this);
     }
@@ -700,7 +700,7 @@ public partial class MainWindow
     {
         if (_gitLog is { } open && RepositoryComparer.Equals(open.Root, root))
         {
-            if (path is not null) _ = open.ShowPathAsync(path);
+            if (path is not null) open.ShowPathAsync(path).Watch();
             open.Activate();
             return open;
         }

@@ -53,7 +53,7 @@ public partial class MainWindow
         {
             if (_findWindow is not null) return _findWindow;
             _findWindow = new FindWindow(_settings);
-            _findWindow.ActionRequested += a => _ = OnFindAction(a);
+            _findWindow.ActionRequested += a => OnFindAction(a).Watch();
             return _findWindow;
         }
     }
@@ -75,7 +75,7 @@ public partial class MainWindow
             };
             bar.NextRequested += forward => FindFromBar(forward);
             bar.ReplaceRequested += ReplaceFromBar;
-            bar.ReplaceAllRequested += () => _ = ReplaceAllFromBarAsync();
+            bar.ReplaceAllRequested += () => ReplaceAllFromBarAsync().Watch();
             bar.FindAllRequested += FindAllFromBar;
             bar.InFilesRequested += () => ShowFilesDialog(FilesScope.Folder, bar.Options);
             bar.CloseRequested += CloseFindBar;
@@ -97,7 +97,7 @@ public partial class MainWindow
             _results.SetFont(Editor.FontFamily, Editor.FontSize);
             _results.ZoomRequested += Zoom;
             _results.ClearedWhileSearching += () => _fileSearchCts?.Cancel();
-            _results.HitActivated += hit => _ = GoToHitAsync(hit);
+            _results.HitActivated += hit => GoToHitAsync(hit).Watch();
             _results.CloseRequested += () => SetResultsVisible(false);
             ResultsHost.Child = _results;
             return _results;

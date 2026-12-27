@@ -29,7 +29,7 @@ public partial class MainWindow
         if (_mergePreview is { } p && ReferenceEquals(p.Document, d) && p.Version == version && p.Hash == d.LastKnownHash)
             return p.Conflicts;
         _mergePreview = (d, version, d.LastKnownHash, null);
-        _ = WorkOutAsync();
+        WorkOutAsync().Watch();
         return null;
 
         async Task WorkOutAsync()

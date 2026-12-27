@@ -155,6 +155,8 @@ public partial class MainWindow
             var inner = canExecute;
             canExecute = () => !MainEditorOutOfReach && (inner?.Invoke() ?? true);
         }
+        var run = execute;
+        execute = () => { ErrorReport.LastCommand = id; run(); };
         var cmd = new AppCommand
         {
             Id = id,
@@ -175,7 +177,7 @@ public partial class MainWindow
         if (_diffView is not null) { _diffView.WordMode = !_diffView.WordMode; return; }
         if (_active is not { FilePath: not null } d) return;
         _settings.DiffWordMode = true;
-        _ = InGitRepo ? CompareWithHeadAsync(d) : CompareWithDiskAsync(d);
+        (InGitRepo ? CompareWithHeadAsync(d) : CompareWithDiskAsync(d)).Watch();
     }
 
     /// <summary>Copies the selection; in Markdown with its styles closed (no lone markers in the clipboard).</summary>
@@ -317,9 +319,9 @@ public partial class MainWindow
         Add("md.h0", "Menu.Md.H0", () => MarkdownCommands.SetHeading(Editor, 0), null, () => InMarkdown, () => InMarkdown && HeadingLevelAtCaret == 0);
         Add("md.raw", "Menu.Md.Raw", ToggleMarkdownRaw, ["Ctrl+Shift+M"],
             () => CanToggleMarkdownRaw, () => CanToggleMarkdownRaw && _settings.MarkdownRaw, tooltipKey: "Menu.Md.RawTip");
-        Add("md.image", "Menu.Md.Image", () => _ = InsertImageAsync(), ["Ctrl+Shift+I"], () => _active?.IsMarkdown == true && !Editor.IsReadOnly, tooltipKey: "Menu.Md.ImageTip");
+        Add("md.image", "Menu.Md.Image", () => InsertImageAsync().Watch(), ["Ctrl+Shift+I"], () => _active?.IsMarkdown == true && !Editor.IsReadOnly, tooltipKey: "Menu.Md.ImageTip");
         Add("md.table.editCell", "Menu.Md.Table.EditCell", EditCellAtCaret, ["F2"], () => InTable && !Editor.IsReadOnly, tooltipKey: "Table.CellEditTip");
-        Add("md.table.insert", "Menu.Md.Table.Insert", () => _ = InsertTableAsync(), ["Ctrl+Shift+T"], () => _active?.IsMarkdown == true);
+        Add("md.table.insert", "Menu.Md.Table.Insert", () => InsertTableAsync().Watch(), ["Ctrl+Shift+T"], () => _active?.IsMarkdown == true);
         Add("md.table.rowAbove", "Menu.Md.Table.RowAbove", () => Table(TableCommand.InsertRowAbove), ["Ctrl+Shift+Enter"], () => CanEditTable);
         Add("md.table.rowBelow", "Menu.Md.Table.RowBelow", () => Table(TableCommand.InsertRowBelow), ["Ctrl+Enter"], () => CanEditTable);
         Add("md.table.colLeft", "Menu.Md.Table.ColLeft", () => Table(TableCommand.InsertColumnLeft), ["Ctrl+Alt+Left"], () => CanEditTable);
@@ -334,7 +336,7 @@ public partial class MainWindow
         Add("md.table.colMoveRight", "Menu.Md.Table.ColMoveRight", () => Table(TableCommand.MoveColumnRight), ["Alt+Right"], () => InTable);
         Add("md.table.selCol", "Menu.Md.Table.SelectColumn", () => SelectTablePart(column: true), ["Ctrl+Alt+Up"], () => InTable);
         Add("md.table.selRow", "Menu.Md.Table.SelectRow", () => SelectTablePart(column: false), ["Ctrl+Alt+Down"], () => InTable);
-        Add("md.table.copyCol", "Menu.Md.Table.CopyColumn", () => _ = CopyTableColumnAsync(), null, () => InTable);
+        Add("md.table.copyCol", "Menu.Md.Table.CopyColumn", () => CopyTableColumnAsync().Watch(), null, () => InTable);
         Add("md.table.split", "Menu.Md.Table.Split", () => Table(TableCommand.Split), null,
             () => InTable && InMarkdown && MarkdownCommands.TableAtCaret(Editor, _markdown!) is var (_, r, _) && r >= 2, tooltipKey: "Menu.Md.Table.SplitTip");
         Add("csv.header", "Csv.Header", ToggleCsvHeader, null, () => _markdown is { Csv: not null } && _active is not null,
@@ -353,27 +355,27 @@ public partial class MainWindow
 
         // File
         Add("file.new", "Menu.File.New", NewDocument, ["Ctrl+N"]);
-        Add("file.open", "Menu.File.Open", () => _ = OpenFilesDialogAsync(), ["Ctrl+O"]);
-        Add("file.openFolder", "Menu.File.OpenFolder", () => _ = OpenFolderDialogAsync(), null, tooltipKey: "Menu.File.OpenFolderTip");
-        Add("file.clone", "Menu.File.Clone", () => _ = CloneAsync(), null, tooltipKey: "Menu.File.CloneTip");
-        Add("file.checkout", "Menu.File.Checkout", () => _ = SvnCheckoutAsync(), null, tooltipKey: "Menu.File.CheckoutTip");
-        Add("file.init", "Menu.File.Init", () => _ = InitRepositoryAsync(), null, tooltipKey: "Menu.File.InitTip");
-        Add("file.openSolution", "Menu.File.OpenSolution", () => _ = OpenSolutionDialogAsync(), null, tooltipKey: "Menu.File.OpenSolutionTip");
+        Add("file.open", "Menu.File.Open", () => OpenFilesDialogAsync().Watch(), ["Ctrl+O"]);
+        Add("file.openFolder", "Menu.File.OpenFolder", () => OpenFolderDialogAsync().Watch(), null, tooltipKey: "Menu.File.OpenFolderTip");
+        Add("file.clone", "Menu.File.Clone", () => CloneAsync().Watch(), null, tooltipKey: "Menu.File.CloneTip");
+        Add("file.checkout", "Menu.File.Checkout", () => SvnCheckoutAsync().Watch(), null, tooltipKey: "Menu.File.CheckoutTip");
+        Add("file.init", "Menu.File.Init", () => InitRepositoryAsync().Watch(), null, tooltipKey: "Menu.File.InitTip");
+        Add("file.openSolution", "Menu.File.OpenSolution", () => OpenSolutionDialogAsync().Watch(), null, tooltipKey: "Menu.File.OpenSolutionTip");
         // Before "file.reload": the first command that can run takes F5, and while comparing it is this one.
-        Add("diff.refresh", "Menu.Compare.Refresh", () => _ = RefreshDiffAsync(), ["F5"], () => _diffView is not null, tooltipKey: "Menu.Compare.RefreshTip");
-        Add("file.reload", "Menu.File.Reload", () => { if (_active is not null) _ = ReloadAsync(_active, null); }, ["F5"],
+        Add("diff.refresh", "Menu.Compare.Refresh", () => RefreshDiffAsync().Watch(), ["F5"], () => _diffView is not null, tooltipKey: "Menu.Compare.RefreshTip");
+        Add("file.reload", "Menu.File.Reload", () => { if (_active is not null) ReloadAsync(_active, null).Watch(); }, ["F5"],
             () => _active is { FilePath: not null, DiskState: not DiskState.Deleted });
-        Add("file.save", "Menu.File.Save", () => { _cellEditCheckpoint?.Invoke(); if (_active is not null) _ = SaveAsync(_active); }, ["Ctrl+S"], () => _active is not null);
-        Add("file.saveAs", "Menu.File.SaveAs", () => { if (_active is not null) _ = SaveAsync(_active, saveAs: true); }, ["F12", "Ctrl+Alt+S"]);
-        Add("file.saveAll", "Menu.File.SaveAll", () => { _cellEditCheckpoint?.Invoke(); _ = SaveAllAsync(); }, ["Ctrl+Shift+S"], () => _files.Documents.Any(doc => doc.IsDirty));
+        Add("file.save", "Menu.File.Save", () => { _cellEditCheckpoint?.Invoke(); if (_active is not null) SaveAsync(_active).Watch(); }, ["Ctrl+S"], () => _active is not null);
+        Add("file.saveAs", "Menu.File.SaveAs", () => { if (_active is not null) SaveAsync(_active, saveAs: true).Watch(); }, ["F12", "Ctrl+Alt+S"]);
+        Add("file.saveAll", "Menu.File.SaveAll", () => { _cellEditCheckpoint?.Invoke(); SaveAllAsync().Watch(); }, ["Ctrl+Shift+S"], () => _files.Documents.Any(doc => doc.IsDirty));
         Add("file.close", "Menu.File.Close", () => { if (_active is not null) CloseByUser(_active); else CloseDiff(); }, ["Ctrl+W", "Ctrl+F4"],
             () => _active is not null || _diffView is not null);
-        Add("file.closeAll", "Menu.File.CloseAll", () => _ = CloseManyAsync(_files.Documents), ["Ctrl+Shift+W"]);
-        Add("file.closeOthers", "Menu.File.CloseOthers", () => _ = CloseManyAsync(_files.Documents.Where(d => !ReferenceEquals(d, _active))));
-        Add("file.exportPdf", "Export.Pdf", () => _ = ExportAsync(pdf: true), null, () => _active is not null);
-        Add("file.exportHtml", "Export.Html", () => _ = ExportAsync(pdf: false), null, () => _active is not null);
+        Add("file.closeAll", "Menu.File.CloseAll", () => CloseManyAsync(_files.Documents).Watch(), ["Ctrl+Shift+W"]);
+        Add("file.closeOthers", "Menu.File.CloseOthers", () => CloseManyAsync(_files.Documents.Where(d => !ReferenceEquals(d, _active))).Watch());
+        Add("file.exportPdf", "Export.Pdf", () => ExportAsync(pdf: true).Watch(), null, () => _active is not null);
+        Add("file.exportHtml", "Export.Html", () => ExportAsync(pdf: false).Watch(), null, () => _active is not null);
         Add("file.print", "Menu.File.Print", PrintInBrowser, ["Ctrl+P"], () => _active is not null, tooltipKey: "Menu.File.PrintTip");
-        Add("file.copyPath", "Menu.File.CopyPath", () => _ = CopyToClipboardAsync(_active?.FilePath), null, () => _active?.FilePath is not null);
+        Add("file.copyPath", "Menu.File.CopyPath", () => CopyToClipboardAsync(_active?.FilePath).Watch(), null, () => _active?.FilePath is not null);
         Add("file.reveal", "Menu.File.Reveal", () => RevealInFileManager(_active?.FilePath), null, () => _active?.FilePath is not null);
         Add("file.exit", "Menu.File.Exit", Close, ["Alt+F4"]);
 
@@ -381,11 +383,11 @@ public partial class MainWindow
         Add("edit.undo", "Menu.Edit.Undo", () => UndoOrRedo(false), ["Ctrl+Z"], () => CanUndoOrRedo(false));
         Add("edit.redo", "Menu.Edit.Redo", () => UndoOrRedo(true), ["Ctrl+Y", "Ctrl+Shift+Z"], () => CanUndoOrRedo(true));
         // Windows also uses Ctrl+Insert, Shift+Delete and Shift+Insert for copy, cut and paste.
-        Add("edit.cut", "Menu.Edit.Cut", () => _ = CutAsync(), ["Ctrl+X", "Shift+Delete"], () => ActiveHex is { } hex ? hex.SelectionLength > 0 : _diffView is not null ? CanCut : CanEditMain && (CellEditor is null || CanCut));
-        Add("edit.copy", "Menu.Edit.Copy", () => _ = CopyAsync(), ["Ctrl+C", "Ctrl+Insert"], () => CanCopy);
-        Add("edit.paste", "Menu.Edit.Paste", () => _ = PasteAsync(), ["Ctrl+V", "Shift+Insert"],
+        Add("edit.cut", "Menu.Edit.Cut", () => CutAsync().Watch(), ["Ctrl+X", "Shift+Delete"], () => ActiveHex is { } hex ? hex.SelectionLength > 0 : _diffView is not null ? CanCut : CanEditMain && (CellEditor is null || CanCut));
+        Add("edit.copy", "Menu.Edit.Copy", () => CopyAsync().Watch(), ["Ctrl+C", "Ctrl+Insert"], () => CanCopy);
+        Add("edit.paste", "Menu.Edit.Paste", () => PasteAsync().Watch(), ["Ctrl+V", "Shift+Insert"],
             () => ActiveHex is not null || (_diffView is { } diff ? !diff.ActiveEditor.IsReadOnly : CanEditMain));
-        Add("edit.pastePlain", "Menu.Edit.PastePlain", () => _ = PasteTextAsync(), null,
+        Add("edit.pastePlain", "Menu.Edit.PastePlain", () => PasteTextAsync().Watch(), null,
             () => _diffView is { } diff ? !diff.ActiveEditor.IsReadOnly : CanEditMain, tooltipKey: "Menu.Edit.PastePlainTip");
         Add("edit.selectAll", "Menu.Edit.SelectAll", () =>
         {
@@ -430,11 +432,11 @@ public partial class MainWindow
         }
 
         // Search
-        Add("search.find", "Menu.Search.Find", () => { if (ActiveHex is not null) _ = HexFindAsync(); else ShowFindBar(replace: false); }, ["Ctrl+F"], () => _active is not null || _diffView is not null);
+        Add("search.find", "Menu.Search.Find", () => { if (ActiveHex is not null) HexFindAsync().Watch(); else ShowFindBar(replace: false); }, ["Ctrl+F"], () => _active is not null || _diffView is not null);
         Add("search.replace", "Menu.Search.Replace", () => ShowFindBar(replace: true), ["Ctrl+H"], () => CanReplaceInSearchEditor);
         Add("search.findInFiles", "Menu.Search.FindInFiles", () => ShowFilesDialog(), ["Ctrl+Shift+F"]);
         Add("search.replaceInFiles", "Menu.Search.ReplaceInFiles", () => ShowFilesDialog(replace: true), ["Ctrl+Shift+H"]);
-        Add("edit.columnHelp", "Menu.Edit.ColumnSelection", () => _ = Dialogs.Info(this, Loc.T("Menu.Edit.ColumnSelection").TrimEnd('…'), Loc.T("Help.ColumnSelection")));
+        Add("edit.columnHelp", "Menu.Edit.ColumnSelection", () => Dialogs.Info(this, Loc.T("Menu.Edit.ColumnSelection").TrimEnd('…'), Loc.T("Help.ColumnSelection")).Watch());
         Add("edit.eolCrLf", "Menu.Edit.EolCrLf", () => ConvertEol(EolKind.CrLf), null, () => _active is not null, isChecked: () => _active is { EolMixed: false, Eol: EolKind.CrLf });
         Add("edit.eolLf", "Menu.Edit.EolLf", () => ConvertEol(EolKind.Lf), null, () => _active is not null, isChecked: () => _active is { EolMixed: false, Eol: EolKind.Lf });
         Add("edit.eolCr", "Menu.Edit.EolCr", () => ConvertEol(EolKind.Cr), null, () => _active is not null, isChecked: () => _active is { EolMixed: false, Eol: EolKind.Cr });
@@ -444,7 +446,7 @@ public partial class MainWindow
         Add("search.prevSelected", "Menu.Search.FindPrevSelected", () => FindSelected(forward: false), ["Ctrl+Shift+F3"]);
         Add("search.nextResult", "Menu.Search.NextResult", () => GoToResult(1), ["F4"]);
         Add("search.prevResult", "Menu.Search.PrevResult", () => GoToResult(-1), ["Shift+F4"]);
-        Add("search.gotoLine", "Menu.Search.GotoLine", () => _ = GoToLineAsync(), ["Ctrl+G"]);
+        Add("search.gotoLine", "Menu.Search.GotoLine", () => GoToLineAsync().Watch(), ["Ctrl+G"]);
         Add("search.brace", "Menu.Search.MatchingBrace", GoToMatchingBrace, ["Ctrl+OemCloseBrackets", "Ctrl+B"]);
         Add("search.bookmark", "Menu.Search.ToggleBookmark", ToggleBookmark, ["Ctrl+F2"]);
         Add("search.nextBookmark", "Menu.Search.NextBookmark", () => GoToBookmark(1), ["F2"]);
@@ -455,7 +457,7 @@ public partial class MainWindow
         Add("view.hex", "Menu.View.Hex", () =>
         {
             if (_active is { } doc)
-                _ = SwitchViewAsync(doc, !doc.IsHex ? EditorDocument.HexSyntax : doc.LooksBinary ? EditorDocument.PlainTextSyntax : null);
+                SwitchViewAsync(doc, !doc.IsHex ? EditorDocument.HexSyntax : doc.LooksBinary ? EditorDocument.PlainTextSyntax : null).Watch();
         }, ["Ctrl+Shift+E"], () => _active is { FilePath: not null, DiskState: not DiskState.Deleted }, () => _active?.IsHex == true,
             tooltipKey: "Menu.View.HexTip");
         Add("view.wrap", "Menu.View.WordWrap", ToggleWordWrap, ["Alt+Z"], () => CanToggleWrap,
@@ -486,15 +488,15 @@ public partial class MainWindow
         Add("diff.head", "Menu.Compare.WithHead", () =>
         {
             if (_headComparison is not null) CloseDiff();
-            else if (_active is { } doc) _ = CompareWithHeadAsync(doc);
+            else if (_active is { } doc) CompareWithHeadAsync(doc).Watch();
         }, ["Ctrl+Shift+D", "Ctrl+Alt+D"], () => _headComparison is not null || InGitRepo, () => _headComparison is not null);
         Add("diff.disk", "Menu.Compare.WithDisk", () =>
         {
             if (_diskComparison) CloseDiff();
-            else if (_active is { } doc) _ = CompareWithDiskAsync(doc);
+            else if (_active is { } doc) CompareWithDiskAsync(doc).Watch();
         }, null, () => _diskComparison || _active is { FilePath: not null, DiskState: not DiskState.Deleted },
             () => _diskComparison);
-        Add("diff.file", "Menu.Compare.WithFile", () => _ = CompareWithFileAsync(), null, () => _active is not null);
+        Add("diff.file", "Menu.Compare.WithFile", () => CompareWithFileAsync().Watch(), null, () => _active is not null);
         Add("diff.close", "Menu.Compare.Close", CloseDiff, ["Shift+Escape"], () => _diffView is not null);
         Add("diff.sync", "Diff.SyncScroll", () => { if (_diffView is not null) _diffView.SyncScroll = !_diffView.SyncScroll; }, null,
             () => _diffView is { WordMode: false }, isChecked: () => _diffView is { WordMode: false, SyncScroll: true }, tooltipKey: "Diff.SyncScrollTip");
@@ -537,7 +539,7 @@ public partial class MainWindow
         Add("conflict.current", "Conflict.AcceptCurrent", () => ResolveConflict(ConflictChoice.Current), null, () => _conflicts.Count > 0, tooltipKey: "Conflict.AcceptCurrentTip");
         Add("conflict.incoming", "Conflict.AcceptIncoming", () => ResolveConflict(ConflictChoice.Incoming), null, () => _conflicts.Count > 0, tooltipKey: "Conflict.AcceptIncomingTip");
         Add("conflict.both", "Conflict.AcceptBoth", () => ResolveConflict(ConflictChoice.Both), null, () => _conflicts.Count > 0);
-        Add("git.log", "Menu.Compare.History", () => { if (_active is not null) _ = ShowHistoryAsync(_active); }, ["Ctrl+Shift+Y", "Ctrl+Alt+H"], () => InGitRepo);
+        Add("git.log", "Menu.Compare.History", () => { if (_active is not null) ShowHistoryAsync(_active).Watch(); }, ["Ctrl+Shift+Y", "Ctrl+Alt+H"], () => InGitRepo);
         Add("git.repoLog", "Git.RepoLog", () => { if (_active?.FilePath is { } p && Repositories.FindRoot(p) is { } root) ShowLog(root); }, null, () => InGitRepo);
         Add("git.fileRepoLog", "Git.FileRepoLog", () =>
         {
@@ -547,7 +549,7 @@ public partial class MainWindow
         Add("git.blame", "Git.Blame", ToggleBlame, null, () => BlameOn || InGitRepo, () => BlameOn);
 
         // Settings / help
-        Add("settings.open", "Menu.Settings.Open", () => _ = ShowSettingsAsync());
+        Add("settings.open", "Menu.Settings.Open", () => ShowSettingsAsync().Watch());
         Add("settings.autoReload", "Menu.Settings.AutoReload", () => _settings.AutoReloadUnmodified = !_settings.AutoReloadUnmodified, null, () => true, () => _settings.AutoReloadUnmodified);
         Add("help.intro", "Menu.Help.Intro", ShowQuickStart);
         Add("help.palette", "Menu.Help.Palette", ShowCommandPalette, [QuickStartWindow.CommandPaletteGesture], tooltipKey: "Menu.Help.PaletteTip");
@@ -569,9 +571,9 @@ public partial class MainWindow
         Add("view.splitStacked", "Menu.View.SplitStacked", () => SetSplitStacked(true), null, isChecked: () => _settings.SplitStacked);
         foreach (var (scale, name) in new[] { (ImageScale.Large, "Large"), (ImageScale.Medium, "Medium"), (ImageScale.Small, "Small"), (ImageScale.Thumbnail, "Thumbnail") })
             Add("view.images" + name, "Menu.View.Images" + name, () => SetImageScale(scale), null, isChecked: () => _settings.ImageScale == scale);
-        Add("help.about", "Menu.Help.About", () => _ = Dialogs.Info(this, AppInfo.Name,
+        Add("help.about", "Menu.Help.About", () => Dialogs.Info(this, AppInfo.Name,
             Loc.T("About.Text", typeof(App).Assembly.GetName().Version?.ToString(3) ?? "")
-            + "\n\n© Michał Czardybon\nGNU General Public License v3.0"));
+            + "\n\n© Michał Czardybon\nGNU General Public License v3.0").Watch());
 
         _keyMap.ChordStateChanged += chord => StatusMessage.Text = chord is null ? "" : Loc.T("Status.Chord", chord);
     }
@@ -893,7 +895,7 @@ public partial class MainWindow
                 name += $"  ({parent})";
             var item = new MenuItem { Header = name };
             ToolTip.SetTip(item, path);
-            item.Click += (_, _) => _ = OpenFileByUserAsync(p);
+            item.Click += (_, _) => OpenFileByUserAsync(p).Watch();
             _recentMenu.Items.Add(item);
         }
         _recentMenu.IsEnabled = _recentMenu.Items.Count > 0;
@@ -1058,12 +1060,12 @@ public partial class MainWindow
             }
             bool hasPath = doc.FilePath is not null;
             menu.Items.Add(M("Panel.OpenSecondary", () => OpenSecondaryPane(doc)));
-            menu.Items.Add(M("Menu.File.Save", () => _ = SaveAsync(doc)));
-            menu.Items.Add(M("Menu.File.Reload", () => _ = ReloadAsync(doc, null), hasPath));
-            menu.Items.Add(M("Panel.RenameFile", () => _ = RenameFileFromPanelAsync(doc), hasPath));
-            menu.Items.Add(M("Panel.DeleteFile", () => _ = DeleteFilesAsync([doc.FilePath!]), hasPath && File.Exists(doc.FilePath)));
+            menu.Items.Add(M("Menu.File.Save", () => SaveAsync(doc).Watch()));
+            menu.Items.Add(M("Menu.File.Reload", () => ReloadAsync(doc, null).Watch(), hasPath));
+            menu.Items.Add(M("Panel.RenameFile", () => RenameFileFromPanelAsync(doc).Watch(), hasPath));
+            menu.Items.Add(M("Panel.DeleteFile", () => DeleteFilesAsync([doc.FilePath!]).Watch(), hasPath && File.Exists(doc.FilePath)));
             menu.Items.Add(M("Menu.File.Close", () => CloseByUser(doc)));
-            menu.Items.Add(M("Menu.File.CloseOthers", () => _ = CloseManyAsync(_files.Documents.Where(d => !ReferenceEquals(d, doc)))));
+            menu.Items.Add(M("Menu.File.CloseOthers", () => CloseManyAsync(_files.Documents.Where(d => !ReferenceEquals(d, doc))).Watch()));
             menu.Items.Add(new Separator());
             menu.Items.Add(BuildDisplayAsMenu(doc));
             menu.Items.Add(new Separator());
@@ -1077,14 +1079,14 @@ public partial class MainWindow
             ToolTip.SetTip(confidential, Loc.T("Panel.ConfidentialTip"));
             confidential.Click += (_, _) => SetConfidential(doc, !doc.Confidential);
             menu.Items.Add(confidential);
-            menu.Items.Add(M("Menu.File.CopyPath", () => _ = CopyToClipboardAsync(doc.FilePath), hasPath));
+            menu.Items.Add(M("Menu.File.CopyPath", () => CopyToClipboardAsync(doc.FilePath).Watch(), hasPath));
             menu.Items.Add(M("Menu.File.Reveal", () => RevealInFileManager(doc.FilePath), hasPath));
             menu.Items.Add(M("Menu.File.Console", () => OpenConsole(doc.DirectoryPath), hasPath));
             menu.Items.Add(new Separator());
-            menu.Items.Add(M("Menu.Compare.WithHead", () => _ = CompareWithHeadAsync(doc), hasPath));
-            menu.Items.Add(M("Menu.Compare.WithDisk", () => _ = CompareWithDiskAsync(doc), hasPath));
+            menu.Items.Add(M("Menu.Compare.WithHead", () => CompareWithHeadAsync(doc).Watch(), hasPath));
+            menu.Items.Add(M("Menu.Compare.WithDisk", () => CompareWithDiskAsync(doc).Watch(), hasPath));
             if (_active is not null && !ReferenceEquals(_active, doc))
-                menu.Items.Add(M("Panel.CompareWithActive", () => _ = CompareDocumentsAsync(doc, _active)));
+                menu.Items.Add(M("Panel.CompareWithActive", () => CompareDocumentsAsync(doc, _active).Watch()));
             menu.Items.Add(new Separator());
             menu.Items.Add(BuildGitMenu(doc));
         };
@@ -1106,12 +1108,12 @@ public partial class MainWindow
             }
             var inGroup = group.AllFiles.ToHashSet();
             if (group.Directory.Length > 0)
-                menu.Items.Add(M("Panel.NewFile", () => _ = NewFileInFolderAsync(group.Directory)));
-            menu.Items.Add(M("Panel.CloseGroup", () => _ = CloseManyAsync(inGroup)));
-            menu.Items.Add(M("Panel.CloseOtherGroups", () => _ = CloseManyAsync(_files.Documents.Where(d => !inGroup.Contains(d)))));
+                menu.Items.Add(M("Panel.NewFile", () => NewFileInFolderAsync(group.Directory).Watch()));
+            menu.Items.Add(M("Panel.CloseGroup", () => CloseManyAsync(inGroup).Watch()));
+            menu.Items.Add(M("Panel.CloseOtherGroups", () => CloseManyAsync(_files.Documents.Where(d => !inGroup.Contains(d))).Watch()));
             menu.Items.Add(new Separator());
             menu.Items.Add(M("Panel.OpenFolder", () => RevealInFileManager(group.Directory, isDirectory: true), group.Directory.Length > 0));
-            menu.Items.Add(M("Panel.CopyFolderPath", () => _ = CopyToClipboardAsync(group.Directory), group.Directory.Length > 0));
+            menu.Items.Add(M("Panel.CopyFolderPath", () => CopyToClipboardAsync(group.Directory).Watch(), group.Directory.Length > 0));
             menu.Items.Add(M("Menu.File.Console", () => OpenConsole(group.Directory), group.Directory.Length > 0));
             menu.Items.Add(M("Panel.FindInFolder", () => ShowFilesDialog(FilesScope.Folder, directory: group.Directory), group.Directory.Length > 0));
             if (group.Directory.Length > 0 && Repositories.FindRoot(group.Directory) is { } root)

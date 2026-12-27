@@ -162,8 +162,8 @@ internal sealed class GitLogWindow : Window
         _larger.Click += (_, _) => SetTextSize(_textSize + 1);
         ToolTip.SetTip(_smaller, Loc.T("Git.LogFontSmaller"));
         ToolTip.SetTip(_larger, Loc.T("Git.LogFontLarger"));
-        _refresh.Click += (_, _) => _ = RefreshAsync();
-        _pull.Click += (_, _) => _ = PullAsync();
+        _refresh.Click += (_, _) => RefreshAsync().Watch();
+        _pull.Click += (_, _) => PullAsync().Watch();
         ToolTip.SetTip(_refresh, Loc.T("Git.LogRefreshTip"));
         ToolTip.SetTip(_pull, Loc.T("Git.PullTip"));
         _pull.IsVisible = main is not null;
@@ -177,15 +177,15 @@ internal sealed class GitLogWindow : Window
         }
         _commits.KeyDown += (_, e) =>
         {
-            if (e.Key == Key.C && e.KeyModifiers == Shortcuts.Command) { _ = CopyHashesAsync(); e.Handled = true; }
+            if (e.Key == Key.C && e.KeyModifiers == Shortcuts.Command) { CopyHashesAsync().Watch(); e.Handled = true; }
         };
-        _files.DoubleTapped += (_, _) => { if (SelectedFile is { } f) _ = ShowChangesAsync(f); };
-        _files.KeyDown += (_, e) => { if (e.Key == Key.Enter && SelectedFile is { } f) { _ = ShowChangesAsync(f); e.Handled = true; } };
+        _files.DoubleTapped += (_, _) => { if (SelectedFile is { } f) ShowChangesAsync(f).Watch(); };
+        _files.KeyDown += (_, e) => { if (e.Key == Key.Enter && SelectedFile is { } f) { ShowChangesAsync(f).Watch(); e.Handled = true; } };
         _commits.SelectionChanged += async (_, _) => { if (!_refreshing) await LoadSelectionAsync(root); };
         _loadMore.Click += async (_, _) => await LoadCommitsAsync(root, more: true);
         Opened += async (_, _) =>
         {
-            _ = LoadBranchesAsync();
+            LoadBranchesAsync().Watch();
             await LoadCommitsAsync(root, more: false);
         };
         Closed += (_, _) =>
@@ -193,13 +193,13 @@ internal sealed class GitLogWindow : Window
             _closed = true;
             _typing?.Stop();
             _fileRequest?.Cancel();
+            // Not disposed: what is still being read asks for its token again, and then ends as cancelled.
             _lifetime.Cancel();
-            _lifetime.Dispose();
         };
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { Close(); e.Handled = true; }
-            else if (e.Key == Key.F5 && e.KeyModifiers == KeyModifiers.None) { _ = RefreshAsync(); e.Handled = true; }
+            else if (e.Key == Key.F5 && e.KeyModifiers == KeyModifiers.None) { RefreshAsync().Watch(); e.Handled = true; }
             else if (e.KeyModifiers == Shortcuts.Command && e.Key is Key.OemPlus or Key.Add) { SetTextSize(_textSize + 1); e.Handled = true; }
             else if (e.KeyModifiers == Shortcuts.Command && e.Key is Key.OemMinus or Key.Subtract) { SetTextSize(_textSize - 1); e.Handled = true; }
             else if (e.KeyModifiers == Shortcuts.Command && e.Key is Key.D0 or Key.NumPad0) { SetTextSize(DefaultTextSize); e.Handled = true; }
@@ -300,7 +300,7 @@ internal sealed class GitLogWindow : Window
         MenuItem Item(string key, Func<GitCommitFile, Task> action)
         {
             var item = new MenuItem { Header = Loc.T(key) };
-            item.Click += (_, _) => { if (SelectedFile is { } f) _ = action(f); };
+            item.Click += (_, _) => { if (SelectedFile is { } f) action(f).Watch(); };
             return item;
         }
         var open = Item("Git.LogOpenVersion", OpenVersionAsync);
@@ -338,7 +338,7 @@ internal sealed class GitLogWindow : Window
         {
             var item = new MenuItem { Header = header };
             if (tip is not null) ToolTip.SetTip(item, tip);
-            item.Click += (_, _) => _ = action();
+            item.Click += (_, _) => action().Watch();
             return item;
         }
         var copyHash = Item(Loc.T("Git.LogCopyHash"), CopyHashesAsync);
@@ -687,14 +687,14 @@ internal sealed class GitLogWindow : Window
         _branch.SelectionChanged += (_, _) =>
         {
             _followHead = _branch.SelectedItem is null || ReferenceEquals(_branch.SelectedItem, _currentItem);
-            if (!_settingFilters) _ = ApplyFiltersAsync();
+            if (!_settingFilters) ApplyFiltersAsync().Watch();
         };
-        _field.SelectionChanged += (_, _) => { if (!_settingFilters && !string.IsNullOrEmpty(_search.Text)) _ = ApplyFiltersAsync(); };
-        _since.SelectedDateChanged += (_, _) => { if (!_settingFilters) _ = ApplyFiltersAsync(); };
-        _until.SelectedDateChanged += (_, _) => { if (!_settingFilters) _ = ApplyFiltersAsync(); };
+        _field.SelectionChanged += (_, _) => { if (!_settingFilters && !string.IsNullOrEmpty(_search.Text)) ApplyFiltersAsync().Watch(); };
+        _since.SelectedDateChanged += (_, _) => { if (!_settingFilters) ApplyFiltersAsync().Watch(); };
+        _until.SelectedDateChanged += (_, _) => { if (!_settingFilters) ApplyFiltersAsync().Watch(); };
         // Typing filters after a pause; Enter at once.
         var typing = _typing = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-        typing.Tick += (_, _) => { typing.Stop(); _ = ApplyFiltersAsync(); };
+        typing.Tick += (_, _) => { typing.Stop(); ApplyFiltersAsync().Watch(); };
         void Typed() { if (_settingFilters) return; typing.Stop(); typing.Start(); }
         _search.TextChanged += (_, _) => { if (_field.SelectedIndex != 2) Typed(); };
         _path.TextChanged += (_, _) => Typed();
@@ -702,7 +702,7 @@ internal sealed class GitLogWindow : Window
         {
             if (e.Key != Key.Enter) return;
             typing.Stop();
-            _ = ApplyFiltersAsync();
+            ApplyFiltersAsync().Watch();
             e.Handled = true;
         }
         _search.KeyDown += Enter;
@@ -714,7 +714,7 @@ internal sealed class GitLogWindow : Window
             _since.SelectedDate = _until.SelectedDate = null;
             _branch.SelectedItem = _currentItem;
             _settingFilters = false;
-            _ = ApplyFiltersAsync();
+            ApplyFiltersAsync().Watch();
         };
         // The filters, and at the right edge the repository commands and how the log is shown (its font size).
         var view = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Children = { _refresh, _pull, _smaller, _larger } };

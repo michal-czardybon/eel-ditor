@@ -107,7 +107,7 @@ public partial class MainWindow
                     || ReferenceEquals(doc, _secondaryDocument)
                     || _diffView is { } diff && (diff.LeftEditor.Document == doc.Document || diff.RightEditor.Document == doc.Document))
                     continue;
-                _ = CloseDocumentAsync(doc, force: true);
+                CloseDocumentAsync(doc, force: true).Watch();
             }
         }, DispatcherPriority.Background);
     }
@@ -609,7 +609,7 @@ public partial class MainWindow
             CloseDiff();
             return;
         }
-        _ = CloseDocumentAsync(doc);
+        CloseDocumentAsync(doc).Watch();
     }
 
     private async Task CloseDocumentAsync(EditorDocument doc, bool force = false)
@@ -679,14 +679,14 @@ public partial class MainWindow
     {
         var doc = _files.FindByPath(path);
         if (doc is null) return;
-        _ = CheckDiskStateAsync(doc);
+        CheckDiskStateAsync(doc).Watch();
     }
 
     private void PollFilesOnDisk()
     {
         _monitor.WatchFoldersBack(); // a folder that was missing when a file was opened may be back
         foreach (var d in _files.Documents.Where(d => d.FilePath is not null).ToList())
-            _ = CheckDiskStateAsync(d);
+            CheckDiskStateAsync(d).Watch();
         RequestGitRefreshAll();
     }
 
@@ -995,7 +995,7 @@ public partial class MainWindow
                 Header = enc.DisplayName,
                 Icon = _active?.Encoding == enc ? new TextBlock { Text = "✓" } : null,
             };
-            item.Click += (_, _) => { if (reopen) _ = ReopenWithEncodingAsync(e); else ConvertEncoding(e); };
+            item.Click += (_, _) => { if (reopen) ReopenWithEncodingAsync(e).Watch(); else ConvertEncoding(e); };
             if (group == "Unicode") { yield return item; continue; }
             if (group != lastGroup)
             {

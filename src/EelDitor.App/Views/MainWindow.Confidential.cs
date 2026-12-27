@@ -49,7 +49,7 @@ public partial class MainWindow
         // Hidden on screen is not hidden on disk: where backups are not encrypted (macOS, Linux) the user is told so
         // when marking one (user's decision, after a macOS user's report).
         if (confidential && !(BackupsEncryptedForTests ?? EelDitor.Core.Files.BackupFile.Encrypted))
-            _ = Dialogs.Ask(this, Loc.T("Panel.Confidential"), Loc.T("Panel.ConfidentialNotEncrypted"), Loc.T("Button.Ok"));
+            Dialogs.Ask(this, Loc.T("Panel.Confidential"), Loc.T("Panel.ConfidentialNotEncrypted"), Loc.T("Button.Ok")).Watch();
     }
 
     /// <summary>Whether backups are encrypted, as the tests pretend (null: as on this system).</summary>

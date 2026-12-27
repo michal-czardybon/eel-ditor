@@ -50,7 +50,7 @@ public partial class App : Application
             MainWindow? window = null;
             // A solution, folder, git, --new-window or --wait window takes no files from other starts: they go to the main window.
             if (SingleInstance.TakesFilesFromOtherStarts(Program.StartupArgs))
-                SingleInstance.Listen(files => Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = window?.OpenFromOtherInstanceAsync(files)), stop.Token);
+                SingleInstance.Listen(files => Avalonia.Threading.Dispatcher.UIThread.Post(() => window?.OpenFromOtherInstanceAsync(files).Watch()), stop.Token);
             StartupTrace.Mark("main window: create");
             window = new MainWindow(settings, Program.StartupArgs) { GreetsNewUsers = true };
             StartupTrace.Mark("main window: created");
@@ -61,7 +61,7 @@ public partial class App : Application
                 activatable.Activated += (_, e) =>
                 {
                     if (FinderFiles(e) is { Length: > 0 } files)
-                        Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = window?.OpenFromOtherInstanceAsync(files));
+                        Avalonia.Threading.Dispatcher.UIThread.Post(() => window?.OpenFromOtherInstanceAsync(files).Watch());
                 };
         }
         base.OnFrameworkInitializationCompleted();

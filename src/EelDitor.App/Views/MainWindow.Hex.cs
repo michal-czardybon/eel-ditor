@@ -257,7 +257,7 @@ public partial class MainWindow
     private void HexFindNext(bool forward)
     {
         if (ActiveHex is not { } hex) return;
-        if (_hexSearch is null) { _ = HexFindAsync(); return; }
+        if (_hexSearch is null) { HexFindAsync().Watch(); return; }
         HexFind(_hexSearch, forward);
         hex.FocusBytes();
     }

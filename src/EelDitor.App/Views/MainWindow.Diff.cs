@@ -311,9 +311,9 @@ public partial class MainWindow
         var commits = await FileHistoryAsync(root, rel);
         var panel = new HistoryPanel(doc, root, rel, commits);
         panel.CloseRequested += () => SetResultsVisible(false);
-        panel.CompareCommit += c => _ = CompareCommitAsync(doc, root, c);
-        panel.CompareWithCurrent += c => _ = CompareCommitWithCurrentAsync(doc, root, c);
-        panel.OpenRevision += c => _ = OpenRevisionAsync(doc, root, c);
+        panel.CompareCommit += c => CompareCommitAsync(doc, root, c).Watch();
+        panel.CompareWithCurrent += c => CompareCommitWithCurrentAsync(doc, root, c).Watch();
+        panel.OpenRevision += c => OpenRevisionAsync(doc, root, c).Watch();
         SetResultsVisible(true);
         ResultsHost.Child = panel;
     }

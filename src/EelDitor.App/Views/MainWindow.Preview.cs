@@ -42,7 +42,7 @@ public partial class MainWindow
             if (SplitVisible && e.Property == ColumnDefinition.WidthProperty) UpdateSplitMinimum();
         };
         _preview = new HtmlPreview { IsVisible = false };
-        _preview.LinkActivated += url => _ = OpenLinkAsync(url, _previewDirectory);
+        _preview.LinkActivated += url => OpenLinkAsync(url, _previewDirectory).Watch();
         _preview.SourceLineRequested += line => Editor.SetVerticalOffset(EditorOffsetOfSourceLine(line));
         _preview.PointerWheelChanged += (_, e) =>
         {
@@ -280,7 +280,7 @@ public partial class MainWindow
     {
         if (_preview is null || !PreviewVisible || WindowState == WindowState.Minimized) return;
         if (_previewWork is not null) { SchedulePreview(); return; }
-        _ = RenderPreviewAsync(_preview);
+        RenderPreviewAsync(_preview).Watch();
     }
 
     private async Task RenderPreviewAsync(HtmlPreview preview)

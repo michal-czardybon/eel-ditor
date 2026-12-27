@@ -121,7 +121,7 @@ public partial class MainWindow : Window
         Activated += (_, _) =>
         {
             PollFilesOnDisk();
-            if (_headComparison is { } comparison) _ = RefreshHeadDiffAsync(comparison.Root);
+            if (_headComparison is { } comparison) RefreshHeadDiffAsync(comparison.Root).Watch();
         };
         ActualThemeVariantChanged += (_, _) => ApplyThemeToEditor();
         StatusEol.Click += (_, _) => ShowEolMenu(StatusEol);
@@ -404,7 +404,7 @@ public partial class MainWindow : Window
         area.AddHandler(KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Tunnel);
         // Web addresses outside the Markdown view (plain text, code, raw mode): underlined, Ctrl+click opens them.
         var plainLinks = new EelDitor.App.Editor.PlainLinks(Editor, () => _markdown is null, () => Palette.Accent);
-        plainLinks.LinkActivated += url => { if (_active is { } doc) _ = OpenLinkAsync(url, doc); };
+        plainLinks.LinkActivated += url => { if (_active is { } doc) OpenLinkAsync(url, doc).Watch(); };
         ApplyLineNumberFont(Editor);
         Editor.PropertyChanged += (_, e) =>
         {
@@ -550,7 +550,7 @@ public partial class MainWindow : Window
         UpdateConfidentialWatch();
         UpdateConfidentialCover();
         if (!doc.IsHex && !RestoreView(doc)) RestoreScroll(doc, attempts: 4);
-        if (BlameOn && !doc.IsHex) _ = RefreshBlameAsync();
+        if (BlameOn && !doc.IsHex) RefreshBlameAsync().Watch();
     }
 
     /// <summary>The background measuring of line heights has ended (tests).</summary>
@@ -678,7 +678,7 @@ public partial class MainWindow : Window
         var view = new MarkdownView(Editor, doc.Document, Palette, doc.DirectoryPath, csv: csv);
         // Select column / row in a table shown as text: style commands act on those cells.
         view.TextModeCellRanges = () => _tableSelection?.Ranges ?? [];
-        view.LinkActivated += url => _ = OpenLinkAsync(url, doc);
+        view.LinkActivated += url => OpenLinkAsync(url, doc).Watch();
         view.CellEditRequested += EditTableCell;
         view.GridTextTyped += TypeIntoCurrentGridCell;
         if (csv is not null) view.ModelChanged += (_, _) => OnCsvModelChanged(view);
@@ -813,7 +813,7 @@ public partial class MainWindow : Window
         // Between bytes and text the file is read again (unsaved changes are asked about).
         if ((syntax == EditorDocument.HexSyntax || syntax is null && doc.LooksBinary) != doc.IsHex)
         {
-            _ = SwitchViewAsync(doc, syntax);
+            SwitchViewAsync(doc, syntax).Watch();
             return;
         }
         Activate(doc);
@@ -1144,8 +1144,14 @@ public partial class MainWindow : Window
         if (level > 0) StatusHeading.Text = Loc.T("Menu.Md.H" + Math.Min(level, 6));
     }
 
-    internal void ReportError(Exception ex) =>
-        SetStatusMessage(Loc.T("Error.Unexpected", ex.GetType().Name, ex.Message, ErrorLog.FilePath));
+    /// <summary>
+    /// An unexpected error: a dialog with details to send (<see cref="ErrorDialog"/>), else the status bar. Not at once: the
+    /// error may come in the middle of drawing or of a pointer event.
+    /// </summary>
+    internal void ReportError(Exception ex) => Dispatcher.UIThread.Post(() =>
+    {
+        if (!ErrorDialog.Show(this, ex)) SetStatusMessage(Loc.T("Error.Unexpected", ex.GetType().Name, ex.Message, ErrorLog.FilePath));
+    });
 
     private void SetStatusMessage(string text)
     {
@@ -1184,18 +1190,18 @@ public partial class MainWindow : Window
                 // Without automatic reloading a file with no edits gets this bar too: it must not claim unsaved changes.
                 _ => Loc.T(d.IsDirty ? "Info.ChangedOnDisk" : "Info.ChangedOnDiskUnmodified"),
             };
-            Button(Loc.T("Info.Reload"), () => _ = ReloadAsync(d, null));
+            Button(Loc.T("Info.Reload"), () => ReloadAsync(d, null).Watch());
             if (mergeable)
-                Button(conflicts > 0 ? "⚠ " + Loc.T("Info.MergeConflicts") : Loc.T("Info.Merge"), () => _ = MergeWithDiskAsync(d), Loc.T("Info.MergeTip"));
+                Button(conflicts > 0 ? "⚠ " + Loc.T("Info.MergeConflicts") : Loc.T("Info.Merge"), () => MergeWithDiskAsync(d).Watch(), Loc.T("Info.MergeTip"));
             // In the comparison with the disk already: the button would only open it again.
-            if (!_diskComparison) Button(Loc.T("Info.Compare"), () => _ = CompareWithDiskAsync(d));
-            Button(Loc.T("Info.DiscardDisk"), () => _ = DiscardDiskChangesAsync(d));
+            if (!_diskComparison) Button(Loc.T("Info.Compare"), () => CompareWithDiskAsync(d).Watch());
+            Button(Loc.T("Info.DiscardDisk"), () => DiscardDiskChangesAsync(d).Watch());
         }
         else if (d.DiskState == DiskState.Deleted)
         {
             InfoBarText.Text = Loc.T("Info.Deleted");
             Button(Loc.T("Info.KeepMine"), () => { d.DiskState = DiskState.Normal; d.MetadataDirty = true; UpdateInfoBar(); });
-            Button(Loc.T("Menu.File.Close"), () => _ = CloseDocumentAsync(d, force: true));
+            Button(Loc.T("Menu.File.Close"), () => CloseDocumentAsync(d, force: true).Watch());
         }
         else if (d.IsHex)
         {
@@ -1206,7 +1212,7 @@ public partial class MainWindow : Window
         else if (d.LooksBinary)
         {
             InfoBarText.Text = Loc.T("Info.Binary");
-            Button(Loc.T("Info.ShowHex"), () => _ = SwitchViewAsync(d, EditorDocument.HexSyntax));
+            Button(Loc.T("Info.ShowHex"), () => SwitchViewAsync(d, EditorDocument.HexSyntax).Watch());
             Button(Loc.T("Info.Dismiss"), () => { d.LooksBinary = false; UpdateInfoBar(); });
         }
         else if (d.IsLossyDecode)
@@ -1225,7 +1231,7 @@ public partial class MainWindow : Window
         {
             InfoBarText.Text = notice;
             if (d.FilePath is not null)
-                Button(Loc.T("Info.ShowWordDiff"), () => { d.ReflowNotice = null; _settings.DiffWordMode = true; UpdateInfoBar(); _ = CompareWithDiskAsync(d); });
+                Button(Loc.T("Info.ShowWordDiff"), () => { d.ReflowNotice = null; _settings.DiffWordMode = true; UpdateInfoBar(); CompareWithDiskAsync(d).Watch(); });
             Button(Loc.T("Info.Ok"), () => { d.ReflowNotice = null; UpdateInfoBar(); });
         }
         else if (!d.CsvNoticeDismissed && _markdown is { Csv: not null } csvView && CsvNotice(csvView) is { } csv)
@@ -1352,7 +1358,7 @@ public partial class MainWindow : Window
         if (unprotected.Count > 0)
         {
             e.Cancel = true;
-            _ = CloseAskingAsync(unprotected);
+            CloseAskingAsync(unprotected).Watch();
             return;
         }
         FinishClosing();

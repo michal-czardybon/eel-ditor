@@ -58,7 +58,7 @@ public sealed class FindWindow : Window
         _scope.Selected = 0;
         _scope.SelectedChanged += UpdateFolderControls;
         _mode.Selected = 0;
-        _browse.Click += (_, _) => _ = BrowseAsync();
+        _browse.Click += (_, _) => BrowseAsync().Watch();
 
         // Labels in one column, fields stretch; nothing has a fixed width that could clip translated text.
         var form = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto") };
@@ -119,7 +119,7 @@ public sealed class FindWindow : Window
         Letter('O', _scope[0], () => _scope.Selected = 0);
         Letter('L', _scope[1], () => _scope.Selected = 1);
         Letter('T', _scope[2], () => _scope.Selected = 2);
-        Letter('B', _browse, () => _ = BrowseAsync());
+        Letter('B', _browse, () => BrowseAsync().Watch());
         SetValue(AccessKeys.NoneProperty, true); // no others
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };

@@ -38,7 +38,7 @@ public partial class MainWindow
         var log = new MenuItem { Header = Loc.T("Git.FileRepoLog"), IsEnabled = tracked };
         log.Click += (_, _) => ShowLog(root, GitService.RelativePath(root, doc.FilePath!));
         var blame = new MenuItem { Header = Loc.T("Git.Blame"), IsEnabled = tracked && !doc.IsHex };
-        blame.Click += (_, _) => _ = BlameFileAsync(doc.FilePath!);
+        blame.Click += (_, _) => BlameFileAsync(doc.FilePath!).Watch();
         menu.Items.Add(log);
         menu.Items.Add(blame);
     }
@@ -59,12 +59,12 @@ public partial class MainWindow
         margin.CommitClicked += line =>
         {
             if (_active?.FilePath is { } path && Repositories.FindRoot(path) is { } root)
-                _ = Repositories.IsSvn(root) ? ShowSvnLog(root).SelectAsync(long.Parse(line.Hash.TrimStart('r'))) : ShowGitLog(root).SelectCommitAsync(line.Hash);
+                (Repositories.IsSvn(root) ? ShowSvnLog(root).SelectAsync(long.Parse(line.Hash.TrimStart('r'))) : ShowGitLog(root).SelectCommitAsync(line.Hash)).Watch();
         };
         Editor.TextArea.LeftMargins.Insert(0, margin);
         Editor.TextChanged += OnTextChangedForBlame;
         RefreshCommandStates();
-        _ = RefreshBlameAsync();
+        RefreshBlameAsync().Watch();
     }
 
     private void OnTextChangedForBlame(object? sender, EventArgs e)
@@ -72,7 +72,7 @@ public partial class MainWindow
         _blameRefresh ??= new DispatcherTimer(TimeSpan.FromSeconds(1.5), DispatcherPriority.Background, (timer, tick) =>
         {
             ((DispatcherTimer)timer!).Stop();
-            _ = RefreshBlameAsync();
+            RefreshBlameAsync().Watch();
         });
         _blameRefresh.Stop();
         _blameRefresh.Start();

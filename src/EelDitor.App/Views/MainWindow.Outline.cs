@@ -46,7 +46,7 @@ public partial class MainWindow
         }
         if (!doc.IsMarkdown)
         {
-            if (OutlineReader(doc) is { } read) _ = ReadOutlineAsync(outline, doc, read);
+            if (OutlineReader(doc) is { } read) ReadOutlineAsync(outline, doc, read).Watch();
             else outline.ShowMessage(Loc.T("Outline.NotAvailable"));
             return;
         }

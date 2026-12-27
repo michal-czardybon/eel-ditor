@@ -13,7 +13,7 @@ public partial class MainWindow
     private void StartPartialStaging(DiffView view, DiffStaging staging)
     {
         view.Staging = staging;
-        view.PartRequested += () => _ = TakePartAsync(view);
+        view.PartRequested += () => TakePartAsync(view).Watch();
     }
 
     private async Task TakePartAsync(DiffView view)

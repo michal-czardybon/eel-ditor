@@ -25,8 +25,8 @@ public partial class MainWindow
 
     private void SetupSvn(GitPanel panel)
     {
-        panel.CheckoutRequested += () => _ = SvnCheckoutAsync();
-        panel.ResolveRequested += rows => _ = SvnOnFilesAsync(rows, SvnService.ResolveAsync);
+        panel.CheckoutRequested += () => SvnCheckoutAsync().Watch();
+        panel.ResolveRequested += rows => SvnOnFilesAsync(rows, SvnService.ResolveAsync).Watch();
     }
 
     /// <summary>A file as it is in a revision; for svn, git's "HEAD" and index are the copy last updated ("BASE").</summary>
@@ -212,7 +212,7 @@ public partial class MainWindow
         if (Repositories.IsSvn(root)) { ShowSvnLog(root, path ?? ""); return; }
         // The log of the whole repository, also in a window narrowed to a file before.
         var log = ShowGitLog(root, path);
-        if (path is null && log.Query.Path is not null) _ = log.ShowPathAsync(null);
+        if (path is null && log.Query.Path is not null) log.ShowPathAsync(null).Watch();
     }
 
     /// <param name="path">A file or folder, "" for the whole working copy; null leaves what an open window shows.</param>
@@ -220,7 +220,7 @@ public partial class MainWindow
     {
         if (_svnLog is { } open && RepositoryComparer.Equals(open.Root, root))
         {
-            if (path is not null) _ = open.ShowPathAsync(path);
+            if (path is not null) open.ShowPathAsync(path).Watch();
             open.Activate();
             return open;
         }

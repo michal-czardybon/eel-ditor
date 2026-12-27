@@ -1,3 +1,4 @@
+using EelDitor.App.Services;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -106,7 +107,7 @@ public sealed partial class HtmlPreview
         Dispatcher.UIThread.Post(() =>
         {
             _sectionJobPending = false;
-            _ = UpdateSectionWindowAsync();
+            UpdateSectionWindowAsync().Watch();
         }, DispatcherPriority.Background);
     }
 

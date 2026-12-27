@@ -101,7 +101,7 @@ public static class Dialogs
     /// <summary>Raised when a dialog has opened (tests answer it).</summary>
     internal static event Action<Window>? DialogOpened;
 
-    private static Window CreateWindow(string title)
+    internal static Window CreateWindow(string title)
     {
         var window = new Window
         {

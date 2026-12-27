@@ -89,15 +89,15 @@ public sealed class SvnLogWindow : Window
         // A click shows a file's changes, as in git's log.
         _files.SelectionChanged += (_, _) =>
         {
-            if (_files.SelectedItem is SvnChange change && _revisions.SelectedItem is SvnRevision r) _ = _main.ShowSvnChangeAsync(Root, r, change);
+            if (_files.SelectedItem is SvnChange change && _revisions.SelectedItem is SvnRevision r) _main.ShowSvnChangeAsync(Root, r, change).Watch();
         };
 
         var refresh = new Button { Content = Loc.T("Git.LogRefresh"), FontSize = 12, Padding = new Thickness(12, 3) };
         ToolTip.SetTip(refresh, "F5");
-        refresh.Click += (_, _) => _ = LoadAsync(anew: true);
-        _path.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; _ = LoadAsync(anew: true); } };
+        refresh.Click += (_, _) => LoadAsync(anew: true).Watch();
+        _path.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; LoadAsync(anew: true).Watch(); } };
         ToolTip.SetTip(_path, Loc.T("Git.LogPath"));
-        _more.Click += (_, _) => _ = LoadAsync(anew: false);
+        _more.Click += (_, _) => LoadAsync(anew: false).Watch();
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(8, 6), Children = { refresh, _path, _more, _state } };
         var body = new Grid { RowDefinitions = new RowDefinitions("3*,4,2*"), ColumnDefinitions = new ColumnDefinitions("*,4,*") };
         void Put(Control c, int row, int column, int span = 1)
@@ -117,9 +117,9 @@ public sealed class SvnLogWindow : Window
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { Close(); e.Handled = true; }
-            else if (e.Key == Key.F5) { _ = LoadAsync(anew: true); e.Handled = true; }
+            else if (e.Key == Key.F5) { LoadAsync(anew: true).Watch(); e.Handled = true; }
         };
-        Opened += (_, _) => { if (_loaded.Count == 0) _ = LoadAsync(anew: true); };
+        Opened += (_, _) => { if (_loaded.Count == 0) LoadAsync(anew: true).Watch(); };
     }
 
     /// <param name="until">Pages are read until this revision is listed.</param>

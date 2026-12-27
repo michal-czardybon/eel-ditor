@@ -44,7 +44,7 @@ public partial class MainWindow
         _sessionDirectory = Path.Combine(SettingsStore.Directory, "solutions",
             SingleInstance.StableHash(path.ToLowerInvariant()).ToString("X16"));
         var panel = _solutionPanel = new SolutionPanel();
-        panel.OpenRequested += file => _ = OpenFileByUserAsync(file);
+        panel.OpenRequested += file => OpenFileByUserAsync(file).Watch();
         SolutionHost.Child = panel;
         SolutionTab.Header = Loc.T(Directory.Exists(path) ? "Side.Folder" : SolutionReader.IsSolution(path) ? "Side.Solution" : "Side.Project");
         ToolTip.SetTip(SolutionTab, path);
@@ -54,7 +54,7 @@ public partial class MainWindow
         void Mark() => panel.SetOpenFiles(_files.Documents.Select(d => d.FilePath).OfType<string>(), _active?.FilePath);
         _files.GroupsRebuilt += (_, _) => Mark();
         _files.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(OpenFilesModel.Active)) Mark(); };
-        _ = LoadSolutionAsync();
+        LoadSolutionAsync().Watch();
     }
 
     internal async Task LoadSolutionAsync()
