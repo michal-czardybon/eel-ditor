@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 1.5.0
 
 - **NEW:** Subversion (SVN) in the same tab as git, now named **Git/SVN**: changed and new files in one list, where ticked files go into the commit; update, history, blame, comparison with BASE, conflicts, and **Checkout from SVN** in the File menu. Needs the `svn` program (in TortoiseSVN's installer: "command line client tools"). Switch, merge and branches open TortoiseSVN's windows when it is installed.
 - **NEW:** The **Contents** tab also lists the types and functions of C, C++, C#, Java, JavaScript, TypeScript, Python and Rust files, the tables, views and procedures an SQL script creates, and the elements of HTML and XML files (4 levels).
