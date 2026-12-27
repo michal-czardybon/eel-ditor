@@ -317,6 +317,8 @@ public partial class GitConsoleTests
         int done = 0;
         log.CommandsDone += () => done++;
         MenuItem LogItem(string header) => log.CommitMenuItems([log.Commits[0]]).OfType<MenuItem>().Single(i => (string?)i.Header == header);
+        // The remotes are read after the commits; without them the form has no "push" to tick.
+        Until(() => log.CommitMenuItems([log.Commits[0]]).OfType<MenuItem>().Any(i => (string?)i.Header == Loc.T("Git.LogPushTag", "v0", "origin")));
         using (new Forms().ThenTicked(Loc.T("Git.LogCreate"), "v1"))
         {
             Choose(LogItem(Loc.T("Git.LogCreateTag")));

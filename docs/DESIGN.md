@@ -75,6 +75,8 @@ test builds away from the running app's folder.
   paste (it pastes a block). Dragged text is still AvaloniaEdit's (with "Insert spaces" on, its tabs become spaces).
 - **Line endings.** The dominant EOL becomes the document's EOL; new lines and pasted text get it. Mixed EOL shows a
   warning bar with an explicit "unify" action — never automatic. EOL conversion is an explicit menu command.
+  Its menus (Edit, Encoding, status bar) name the states, "Unix (LF)", with a radio mark at the document's own (none when
+  mixed). **Why:** "Convert to Unix (LF)" with a check mark was neither a command nor an option (user's feedback).
 - **Encoding menu has two different operations:** "reopen as" (reinterpret bytes) and "convert to" (change how it is
   saved). Unencodable characters on save produce a warning listing the lines.
 - **Pasting from Word** (Outlook, LibreOffice, Google Docs: recognised by their HTML) into a Markdown file keeps what

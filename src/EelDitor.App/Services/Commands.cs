@@ -20,6 +20,9 @@ public sealed class AppCommand
 
     public Func<bool>? IsChecked { get; init; }
 
+    /// <summary>One of several states, of which one is chosen: shown in menus with a radio mark, not a check mark.</summary>
+    public bool IsChoice { get; init; }
+
     /// <summary>Optional explanation shown as a tooltip in menus and on the toolbar.</summary>
     public string? TooltipKey { get; init; }
 

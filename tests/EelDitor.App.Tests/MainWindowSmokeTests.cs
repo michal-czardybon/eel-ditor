@@ -395,6 +395,44 @@ public class FindBarTests
     }
 
     [AvaloniaFact]
+    public void LineEndings_AreMarkedInTheEditMenuAndTheStatusBarsMenu_NoneWhenMixed()
+    {
+        EelDitor.App.Services.SettingsStore.UseDirectory(TestDirs.New());
+        string dir = TestDirs.New();
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, "mixed.txt");
+        File.WriteAllText(path, "a\r\nb\nc");
+        var w = new MainWindow(new AppSettings(), [path]);
+        w.Show();
+        var until = DateTime.UtcNow.AddSeconds(30);
+        while (!w.StartupCompleted && DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+        var doc = ((EelDitor.App.Documents.OpenFilesModel)w.DataContext!).FindByPath(path)!;
+        Assert.True(doc.EolMixed);
+        var edit = (MenuItem)w.MainMenu.Items[1]!;
+        var inEdit = edit.Items.OfType<MenuItem>().Single(i => (string?)i.Header == EelDitor.App.Services.Loc.T("Menu.Edit.Eol")).Items.OfType<MenuItem>().ToList();
+        void Check(string? marked, Action<List<MenuItem>>? then = null)
+        {
+            var menu = w.EolMenu();
+            foreach (var items in new[] { inEdit, menu.Items.OfType<MenuItem>().ToList() })
+            {
+                Assert.Equal(["Windows (CR LF)", "Unix (LF)", "Mac (CR)"], items.Select(i => (string)i.Header!));
+                Assert.All(items, i => Assert.Equal(MenuItemToggleType.Radio, i.ToggleType));
+                Assert.Equal(marked is null ? [] : [marked], items.Where(i => i.IsChecked).Select(i => (string)i.Header!));
+            }
+            then?.Invoke(menu.Items.OfType<MenuItem>().ToList());
+        }
+        static void Choose(MenuItem item) => item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Check(null, statusBar => Choose(statusBar[1]));
+        Assert.Equal("a\nb\nc", doc.Document.Text);
+        Check("Unix (LF)");
+        Choose(inEdit[0]);
+        Assert.Equal("a\r\nb\r\nc", doc.Document.Text);
+        Check("Windows (CR LF)");
+        Choose(inEdit[0]);              // the one it has already: stays marked
+        Check("Windows (CR LF)");
+    }
+
+    [AvaloniaFact]
     public void LanguageMenuIsGone()
     {
         var (w, _) = Open("");

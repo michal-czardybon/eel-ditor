@@ -961,17 +961,13 @@ public partial class MainWindow
         await ReloadAsync(_active, encoding);
     }
 
-    private void ShowEolMenu(Control anchor)
+    private void ShowEolMenu(Control anchor) => EolMenu().Open(anchor);
+
+    internal ContextMenu EolMenu()
     {
         var menu = new ContextMenu();
-        foreach (var kind in new[] { EolKind.CrLf, EolKind.Lf, EolKind.Cr })
-        {
-            var k = kind;
-            var item = new MenuItem { Header = Loc.T("Eol.ConvertTo", kind.DisplayName()) };
-            item.Click += (_, _) => ConvertEol(k);
-            menu.Items.Add(item);
-        }
-        menu.Open(anchor);
+        foreach (var item in EolItems(track: false)) menu.Items.Add(item);
+        return menu;
     }
 
     private void ShowEncodingMenu(Control anchor, bool reopen = false)

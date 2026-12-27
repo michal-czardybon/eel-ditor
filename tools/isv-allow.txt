@@ -219,3 +219,5 @@ command
 client
 tools
 Repo
+Mac
+Unix

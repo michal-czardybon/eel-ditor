@@ -143,7 +143,7 @@ public partial class MainWindow
             // The command chosen in it decides.
             "help.palette"];
 
-    private void Add(string id, string labelKey, Action execute, string[]? gestures = null, Func<bool>? canExecute = null, Func<bool>? isChecked = null, string? tooltipKey = null)
+    private void Add(string id, string labelKey, Action execute, string[]? gestures = null, Func<bool>? canExecute = null, Func<bool>? isChecked = null, string? tooltipKey = null, bool isChoice = false)
     {
         if (!AllowedInHex(id))
         {
@@ -166,6 +166,7 @@ public partial class MainWindow
             Gestures = gestures ?? [],
             CanExecute = canExecute,
             IsChecked = isChecked,
+            IsChoice = isChoice,
             TooltipKey = tooltipKey,
         };
         _commands[id] = cmd;
@@ -437,9 +438,9 @@ public partial class MainWindow
         Add("search.findInFiles", "Menu.Search.FindInFiles", () => ShowFilesDialog(), ["Ctrl+Shift+F"]);
         Add("search.replaceInFiles", "Menu.Search.ReplaceInFiles", () => ShowFilesDialog(replace: true), ["Ctrl+Shift+H"]);
         Add("edit.columnHelp", "Menu.Edit.ColumnSelection", () => Dialogs.Info(this, Loc.T("Menu.Edit.ColumnSelection").TrimEnd('…'), Loc.T("Help.ColumnSelection")).Watch());
-        Add("edit.eolCrLf", "Menu.Edit.EolCrLf", () => ConvertEol(EolKind.CrLf), null, () => _active is not null, isChecked: () => _active is { EolMixed: false, Eol: EolKind.CrLf });
-        Add("edit.eolLf", "Menu.Edit.EolLf", () => ConvertEol(EolKind.Lf), null, () => _active is not null, isChecked: () => _active is { EolMixed: false, Eol: EolKind.Lf });
-        Add("edit.eolCr", "Menu.Edit.EolCr", () => ConvertEol(EolKind.Cr), null, () => _active is not null, isChecked: () => _active is { EolMixed: false, Eol: EolKind.Cr });
+        Add("edit.eolCrLf", "Menu.Edit.EolCrLf", () => ConvertEol(EolKind.CrLf), null, () => _active is not null, isChecked: () => _active is { EolMixed: false, Eol: EolKind.CrLf }, tooltipKey: "Menu.Edit.EolTip", isChoice: true);
+        Add("edit.eolLf", "Menu.Edit.EolLf", () => ConvertEol(EolKind.Lf), null, () => _active is not null, isChecked: () => _active is { EolMixed: false, Eol: EolKind.Lf }, tooltipKey: "Menu.Edit.EolTip", isChoice: true);
+        Add("edit.eolCr", "Menu.Edit.EolCr", () => ConvertEol(EolKind.Cr), null, () => _active is not null, isChecked: () => _active is { EolMixed: false, Eol: EolKind.Cr }, tooltipKey: "Menu.Edit.EolTip", isChoice: true);
         Add("search.next", "Menu.Search.FindNext", () => FindNext(forward: true), ["F3"]);
         Add("search.prev", "Menu.Search.FindPrevious", () => FindNext(forward: false), ["Shift+F3"]);
         Add("search.nextSelected", "Menu.Search.FindNextSelected", () => FindSelected(forward: true), ["Ctrl+F3"]);
@@ -607,7 +608,7 @@ public partial class MainWindow
         };
         if (cmd.IsChecked is not null)
         {
-            item.ToggleType = MenuItemToggleType.CheckBox;
+            item.ToggleType = cmd.IsChoice ? MenuItemToggleType.Radio : MenuItemToggleType.CheckBox;
             item.IsChecked = cmd.IsChecked();
             if (track) _checkableItems.Add((item, cmd));
         }
@@ -748,7 +749,7 @@ public partial class MainWindow
             Sub("Menu.Edit.Case", Item("edit.upper"), Item("edit.lower")),
             Sub("Convert.Menu", [.. StyleConversion.Convertible.SelectMany(f => StyleConversion.Convertible.Where(t => t != f).Select(t => (object)Item($"edit.convert.{f}{t}")))]),
             Sub("Menu.Edit.Indentation", Item("edit.indentToSpaces"), Item("edit.indentToTabs")),
-            Sub("Menu.Edit.Eol", Item("edit.eolCrLf"), Item("edit.eolLf"), Item("edit.eolCr")),
+            Sub("Menu.Edit.Eol", [.. EolItems(track: true)]),
             Sub("Wrap.Menu", Item("wrap.oneLine"), Item("wrap.80"), Item("wrap.100"), Item("wrap.120"), Item("wrap.sentences"), Sep(), Item("wrap.reflow"), Sep(),
                 Item("wrap.joinLines"), Item("wrap.split80"), Item("wrap.split100"), Item("wrap.split120"), Item("wrap.splitSentences")),
             Sub("Cyrillic.Menu",
@@ -860,6 +861,12 @@ public partial class MainWindow
         return menu;
     }
 
+    /// <summary>
+    /// The line endings a document can have, the current ones marked: in the Edit and Encoding menus and the status bar's.
+    /// Named as states, not "Convert to…": a command's name with a check mark was taken for a setting.
+    /// </summary>
+    private IEnumerable<MenuItem> EolItems(bool track) => new[] { "edit.eolCrLf", "edit.eolLf", "edit.eolCr" }.Select(id => Item(id, track));
+
     private void FillEncodingMenu(MenuItem menu)
     {
         menu.Items.Clear();
@@ -872,13 +879,7 @@ public partial class MainWindow
         menu.Items.Add(view);
         menu.Items.Add(new Separator());
         var eol = new MenuItem { Header = Loc.T("Menu.Encoding.Eol") };
-        foreach (var kind in new[] { Core.Text.EolKind.CrLf, Core.Text.EolKind.Lf, Core.Text.EolKind.Cr })
-        {
-            var k = kind;
-            var item = new MenuItem { Header = kind.DisplayName(), Icon = _active?.Eol == kind && _active?.EolMixed == false ? new TextBlock { Text = "✓" } : null };
-            item.Click += (_, _) => ConvertEol(k);
-            eol.Items.Add(item);
-        }
+        foreach (var item in EolItems(track: false)) eol.Items.Add(item);
         menu.Items.Add(eol);
     }
 

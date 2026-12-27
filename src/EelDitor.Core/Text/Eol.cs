@@ -18,7 +18,7 @@ public static class EolKindExtensions
     {
         EolKind.CrLf => "Windows (CR LF)",
         EolKind.Lf => "Unix (LF)",
-        EolKind.Cr => "Macintosh (CR)",
+        EolKind.Cr => "Mac (CR)",
         _ => kind.ToString(),
     };
 
