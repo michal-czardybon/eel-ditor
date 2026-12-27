@@ -1,12 +1,15 @@
 using Avalonia.Threading;
+using AvaloniaEdit.Document;
 using EelDitor.App.Documents;
 using EelDitor.App.Editor;
 using EelDitor.App.Services;
+using EelDitor.Core.Outline;
 using EelDitor.Markdown;
 
 namespace EelDitor.App.Views;
 
-/// <summary>The Contents tab of the side panel: the headings of the current Markdown document.</summary>
+/// <summary>The Contents tab of the side panel: the headings of the current Markdown document, the elements of an HTML or XML
+/// one, or the types and functions of a source file.</summary>
 public partial class MainWindow
 {
     private OutlinePanel? _outline;
@@ -36,14 +39,80 @@ public partial class MainWindow
     private void UpdateOutline()
     {
         if (_outline is not { } outline || !OutlineShown) return;
-        if (_active is not { IsMarkdown: true, IsLarge: false, IsHex: false } doc)
+        if (_active is not { IsLarge: false, IsHex: false } doc)
         {
-            outline.ShowMessage(Loc.T("Outline.NotMarkdown"));
+            outline.ShowMessage(Loc.T("Outline.NotAvailable"));
+            return;
+        }
+        if (!doc.IsMarkdown)
+        {
+            if (OutlineReader(doc) is { } read) _ = ReadOutlineAsync(outline, doc, read);
+            else outline.ShowMessage(Loc.T("Outline.NotAvailable"));
             return;
         }
         var source = new DocumentLineSource(doc.Document);
         var model = _markdown is { IsCsv: false } view && ReferenceEquals(view.Document, doc.Document) ? view.Model : MarkdownDocument.Parse(source);
         outline.Show(HeadingAnchors.Headings(source, model), Editor.TextArea.Caret.Line - 1);
+        _outlineOf = null;
+    }
+
+    /// <summary>The text whose contents the tab shows or is reading, and how they are read (not of Markdown).</summary>
+    private (EditorDocument Doc, ITextSourceVersion Version, Func<string, List<OutlineItem>> Read)? _outlineOf;
+
+    /// <summary>Beside the window's thread: a big header or data file takes a while. The old entries stay meanwhile.</summary>
+    private async Task ReadOutlineAsync(OutlinePanel outline, EditorDocument doc, Func<string, List<OutlineItem>> read)
+    {
+        var asked = (doc, doc.Document.Version, read);
+        if (_outlineOf is { } known && ReferenceEquals(known.Doc, doc) && known.Version == asked.Version && known.Read == read && outline.ShowsCode)
+        {
+            outline.MarkCurrent(Editor.TextArea.Caret.Line - 1);
+            return;
+        }
+        if (!outline.ShowsCode || !ReferenceEquals(_outlineOf?.Doc, doc)) outline.ShowMessage(""); // not the lines of another file
+        _outlineOf = asked;
+        outline.ShowsCode = true;
+        var text = doc.Document.CreateSnapshot();
+        var items = await Task.Run(() => read(text.Text).ConvertAll(i => new Heading(i.Line, i.Level, i.Text)));
+        if (_outlineOf != asked || !outline.ShowsCode || !ReferenceEquals(_active, doc)) return;
+        outline.Show(items, Editor.TextArea.Caret.Line - 1, code: true);
+    }
+
+    /// <summary>What reads the contents of a document that is not Markdown, by "Display as" or the file's extension; null: nothing.</summary>
+    private Func<string, List<OutlineItem>>? OutlineReader(EditorDocument doc)
+    {
+        if (IsHtml(doc)) return MarkupOutline.Html;
+        string? language = doc.SyntaxOverride;
+        if (language is null)
+        {
+            string extension = Path.GetExtension(doc.SyntaxPath)?.ToLowerInvariant() ?? "";
+            if (extension.Length == 0) return null;
+            Func<string, List<OutlineItem>>? known = extension switch
+            {
+                ".py" or ".pyw" or ".pyi" => PythonOutline.Of,
+                ".js" or ".mjs" or ".cjs" or ".jsx" or ".ts" or ".mts" or ".cts" or ".tsx" => ScriptOutline.Of,
+                ".cs" or ".csx" => CSharpJavaOutline.CSharp,
+                ".java" => CSharpJavaOutline.Java,
+                ".rs" => RustOutline.Of,
+                ".sql" or ".pks" or ".pkb" or ".pls" => SqlOutline.Of,
+                _ => null,
+            };
+            if (known is not null) return known;
+            if (extension is ".h" or ".hh" or ".hpp" or ".hxx" or ".h++" or ".inl" or ".ipp" or ".tpp" or ".cppm" or ".ixx" or ".ino") return CppOutline.Of;
+            if (extension is ".svg" or ".xaml" or ".axaml" or ".slnx" or ".resx" or ".config" or ".nuspec" or ".rss" or ".kml" or ".gpx") return MarkupOutline.Xml;
+            language = _textMateRegistry.GetLanguageByExtension(extension)?.Id;
+        }
+        return language switch
+        {
+            "c" or "cpp" => CppOutline.Of,
+            "xml" or "xsl" => MarkupOutline.Xml,
+            "python" => PythonOutline.Of,
+            "javascript" or "javascriptreact" or "typescript" or "typescriptreact" => ScriptOutline.Of,
+            "csharp" => CSharpJavaOutline.CSharp,
+            "java" => CSharpJavaOutline.Java,
+            "rust" => RustOutline.Of,
+            "sql" => SqlOutline.Of,
+            _ => null,
+        };
     }
 
     /// <summary>The caret at the start of a line (from 0), the line at the top of the view.</summary>

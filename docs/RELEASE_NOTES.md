@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **NEW:** Subversion (SVN) in the same tab as git, now named **Git/SVN**: changed and new files in one list, where ticked files go into the commit; update, history, blame, comparison with BASE, conflicts, and **Checkout from SVN** in the File menu. Needs the `svn` program (in TortoiseSVN's installer: "command line client tools"). Switch, merge and branches open TortoiseSVN's windows when it is installed.
+- **NEW:** The **Contents** tab also lists the types and functions of C, C++, C#, Java, JavaScript, TypeScript, Python and Rust files, the tables, views and procedures an SQL script creates, and the elements of HTML and XML files (4 levels).
 - **NEW:** The unstaged files in the Git tab can be narrowed to the changed or the new ones, with the number of each. "Stage all" then takes only the files listed.
 - **NEW:** The log of one file or folder, and Blame, in the menus of the files and folders in the Git tab and in Open files.
 - **CHANGED:** The badge of a folder's or solution's window also says whether it is in a git or an SVN repository, e.g. "Folder mode (SVN)".

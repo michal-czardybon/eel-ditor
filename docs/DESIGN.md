@@ -285,7 +285,7 @@ test builds away from the running app's folder.
   hundred times). The files still all come into memory; reading them only when clicked (as Visual Studio does) would
   touch search in all files, backups and the disk watcher, and was left for later. A window closed before the session
   is read does not save it, so the files not read yet stay in it.
-- The sidebar has tabs: Open files, Git, Map (document map), Contents (a Markdown document's headings). The first is named "Open files", not "Files", so it is
+- The sidebar has tabs: Open files, Git, Map (document map), Contents (a Markdown document's headings; § Contents of code and markup). The first is named "Open files", not "Files", so it is
   not mistaken for a browser of the disk. Paths (also in the Git tab) are shortened by whole leading folders.
   **They look like classic tabs** (a box each, the chosen one in the panel's colour with an accent line on top, the
   others in the chrome's colour, dimmed), not like Fluent's words with a line under the chosen one (user's request:
@@ -1185,6 +1185,22 @@ diff-friendly mode.
   conflict the user did not see.
 - `GitService` runs git at below-normal priority, results cached per repository and refreshed after save, on
   activation and when `.git/index`/`HEAD` change.
+
+- **Contents of code and markup** (user's request; `EelDitor.Core/Outline`): the Contents tab also lists the namespaces, types and functions
+  of C, C++, C#, Java, JavaScript, TypeScript, Python and Rust files, nested, what an SQL script creates, and the elements of HTML and XML files, at most 4 levels deep (user's decision: deeper ones are the content, not
+  the structure). "Display as" decides, then the extension. The text is read beside the window's thread.
+  - *C++ without a compiler:* includes and macros are not known, so a declaration goes by its shape, and what has no clear name is left
+    out: a missing entry is better than a wrong one. Declarations are listed too, not only definitions (a header would be empty). Each
+    branch of `#if` is read as if it were the only one: both often open the same brace. `Type name(a, b);` looks the same for a function
+    and a variable and is listed as a function. Functions are shown without their parameters.
+  - *Our own readers, no library* (asked by the user): libclang and the like are compilers of tens of MB per platform that need the project's settings, and
+    tree-sitter is native code to ship for each platform. A list of names needs only strings, comments and brackets told apart (`Code`),
+    and each language's declarations found among them. If "go to definition" is ever wanted, tree-sitter is the thing to consider.
+    The Python, C# and JavaScript / TypeScript readers were compared with `ast`, Roslyn and the TypeScript compiler on thousands of files.
+  - *Listed are types and functions*, not fields, properties or constants, nor what is inside functions. In JavaScript a constant that holds a
+    function counts as one. In SQL, only `CREATE`.
+  - *HTML* leaves out parts of a sentence (`a`, `b`, `span`…). An entry shows what tells it from others of its name: `#id`, `.class`, the
+    `name` or a similar attribute, or the text of an element that has only text.
 
 ---
 

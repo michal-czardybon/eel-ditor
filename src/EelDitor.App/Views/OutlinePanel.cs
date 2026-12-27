@@ -11,8 +11,8 @@ using EelDitor.Markdown;
 namespace EelDitor.App.Views;
 
 /// <summary>
-/// The Contents tab: the headings of the current Markdown document, indented by level; the one the caret is under is
-/// selected. A click (or Enter) goes to the heading.
+/// The Contents tab: the headings of the current Markdown document (or the elements, types and functions of another one),
+/// indented by level; the one the caret is under is selected. A click (or Enter) goes to the heading.
 /// </summary>
 public sealed class OutlinePanel : DockPanel
 {
@@ -33,7 +33,7 @@ public sealed class OutlinePanel : DockPanel
             {
                 Text = h?.Text,
                 FontSize = 13,
-                FontWeight = h?.Level == 1 ? FontWeight.SemiBold : FontWeight.Normal,
+                FontWeight = h?.Level == 1 && !ShowsCode ? FontWeight.SemiBold : FontWeight.Normal,
                 Margin = new Thickness(((h?.Level ?? 1) - 1) * 14, 0, 0, 0),
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
@@ -53,27 +53,33 @@ public sealed class OutlinePanel : DockPanel
             e.Handled = true;
             HeadingChosen?.Invoke(h.Line);
         };
-        ShowMessage(Loc.T("Outline.NotMarkdown"));
+        ShowMessage(Loc.T("Outline.NotAvailable"));
     }
+
+    /// <summary>The entries are not headings: those of the first level (each function of a C file) are not titles, so not bold.</summary>
+    internal bool ShowsCode { get; set; }
 
     internal IReadOnlyList<Heading> Headings => _headings;
     internal Heading? Current => _list.SelectedItem as Heading;
     internal string? Message => _message.IsVisible ? _message.Text : null;
 
     /// <summary>The headings of a document; the same ones as before leave the list (its scrolling) alone.</summary>
-    public void Show(IReadOnlyList<Heading> headings, int caretLine)
+    public void Show(IReadOnlyList<Heading> headings, int caretLine, bool code = false)
     {
+        if (ShowsCode != code) ShowMessage(""); // the rows are made anew
+        ShowsCode = code;
         if (!_headings.SequenceEqual(headings)) _list.ItemsSource = _headings = headings;
-        _message.Text = Loc.T("Outline.Empty");
+        _message.Text = Loc.T(code ? "Outline.EmptyCode" : "Outline.Empty");
         _message.IsVisible = headings.Count == 0;
         MarkCurrent(caretLine);
     }
 
     public void ShowMessage(string message)
     {
+        ShowsCode = false;
         _list.ItemsSource = _headings = [];
         _message.Text = message;
-        _message.IsVisible = true;
+        _message.IsVisible = message.Length > 0;
     }
 
     /// <summary>Selects the heading that line <paramref name="caretLine"/> (from 0) is under.</summary>

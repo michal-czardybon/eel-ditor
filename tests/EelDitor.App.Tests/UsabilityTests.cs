@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using EelDitor.App.Documents;
 using EelDitor.App.Services;
 using EelDitor.App.Views;
 
@@ -168,12 +169,65 @@ public class UsabilityTests
     }
 
     [AvaloniaFact]
-    public void TheContentsTab_SaysThatOnlyMarkdownHasThem()
+    public void TheContentsTab_SaysWhichFilesHaveThem()
     {
-        var w = Open(FileWith("a.cs", "// # x\n"));
+        var w = Open(FileWith("a.lua", "-- x\n"));
         w.RunCommand("view.outline");
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(Loc.T("Outline.NotMarkdown"), w.Outline!.Message);
+        Assert.Equal(Loc.T("Outline.NotAvailable"), w.Outline!.Message);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheContentsTab_ListsCppHtmlAndXml_FollowsTheTextAndTheDocument()
+    {
+        string cpp = FileWith("a.cpp", "namespace n {\nclass A {\n  void f();\n};\n}\n" + new string('\n', 80) + "int main() {\n}\n");
+        var w = Open(cpp);
+        string[] Shown() => [.. w.Outline!.Headings.Select(h => h.Level + " " + h.Text)];
+        w.RunCommand("view.outline");
+        Until(() => Shown().Length == 4, "C++");
+        Assert.Equal(["1 namespace n", "2 class A", "3 f()", "1 main()"], Shown());
+        Assert.Null(w.Outline!.Message);
+        Assert.Equal("namespace n", w.Outline.Current?.Text);
+
+        ListBoxItem Row(string text) => w.Outline.GetVisualDescendants().OfType<ListBoxItem>().Single(i => (i.DataContext as EelDitor.Markdown.Heading)?.Text == text);
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        // Functions of the first level are not titles.
+        Assert.Equal(Avalonia.Media.FontWeight.Normal, Row("main()").GetVisualDescendants().OfType<TextBlock>().First().FontWeight);
+        Row("main()").RaiseEvent(new TappedEventArgs(InputElement.TappedEvent, null!) { Source = Row("main()") });
+        Until(() => w.Editor.TextArea.Caret.Line == 86, "at main: " + w.Editor.TextArea.Caret.Line);
+        Assert.Equal("main()", w.Outline.Current?.Text);
+
+        w.Editor.Document.Insert(0, "struct S {};\n");
+        Until(() => Shown().Contains("1 struct S"), "typed");
+        Assert.Equal(5, Shown().Length);
+
+        foreach (var (name, text, expected) in new[]
+        {
+            ("a.html", "<html><body><h1>Tytuł</h1></body></html>", "1 html,2 body,3 h1: Tytuł"),
+            ("a.csproj", "<Project><ItemGroup/></Project>", "1 Project,2 ItemGroup"),
+            ("a.svg", "<svg><g id='x'/></svg>", "1 svg,2 g \"x\""),
+            ("a.h", "int f();", "1 f()"),
+            ("a.py", "class A:\n  def f(self): pass", "1 class A,2 f()"),
+            ("a.js", "function f() {}", "1 f()"),
+            ("a.tsx", "type A = 1", "1 type A"),
+            ("a.cs", "class A { void F() { } }", "1 class A,2 F()"),
+            ("a.java", "class A { void f() { } }", "1 class A,2 f()"),
+            ("a.rs", "mod a { fn f() {} }", "1 mod a,2 f()"),
+            ("a.sql", "create table t (x int);", "1 table t"),
+            ("a.c", "typedef struct { int x; } P;", "1 struct P"),
+            ("a.md", "# T", "1 T"),
+        })
+        {
+            _ = w.OpenFileAsync(FileWith(name, text));
+            Until(() => string.Join(",", Shown()) == expected, name + ": " + string.Join(",", Shown()));
+        }
+        w.Activate(((OpenFilesModel)w.DataContext!).FindByPath(cpp)!);
+        Until(() => Shown().Length == 5, "C++ again");
+        // "Display as" decides, not the extension.
+        w.SetSyntax(((OpenFilesModel)w.DataContext!).Active!, EditorDocument.PlainTextSyntax);
+        Until(() => w.Outline.Message == Loc.T("Outline.NotAvailable"), "plain text");
         w.Close();
     }
 
