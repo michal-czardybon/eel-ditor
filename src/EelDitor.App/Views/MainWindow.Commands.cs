@@ -64,6 +64,9 @@ public partial class MainWindow
     /// <summary>Markdown formatting applies (a CSV file shown as a table has a view too, but no Markdown).</summary>
     private bool InMarkdown => _markdown is { IsCsv: false };
 
+    /// <summary>Commands that write Markdown marks into the text can run (not in a read-only view: Cyrillic, an old version).</summary>
+    private bool CanStyle => InMarkdown && !Editor.IsReadOnly;
+
     private bool InTable => _markdown is not null && MarkdownCommands.TableAtCaret(Editor, _markdown) is not null;
     private bool CanEditMain => _active is not null && _diffView is null && !Editor.IsReadOnly;
     private bool CanToggleMarkdownRaw => _diffView is null
@@ -304,25 +307,25 @@ public partial class MainWindow
     private void BuildCommands()
     {
         // Markdown first: they win when applicable.
-        Add("md.bold", "Menu.Md.Bold", () => MdStyleToggle("**", MdStyle.Bold), ["Ctrl+B"], () => InMarkdown);
-        Add("md.italic", "Menu.Md.Italic", () => MdStyleToggle("*", MdStyle.Italic), ["Ctrl+I"], () => InMarkdown);
-        Add("md.strike", "Menu.Md.Strike", () => MdStyleToggle("~~", MdStyle.Strike), ["Ctrl+Shift+X"], () => InMarkdown);
-        Add("md.code", "Menu.Md.Code", () => MdStyleToggle("`", MdStyle.Code), ["Ctrl+OemTilde"], () => InMarkdown);
-        Add("md.highlight", "Menu.Md.Highlight", () => MdStyleToggle("==", MdStyle.Highlight), ["Ctrl+Shift+A"], () => InMarkdown, tooltipKey: "Menu.Md.HighlightTip");
-        Add("md.sub", "Menu.Md.Subscript", () => MdStyleToggle("~", MdStyle.Subscript), null, () => InMarkdown, tooltipKey: "Menu.Md.SubscriptTip");
-        Add("md.sup", "Menu.Md.Superscript", () => MdStyleToggle("^", MdStyle.Superscript), null, () => InMarkdown, tooltipKey: "Menu.Md.SuperscriptTip");
-        Add("md.task", "Menu.Md.Task", () => { if (_markdown is not null) MarkdownCommands.ToggleTask(Editor, _markdown); }, null, () => InMarkdown, tooltipKey: "Menu.Md.TaskTip");
+        Add("md.bold", "Menu.Md.Bold", () => MdStyleToggle("**", MdStyle.Bold), ["Ctrl+B"], () => CanStyle);
+        Add("md.italic", "Menu.Md.Italic", () => MdStyleToggle("*", MdStyle.Italic), ["Ctrl+I"], () => CanStyle);
+        Add("md.strike", "Menu.Md.Strike", () => MdStyleToggle("~~", MdStyle.Strike), ["Ctrl+Shift+X"], () => CanStyle);
+        Add("md.code", "Menu.Md.Code", () => MdStyleToggle("`", MdStyle.Code), ["Ctrl+OemTilde"], () => CanStyle);
+        Add("md.highlight", "Menu.Md.Highlight", () => MdStyleToggle("==", MdStyle.Highlight), ["Ctrl+Shift+A"], () => CanStyle, tooltipKey: "Menu.Md.HighlightTip");
+        Add("md.sub", "Menu.Md.Subscript", () => MdStyleToggle("~", MdStyle.Subscript), null, () => CanStyle, tooltipKey: "Menu.Md.SubscriptTip");
+        Add("md.sup", "Menu.Md.Superscript", () => MdStyleToggle("^", MdStyle.Superscript), null, () => CanStyle, tooltipKey: "Menu.Md.SuperscriptTip");
+        Add("md.task", "Menu.Md.Task", () => { if (_markdown is not null) MarkdownCommands.ToggleTask(Editor, _markdown); }, null, () => CanStyle, tooltipKey: "Menu.Md.TaskTip");
         for (int level = 1; level <= 6; level++)
         {
             int l = level;
-            Add($"md.h{l}", $"Menu.Md.H{l}", () => MarkdownCommands.SetHeading(Editor, l), [$"Alt+D{l}", $"Ctrl+D{l}"], () => InMarkdown, () => HeadingLevelAtCaret == l);
+            Add($"md.h{l}", $"Menu.Md.H{l}", () => MarkdownCommands.SetHeading(Editor, l), [$"Alt+D{l}", $"Ctrl+D{l}"], () => CanStyle, () => HeadingLevelAtCaret == l);
         }
-        Add("md.h0", "Menu.Md.H0", () => MarkdownCommands.SetHeading(Editor, 0), null, () => InMarkdown, () => InMarkdown && HeadingLevelAtCaret == 0);
+        Add("md.h0", "Menu.Md.H0", () => MarkdownCommands.SetHeading(Editor, 0), null, () => CanStyle, () => InMarkdown && HeadingLevelAtCaret == 0);
         Add("md.raw", "Menu.Md.Raw", ToggleMarkdownRaw, ["Ctrl+Shift+M"],
             () => CanToggleMarkdownRaw, () => CanToggleMarkdownRaw && _settings.MarkdownRaw, tooltipKey: "Menu.Md.RawTip");
         Add("md.image", "Menu.Md.Image", () => InsertImageAsync().Watch(), ["Ctrl+Shift+I"], () => _active?.IsMarkdown == true && !Editor.IsReadOnly, tooltipKey: "Menu.Md.ImageTip");
         Add("md.table.editCell", "Menu.Md.Table.EditCell", EditCellAtCaret, ["F2"], () => InTable && !Editor.IsReadOnly, tooltipKey: "Table.CellEditTip");
-        Add("md.table.insert", "Menu.Md.Table.Insert", () => InsertTableAsync().Watch(), ["Ctrl+Shift+T"], () => _active?.IsMarkdown == true);
+        Add("md.table.insert", "Menu.Md.Table.Insert", () => InsertTableAsync().Watch(), ["Ctrl+Shift+T"], () => _active?.IsMarkdown == true && !Editor.IsReadOnly);
         Add("md.table.rowAbove", "Menu.Md.Table.RowAbove", () => Table(TableCommand.InsertRowAbove), ["Ctrl+Shift+Enter"], () => CanEditTable);
         Add("md.table.rowBelow", "Menu.Md.Table.RowBelow", () => Table(TableCommand.InsertRowBelow), ["Ctrl+Enter"], () => CanEditTable);
         Add("md.table.colLeft", "Menu.Md.Table.ColLeft", () => Table(TableCommand.InsertColumnLeft), ["Ctrl+Alt+Left"], () => CanEditTable);
@@ -331,15 +334,15 @@ public partial class MainWindow
             CanDeleteTableRow);
         Add("md.table.delCol", "Menu.Md.Table.DeleteColumn", () => Table(TableCommand.DeleteColumn), ["Ctrl+Alt+Delete"], () => CanEditTable);
         Add("md.table.delTable", "Menu.Md.Table.DeleteTable", () => Table(TableCommand.DeleteTable), null, () => InTable && !Editor.IsReadOnly);
-        Add("md.table.rowUp", "Menu.Md.Table.RowUp", () => Table(TableCommand.MoveRowUp), ["Alt+Up"], () => InTable);
-        Add("md.table.rowDown", "Menu.Md.Table.RowDown", () => Table(TableCommand.MoveRowDown), ["Alt+Down"], () => InTable);
-        Add("md.table.colMoveLeft", "Menu.Md.Table.ColMoveLeft", () => Table(TableCommand.MoveColumnLeft), ["Alt+Left"], () => InTable);
-        Add("md.table.colMoveRight", "Menu.Md.Table.ColMoveRight", () => Table(TableCommand.MoveColumnRight), ["Alt+Right"], () => InTable);
+        Add("md.table.rowUp", "Menu.Md.Table.RowUp", () => Table(TableCommand.MoveRowUp), ["Alt+Up"], () => CanEditTable);
+        Add("md.table.rowDown", "Menu.Md.Table.RowDown", () => Table(TableCommand.MoveRowDown), ["Alt+Down"], () => CanEditTable);
+        Add("md.table.colMoveLeft", "Menu.Md.Table.ColMoveLeft", () => Table(TableCommand.MoveColumnLeft), ["Alt+Left"], () => CanEditTable);
+        Add("md.table.colMoveRight", "Menu.Md.Table.ColMoveRight", () => Table(TableCommand.MoveColumnRight), ["Alt+Right"], () => CanEditTable);
         Add("md.table.selCol", "Menu.Md.Table.SelectColumn", () => SelectTablePart(column: true), ["Ctrl+Alt+Up"], () => InTable);
         Add("md.table.selRow", "Menu.Md.Table.SelectRow", () => SelectTablePart(column: false), ["Ctrl+Alt+Down"], () => InTable);
         Add("md.table.copyCol", "Menu.Md.Table.CopyColumn", () => CopyTableColumnAsync().Watch(), null, () => InTable);
         Add("md.table.split", "Menu.Md.Table.Split", () => Table(TableCommand.Split), null,
-            () => InTable && InMarkdown && MarkdownCommands.TableAtCaret(Editor, _markdown!) is var (_, r, _) && r >= 2, tooltipKey: "Menu.Md.Table.SplitTip");
+            () => CanEditTable && InMarkdown && MarkdownCommands.TableAtCaret(Editor, _markdown!) is var (_, r, _) && r >= 2, tooltipKey: "Menu.Md.Table.SplitTip");
         Add("csv.header", "Csv.Header", ToggleCsvHeader, null, () => _markdown is { Csv: not null } && _active is not null,
             () => _markdown?.Model.Tables is [{ Syntax: TableSyntax.Csv, HasHeader: true }]);
         Add("csv.nextRow", "Csv.NextRowMenu", NextIrregularCsvRow, null, () => HasCsvIssues);
@@ -438,9 +441,9 @@ public partial class MainWindow
         Add("search.findInFiles", "Menu.Search.FindInFiles", () => ShowFilesDialog(), ["Ctrl+Shift+F"]);
         Add("search.replaceInFiles", "Menu.Search.ReplaceInFiles", () => ShowFilesDialog(replace: true), ["Ctrl+Shift+H"]);
         Add("edit.columnHelp", "Menu.Edit.ColumnSelection", () => Dialogs.Info(this, Loc.T("Menu.Edit.ColumnSelection").TrimEnd('…'), Loc.T("Help.ColumnSelection")).Watch());
-        Add("edit.eolCrLf", "Menu.Edit.EolCrLf", () => ConvertEol(EolKind.CrLf), null, () => _active is not null, isChecked: () => _active is { EolMixed: false, Eol: EolKind.CrLf }, tooltipKey: "Menu.Edit.EolTip", isChoice: true);
-        Add("edit.eolLf", "Menu.Edit.EolLf", () => ConvertEol(EolKind.Lf), null, () => _active is not null, isChecked: () => _active is { EolMixed: false, Eol: EolKind.Lf }, tooltipKey: "Menu.Edit.EolTip", isChoice: true);
-        Add("edit.eolCr", "Menu.Edit.EolCr", () => ConvertEol(EolKind.Cr), null, () => _active is not null, isChecked: () => _active is { EolMixed: false, Eol: EolKind.Cr }, tooltipKey: "Menu.Edit.EolTip", isChoice: true);
+        Add("edit.eolCrLf", "Menu.Edit.EolCrLf", () => ConvertEol(EolKind.CrLf), null, () => _active is { Version: null }, isChecked: () => _active is { EolMixed: false, Eol: EolKind.CrLf }, tooltipKey: "Menu.Edit.EolTip", isChoice: true);
+        Add("edit.eolLf", "Menu.Edit.EolLf", () => ConvertEol(EolKind.Lf), null, () => _active is { Version: null }, isChecked: () => _active is { EolMixed: false, Eol: EolKind.Lf }, tooltipKey: "Menu.Edit.EolTip", isChoice: true);
+        Add("edit.eolCr", "Menu.Edit.EolCr", () => ConvertEol(EolKind.Cr), null, () => _active is { Version: null }, isChecked: () => _active is { EolMixed: false, Eol: EolKind.Cr }, tooltipKey: "Menu.Edit.EolTip", isChoice: true);
         Add("search.next", "Menu.Search.FindNext", () => FindNext(forward: true), ["F3"]);
         Add("search.prev", "Menu.Search.FindPrevious", () => FindNext(forward: false), ["Shift+F3"]);
         Add("search.nextSelected", "Menu.Search.FindNextSelected", () => FindSelected(forward: true), ["Ctrl+F3"]);
@@ -1009,7 +1012,7 @@ public partial class MainWindow
         S();
         Toggle("diff.head", "IconDiff", "IconGreenBrush");
         Toggle("diff.disk", "IconDiffDisk", "IconBlueBrush");
-        Toggle("diff.words", "IconWordDiff", "IconTealBrush");
+        Toggle("diff.words", "IconWordDiff", "IconAmberBrush");
         Btn("git.log", "IconHistory", "IconVioletBrush");
 
         // Caret in a Markdown table: table operations.

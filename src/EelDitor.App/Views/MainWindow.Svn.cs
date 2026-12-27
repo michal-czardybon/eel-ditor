@@ -215,6 +215,20 @@ public partial class MainWindow
         if (path is null && log.Query.Path is not null) log.ShowPathAsync(null).Watch();
     }
 
+    /// <summary>The log narrowed to a file, at a commit of it.</summary>
+    private async Task ShowLogAtAsync(string root, string path, GitCommit? commit)
+    {
+        if (Repositories.IsSvn(root))
+        {
+            var svn = ShowSvnLog(root, path);
+            if (commit is not null) await svn.SelectAsync(long.Parse(commit.Hash.TrimStart('r')));
+            return;
+        }
+        var log = ShowGitLog(root, path);
+        await log.ShowPathAsync(path);
+        if (commit is not null) await log.SelectCommitAsync(commit.Hash);
+    }
+
     /// <param name="path">A file or folder, "" for the whole working copy; null leaves what an open window shows.</param>
     internal SvnLogWindow ShowSvnLog(string root, string? path = null)
     {
@@ -247,11 +261,13 @@ public partial class MainWindow
         BringToFront();
     }
 
-    /// <summary>The commits of a file for the history panel.</summary>
-    private async Task<IReadOnlyList<GitCommit>> FileHistoryAsync(string root, string path)
+    /// <summary>The commits of a file for the history panel. Without <paramref name="ask"/> svn's login is not asked for.</summary>
+    private async Task<IReadOnlyList<GitCommit>> FileHistoryAsync(string root, string path, bool ask = true)
     {
         if (!Repositories.IsSvn(root)) return await GitService.LogAsync(root, path);
-        var (revisions, result) = await WithSvnLoginAsync(this, login => SvnService.LogAsync(root, path, 500, login: login), x => x.Result);
+        var (revisions, result) = ask
+            ? await WithSvnLoginAsync(this, login => SvnService.LogAsync(root, path, 500, login: login), x => x.Result)
+            : await SvnService.LogAsync(root, path, 500);
         if (result.ExitCode != 0) SetStatusMessage(result.Error.Trim());
         return revisions.Select(r => new GitCommit("r" + r.Number, r.Author, r.Date, r.Subject, path)).ToList();
     }

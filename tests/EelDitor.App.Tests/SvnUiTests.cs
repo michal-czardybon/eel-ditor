@@ -178,10 +178,13 @@ public partial class GitConsoleTests
         HistoryPanel? history = null;
         Until(() => (history = w.GetVisualDescendants().OfType<HistoryPanel>().SingleOrDefault()) is not null);
         w.UpdateLayout();
-        var commits = history!.GetVisualDescendants().OfType<ListBox>().Single();
+        // The panel is made anew when the revisions are read.
+        Until(() => (history = w.BottomPanel as HistoryPanel)?.List.ItemCount == 2);
+        w.UpdateLayout();
+        var commits = history!.List;
         Assert.Equal(["r2", "r1"], commits.Items.OfType<GitCommit>().Select(c => c.Hash));
         commits.SelectedIndex = 0;
-        history!.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Loc.T("History.ShowChanges"))).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        history!.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Loc.T("Git.LogShowChanges"))).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Until(() => w.CurrentDiffView is { HasChanges: true });
         w.CloseDiff();
 

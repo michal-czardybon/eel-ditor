@@ -1006,6 +1006,19 @@ diff-friendly mode.
   "Open file" in the row's menu, which keeps a comparison of it on screen. A file open already stays as it is.
   The menu's two items are **"Preview file" and "Open file"** (user's naming: "Open file" next to "Add to Open files"
   read as the same thing twice; opening means joining the open files everywhere else too).
+- **An old version of a file is a view, not a file** (`EditorDocument.Version`, user's request; it was an unsaved document
+  "Untitled 2" without an extension, at the end of Open files): "Open revision" in a file's history and "Open this version" in
+  the log show it read-only, named "a.md (3f07b79a)", next to its file, which stays marked in Open files. It is for a look as
+  the files above: in no list, session or backup, gone when another document is shown. A bar says which commit it is, with
+  "Compare with current" and "Close"; "Save as" writes a copy. **Rejected:** a row under the file or a section "Old versions"
+  in Open files: something more to close by hand, for a thing looked at once.
+- **One table of commits** (`LogTable`; user's request): the repository log, svn's log and a file's history have the same columns, header,
+  font, size, colours and names of commands. The history shows the lines changed in that file, as the log narrowed to it does; svn
+  gives no such numbers, so there the column is missing. "File log…" in the history opens the log at the chosen commit, for its message
+  and other files. **Why the panel stays:** it is about the file in view and follows it; the log is about the repository.
+- **A file's history in the bottom panel is always of the file shown** (user's report: file A in view over the history of
+  file B). Another document shown, by whatever way, brings its own history; without a repository the list is empty, and the panel
+  stays, so that going through files does not open and close it. For svn the login is not asked for on the way.
 - **A right click on a Git row only selects it for its menu**: it does not show the row's changes (that took the focus
   to the comparison and closed the menu as it opened), nor fold a folder.
 - **A context menu is held by its list, not by the clicked row** (`ContextMenus`, one handler for the whole program). Avalonia closes a menu
@@ -1409,6 +1422,8 @@ diff-friendly mode.
 - **The split's direction is on the toolbar** (user's request): one button whose icon shows how the window is divided now;
   a click changes it. It can be used only while there is a second view (the secondary pane or the HTML preview). A
   comparison is always side by side.
+- **The word diff's icon is not columns of lines** as those of the two comparisons (user's remark: the three looked the same):
+  a word with a minus and one with a plus, amber beside their green and blue.
 - **Toolbar buttons that cannot be used have no box**, only a dimmed icon: with the theme's grey box they stood out more than
   the ones that can be used.
 - **Welcome screen** (`QuickStartWindow`; user's decision): a greeting and one page of features, not of shortcuts
@@ -1424,8 +1439,9 @@ diff-friendly mode.
   would say that the command does not exist. Clear formatting moved to Ctrl+Shift+Space. On macOS it is Cmd+Shift+P (Cmd+Space
   is Spotlight, Ctrl+Space the keyboard's language), and the files filter keeps only Cmd+Option+F there.
 - **Ctrl+P prints** (user's decision), as nearly everywhere; "Go to open file" is Ctrl+Shift+O.
-- **Line breaks at edit turns into a small button with a menu where the toolbar has no room** for its combo box (user's
-  decision: only then). The combo box with its label takes 200 px, and the table's buttons did not fit in half a Full HD screen.
+- **Line breaks at edit gets smaller only where the toolbar has no room** (user's decision: only then): first the label is
+  short ("Line breaks:"), then a small button with a menu takes the place of the label and the combo box. Together they take over
+  250 px, and the table's buttons did not fit in half a Full HD screen.
 - **On a selected row the text has the theme's plain colour**, not the accent's or git's, and the icon of an option that is on
   is white: coloured on blue had a contrast of 1.4 to 3.5.
 - **One place per setting:** Preferences holds only what has no menu (theme, language, font, large files); tab width,

@@ -33,24 +33,73 @@ public partial class MainWindow
         BringToFront();
     }
 
-    /// <summary>The file as it was in a commit, as a read-only document of its own.</summary>
+    /// <summary>"Open this version" in the repository log.</summary>
     internal async Task OpenFileVersionAsync(string root, GitCommit commit, string relativePath)
     {
-        var bytes = await GitService.ShowAsync(root, commit.Hash, relativePath);
-        if (bytes is null) { SetStatusMessage(Loc.T("Git.LogFileMissing", relativePath, commit.ShortHash)); return; }
-        var loaded = TextFile.Decode(bytes, null);
-        var rev = new EditorDocument(new TextDocument(loaded.Text), null)
-        {
-            RevisionPath = relativePath,
-            Encoding = loaded.Encoding,
-            Eol = loaded.Eol.Dominant(EolConverter.PlatformDefault),
-        };
-        rev.PropertyChanged += OnDocumentPropertyChanged;
-        _files.Add(rev);
-        _backups?.Track(rev);
-        Activate(rev);
-        SetStatusMessage(Loc.T("Git.RevisionOpened", commit.ShortHash, Path.GetFileName(relativePath)));
+        await ShowVersionAsync(root, commit with { PathAtCommit = relativePath }, Path.GetFullPath(Path.Combine(root, relativePath)));
         BringToFront();
+    }
+
+    /// <summary>
+    /// A file as it was in a commit: a read-only view for a look, not one of the open files (user's decision: it was an unsaved
+    /// document named "Untitled 2"). It stands next to the file, which stays marked in Open files.
+    /// </summary>
+    private async Task ShowVersionAsync(string root, GitCommit commit, string fullPath)
+    {
+        int request = ++_gitShowRequest;
+        var bytes = await RevisionAsync(root, commit.Hash, commit.PathAtCommit);
+        if (request != _gitShowRequest) return; // another one was asked for, or a file was opened meanwhile
+        if (bytes is null) { SetStatusMessage(Loc.T("Git.LogFileMissing", commit.PathAtCommit, commit.ShortHash)); return; }
+        var file = _files.FindByPath(fullPath);
+        var version = new OldVersion(root, commit, fullPath);
+        if (_files.Documents.FirstOrDefault(d => d.Version == version) is { } shown)
+        {
+            if (ReferenceEquals(shown, _active)) CloseDiff();
+            Activate(shown);
+            return;
+        }
+        var loaded = TextFile.Decode(bytes, file is null || file.Encoding.IsUnicode ? null : file.Encoding);
+        var doc = new EditorDocument(new TextDocument(loaded.Text), version)
+        {
+            Encoding = loaded.Encoding,
+            Eol = loaded.Eol.Dominant(file?.Eol ?? EolConverter.PlatformDefault),
+            Confidential = file?.Confidential == true,
+        };
+        doc.PropertyChanged += OnDocumentPropertyChanged;
+        var beside = file ?? _active ?? _documentBeforeDiff;
+        _files.Add(doc);
+        Activate(doc);
+        if (beside is { IsClosed: false }) PlaceTabAfter(beside, doc); // closing it goes back there
+    }
+
+    private async Task CompareVersionWithCurrentAsync(OldVersion version)
+    {
+        if (await OpenFileAsync(version.FullPath) is { } doc) await CompareCommitWithCurrentAsync(doc, version.Root, version.Commit);
+    }
+
+    /// <summary>An old version is not changed (its line endings and encoding have commands of their own): says why.</summary>
+    private bool RefusedInOldVersion()
+    {
+        if (_active?.Version is null) return false;
+        SetStatusMessage(Loc.T("Pane.ReadOnly"));
+        return true;
+    }
+
+    /// <summary>"Save as" of an old version writes a copy and opens it as a file; the version itself has no file.</summary>
+    internal async Task<bool> SaveVersionAsAsync(EditorDocument doc, string path)
+    {
+        if (_files.FindByPath(path) is not null)
+        {
+            await Dialogs.Info(this, Loc.T("Menu.File.SaveAs"), Loc.T("Panel.FileAlreadyOpen"));
+            return false;
+        }
+        try { await TextFile.SaveAsync(path, doc.Document.Text, doc.Encoding); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or UnencodableCharactersException)
+        {
+            await Dialogs.Info(this, AppInfo.Name, Loc.T("Error.Save", path, SaveErrorText(ex)));
+            return false;
+        }
+        return await OpenFileByUserAsync(path) is not null;
     }
 
     /// <summary>

@@ -147,7 +147,7 @@ public partial class MainWindow
             _hex.IsVisible = false;
             _hex.Show(null);
             Editor.IsVisible = true;
-            Editor.IsReadOnly = _active is null || _active.CyrillicView is not null;
+            Editor.IsReadOnly = _active is null || _active.CyrillicView is not null || _active.Version is not null;
             if (focused) Dispatcher.UIThread.Post(() => Editor.TextArea.Focus());
         }
     }

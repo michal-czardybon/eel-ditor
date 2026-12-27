@@ -221,3 +221,6 @@ tools
 Repo
 Mac
 Unix
+instalatoru
+tagy
+taga

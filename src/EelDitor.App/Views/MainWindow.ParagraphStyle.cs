@@ -23,7 +23,7 @@ public partial class MainWindow
     private ComboBox? _wrapCombo;
     private TextBlock? _wrapLabel;
     private bool _updatingWrapCombo, _wrapToolsNarrow;
-    private double _wrapWideWidth;
+    private double _wrapComboWidth;
     private readonly List<Control> _paragraphTools = [];
     private CancellationTokenSource? _textSettled;
 
@@ -71,15 +71,15 @@ public partial class MainWindow
     });
 
     /// <summary>
-    /// The combo box with its label takes 200 px: in half a Full HD screen the table's buttons did not fit. When they do not, a
-    /// button as small as the others takes its place, with the options in a menu and the one in use in its tooltip (user's
-    /// decision: only then, not always).
+    /// The combo box with its label takes over 250 px: in half a Full HD screen the table's buttons did not fit. When they do not,
+    /// the label gets shorter; when that is not enough, a button as small as the others takes the place of both, with the
+    /// options in a menu and the one in use in its tooltip (user's decision: only then, not always).
     /// </summary>
     private void BuildParagraphTools(Action separator)
     {
         int start = Toolbar.Children.Count;
         separator();
-        _wrapLabel = new TextBlock { Text = Loc.T("Wrap.ComboLabel"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 2, 0) };
+        _wrapLabel = new TextBlock { Text = WrapLabelFull, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 2, 0) };
         ToolTip.SetTip(_wrapLabel, Loc.T("Wrap.Tip"));
         Toolbar.Children.Add(_wrapLabel);
         _wrapCombo = new ComboBox
@@ -116,18 +116,28 @@ public partial class MainWindow
         Toolbar.LayoutUpdated += (_, _) => FitParagraphTools();
     }
 
+    private static string WrapLabelFull => Loc.T("Wrap.Menu") + ":";
+
+    /// <summary>The label of the setting as shown now (tests).</summary>
+    internal string? ParagraphLabel => _wrapLabel?.Text;
+
     /// <summary>
-    /// The combo box when all the toolbar fits with it, the button otherwise. The room is counted from the other buttons and the
-    /// width the combo box had, never from what is shown now, so the two cannot take turns.
+    /// The combo box with its full label when all the toolbar fits with them, else with the short label, else the button. The
+    /// room is counted from the other buttons, the width the combo box had and the widths of both texts, never from what is
+    /// shown now, so the three cannot take turns.
     /// </summary>
     private void FitParagraphTools()
     {
         if (_wrapCombo is not { } combo || _wrapLabel is not { } label || _wrapButton is not { } button) return;
         if ((!combo.IsVisible && !button.IsVisible) || ToolbarHost.Bounds.Width <= 0) return;
-        if (combo.IsVisible && combo.DesiredSize.Width > 0) _wrapWideWidth = label.DesiredSize.Width + combo.DesiredSize.Width;
+        if (combo.IsVisible && combo.DesiredSize.Width > 0) _wrapComboWidth = combo.DesiredSize.Width;
         double others = Toolbar.Children.Where(c => c.IsVisible && c != combo && c != label && c != button).Sum(c => c.DesiredSize.Width);
         double room = ToolbarHost.Bounds.Width - ToolbarHost.Padding.Left - ToolbarHost.Padding.Right;
-        bool narrow = others + _wrapWideWidth > room;
+        double With(string text) => others + _wrapComboWidth + label.Margin.Left + label.Margin.Right + Math.Ceiling(new FormattedText(text,
+            System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(label.FontFamily), label.FontSize, null).Width);
+        string full = WrapLabelFull, brief = Loc.T("Wrap.ComboLabel");
+        label.Text = With(full) <= room ? full : brief;
+        bool narrow = With(brief) > room;
         if (narrow == _wrapToolsNarrow) return;
         _wrapToolsNarrow = narrow;
         ShowParagraphTools(true);

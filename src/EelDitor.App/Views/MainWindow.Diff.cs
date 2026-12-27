@@ -1,3 +1,5 @@
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
@@ -303,19 +305,73 @@ public partial class MainWindow
 
     // ---------------------------------------------------------------- history
 
+    /// <summary>The file the history in the bottom panel is of; null: of none (a document without a file).</summary>
+    private string? _historyFile;
+    private int _historyRequest;
+    private bool _historyPosted;
+
     private async Task ShowHistoryAsync(EditorDocument doc)
     {
         if (doc.FilePath is null) return;
-        if (await RepositoryOfAsync(doc) is not { } root) return;
-        string rel = GitService.RelativePath(root, doc.FilePath);
-        var commits = await FileHistoryAsync(root, rel);
-        var panel = new HistoryPanel(doc, root, rel, commits);
+        if (await RepositoryOfAsync(doc) is not { } root || doc.IsClosed) return;
+        Activate(doc); // also from the menu of another file: the history is always of the file shown
+        SetResultsVisible(true); // first: the first time it puts the search results there
+        await LoadHistoryAsync(doc.FilePath, root, ask: true);
+    }
+
+    /// <summary>
+    /// The history in the bottom panel is of the document shown: with another one it is read anew (user's report: it stayed
+    /// the history of the file it was opened for). An old version of a file has the file's history. Posted: a document can be
+    /// shown for a moment on the way to another.
+    /// </summary>
+    private void FollowHistory()
+    {
+        if (_historyPosted || !ResultsHost.IsVisible || ResultsHost.Child is not HistoryPanel) return;
+        _historyPosted = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _historyPosted = false;
+            if (!ResultsHost.IsVisible || ResultsHost.Child is not HistoryPanel) return;
+            string? path = _active?.Version?.FullPath ?? _active?.FilePath;
+            if (path is null ? _historyFile is null : FolderFiles.PathComparer.Equals(path, _historyFile)) return;
+            string? root = path is null ? null : Repositories.FindRoot(path);
+            if (root is not null && !(Repositories.IsSvn(root) ? SvnService.IsAvailable : GitService.IsAvailable)) root = null;
+            LoadHistoryAsync(path, root, ask: false).Watch();
+        }, DispatcherPriority.Background);
+    }
+
+    /// <summary>Fills the bottom panel; at once with an empty list, so that the last file's commits are not under this one.</summary>
+    private async Task LoadHistoryAsync(string? path, string? root, bool ask)
+    {
+        int request = ++_historyRequest;
+        _historyFile = path;
+        if (path is null || root is null)
+        {
+            ResultsHost.Child = HistoryOf(null, "", path is null ? "" : Path.GetFileName(path), []);
+            return;
+        }
+        string rel = GitService.RelativePath(root, path);
+        ResultsHost.Child = HistoryOf(path, root, rel, null);
+        var commits = await FileHistoryAsync(root, rel, ask);
+        // Another file is shown by now, or the search results are.
+        if (request == _historyRequest && ResultsHost.Child is HistoryPanel) ResultsHost.Child = HistoryOf(path, root, rel, commits);
+    }
+
+    private HistoryPanel HistoryOf(string? path, string root, string name, IReadOnlyList<GitCommit>? commits)
+    {
+        var panel = new HistoryPanel(name, commits, _settings, Editor.FontFamily, svn: root.Length > 0 && Repositories.IsSvn(root));
         panel.CloseRequested += () => SetResultsVisible(false);
-        panel.CompareCommit += c => CompareCommitAsync(doc, root, c).Watch();
-        panel.CompareWithCurrent += c => CompareCommitWithCurrentAsync(doc, root, c).Watch();
-        panel.OpenRevision += c => OpenRevisionAsync(doc, root, c).Watch();
-        SetResultsVisible(true);
-        ResultsHost.Child = panel;
+        if (path is null) return panel;
+        // The file may have been closed meanwhile (an old version of it is shown): it is opened again.
+        async Task WithFile(Func<EditorDocument, Task> action)
+        {
+            if (await OpenFileAsync(path, activate: false) is { } doc) await action(doc);
+        }
+        panel.CompareCommit += c => WithFile(doc => CompareCommitAsync(doc, root, c)).Watch();
+        panel.CompareWithCurrent += c => WithFile(doc => CompareCommitWithCurrentAsync(doc, root, c)).Watch();
+        panel.OpenRevision += c => ShowVersionAsync(root, c, path).Watch();
+        panel.LogRequested += c => ShowLogAtAsync(root, name, c).Watch();
+        return panel;
     }
 
     private async Task CompareCommitAsync(EditorDocument doc, string root, GitCommit commit)
@@ -342,23 +398,6 @@ public partial class MainWindow
         if (await StillOpenAsync(doc) is not { } current) return;
         Activate(current);
         OpenDiff($"{commit.ShortHash}: {commit.Subject}", DecodeFor(current, bytes), Loc.T("Diff.Working", current.FileName), current.Document, true, current.FilePath);
-    }
-
-    private async Task OpenRevisionAsync(EditorDocument doc, string root, GitCommit commit)
-    {
-        var bytes = await RevisionAsync(root, commit.Hash, commit.PathAtCommit) ?? [];
-        var loaded = TextFile.Decode(bytes, doc.Encoding.IsUnicode ? null : doc.Encoding);
-        var rev = new EditorDocument(new TextDocument(loaded.Text), null)
-        {
-            RevisionPath = commit.PathAtCommit,
-            Encoding = loaded.Encoding,
-            Eol = loaded.Eol.Dominant(doc.Eol),
-        };
-        rev.PropertyChanged += OnDocumentPropertyChanged;
-        _files.Add(rev);
-        _backups?.Track(rev);
-        Activate(rev);
-        SetStatusMessage(Loc.T("Git.RevisionOpened", commit.ShortHash, Path.GetFileName(commit.PathAtCommit)));
     }
 
     // ---------------------------------------------------------------- status in the files panel
@@ -416,66 +455,96 @@ public partial class MainWindow
     }
 }
 
-/// <summary>Git history of one file in the bottom panel.</summary>
+/// <summary>The history of the file shown, in the bottom panel: the table and the commands of the repository log.</summary>
 public sealed class HistoryPanel : DockPanel
 {
-    private readonly ListBox _list = new() { Background = Brushes.Transparent, FontSize = 12 };
+    private readonly ListBox _list = LogTable.TableList();
+    private bool _commitDate;
 
-    public HistoryPanel(EditorDocument doc, string root, string relativePath, IReadOnlyList<GitCommit> commits)
+    /// <param name="commits">Null while they are being read.</param>
+    /// <param name="settings">The log's font size and choice of date; both are common to the log and the history.</param>
+    /// <param name="svn">Revisions of svn: one date, and no number of changed lines.</param>
+    internal HistoryPanel(string name, IReadOnlyList<GitCommit>? commits, AppSettings settings, FontFamily font, bool svn = false)
     {
+        _commitDate = settings.GitLogCommitDate && !svn;
+        double size = Math.Clamp(settings.GitLogFontSize, GitLogWindow.MinTextSize, GitLogWindow.MaxTextSize);
         var header = new DockPanel { Height = 26 }.Res(BackgroundProperty, "ChromeBrush");
         var close = new Button { Content = Glyph.Of("GlyphClose"), Padding = new Thickness(8, 0), Background = Brushes.Transparent };
         close.Click += (_, _) => CloseRequested?.Invoke();
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        void B(string key, Action<GitCommit> action)
+        var menu = new ContextMenu();
+        void Both(string key, Action action, bool enabled)
         {
-            var b = new Button { Content = Loc.T(key), FontSize = 12, Padding = new Thickness(8, 1), Background = Brushes.Transparent };
-            b.Click += (_, _) => { if (_list.SelectedItem is GitCommit c) action(c); };
+            var b = new Button { Content = Loc.T(key), FontSize = 12, Padding = new Thickness(8, 1), Background = Brushes.Transparent, IsEnabled = enabled };
+            b.Click += (_, _) => action();
             buttons.Children.Add(b);
+            var item = new MenuItem { Header = Loc.T(key), IsEnabled = enabled };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
         }
-        B("History.ShowChanges", c => CompareCommit?.Invoke(c));
-        B("History.CompareCurrent", c => CompareWithCurrent?.Invoke(c));
-        B("History.Open", c => OpenRevision?.Invoke(c));
+        void OfCommit(string key, Action<GitCommit> action) =>
+            Both(key, () => { if (_list.SelectedItem is GitCommit c) action(c); }, commits is { Count: > 0 });
+        OfCommit("Git.LogShowChanges", c => CompareCommit?.Invoke(c));
+        OfCommit("Git.LogOpenVersion", c => OpenRevision?.Invoke(c));
+        OfCommit("Git.LogCompareWorking", c => CompareWithCurrent?.Invoke(c));
+        Both("Git.FileRepoLog", () => LogRequested?.Invoke(_list.SelectedItem as GitCommit), commits is { Count: > 0 });
         DockPanel.SetDock(buttons, Dock.Right);
         header.Children.Add(buttons);
         header.Children.Add(new TextBlock
         {
-            Text = Loc.T("History.Title", relativePath, commits.Count),
+            Text = Loc.T("History.Title", name, commits?.Count.ToString() ?? "…"),
             FontWeight = FontWeight.SemiBold, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
         });
         DockPanel.SetDock(header, Dock.Top);
         Children.Add(header);
 
-        _list.ItemTemplate = new FuncDataTemplate<GitCommit?>((c, _) =>
+        if (commits is { Count: 0 })
         {
-            if (c is null) return null; // a container taken back while the list scrolls
-            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("80,140,160,*") };
-            void Cell(string text, int col, bool dim = false, FontFamily? font = null)
+            Children.Add(new TextBlock { Text = Loc.T("History.Empty"), Margin = new Thickness(10) }.Res(TextBlock.ForegroundProperty, "DimTextBrush"));
+            return;
+        }
+        string columns = LogTable.CommitColumns(font, size, withSize: !svn);
+        var names = LogTable.Header(columns, LogTable.CommitHeaders(svn ? Loc.T("Git.LogDate") : LogTable.DateHeader(_commitDate), withSize: !svn));
+        if (!svn)
+        {
+            var date = (TextBlock)names.Children[1];
+            LogTable.MakeDateSwitch(date, () =>
             {
-                var t = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 8, 0) };
-                if (dim) t.Res(TextBlock.ForegroundProperty, "DimTextBrush");
-                if (font is not null) t.FontFamily = font;
-                Grid.SetColumn(t, col);
-                g.Children.Add(t);
-            }
-            Cell(c.ShortHash, 0, true, new FontFamily("Consolas, Menlo, DejaVu Sans Mono, monospace"));
-            Cell(c.Date.LocalDateTime.ToString("yyyy-MM-dd HH:mm"), 1, true);
-            Cell(c.Author, 2, true);
-            Cell(c.Subject, 3);
-            return g;
-        });
+                settings.GitLogCommitDate = _commitDate = !_commitDate;
+                SettingsStore.Save(settings);
+                date.Text = LogTable.DateHeader(_commitDate);
+                object? selected = _list.SelectedItem;
+                _list.ItemsSource = commits?.ToList();
+                _list.SelectedItem = selected;
+            });
+        }
+        _list.Background = Brushes.Transparent;
+        _list.ItemTemplate = new FuncDataTemplate<GitCommit?>((c, _) => c is null ? null // a container taken back while the list scrolls
+            : LogTable.Row(columns, LogTable.CommitCells(c, _commitDate, size, withSize: !svn)));
         _list.ItemsSource = commits;
         _list.DoubleTapped += (_, _) => { if (_list.SelectedItem is GitCommit c) CompareCommit?.Invoke(c); };
-        if (commits.Count == 0)
-            Children.Add(new TextBlock { Text = Loc.T("History.Empty"), Margin = new Thickness(10) }.Res(TextBlock.ForegroundProperty, "DimTextBrush"));
-        else
-            Children.Add(_list);
+        _list.KeyDown += (_, e) => { if (e.Key == Key.Enter && _list.SelectedItem is GitCommit c) { CompareCommit?.Invoke(c); e.Handled = true; } };
+        var table = LogTable.Section(_list, LogTable.Status(), names);
+        Avalonia.Controls.Documents.TextElement.SetFontFamily(table, font);
+        Avalonia.Controls.Documents.TextElement.SetFontSize(table, size);
+        // The menu is of the window's font, not the list's.
+        menu[!TemplatedControl.FontFamilyProperty] = close[!TemplatedControl.FontFamilyProperty];
+        menu.FontSize = 12;
+        _list.ContextMenu = menu;
+        Children.Add(table);
     }
+
+    /// <summary>The commits listed (tests).</summary>
+    internal ListBox List => _list;
 
     public event Action? CloseRequested;
     public event Action<GitCommit>? CompareCommit;
     public event Action<GitCommit>? CompareWithCurrent;
     public event Action<GitCommit>? OpenRevision;
+
+    /// <summary>The file in the repository log, with the chosen commit (if any) selected: its message and other files.</summary>
+    public event Action<GitCommit?>? LogRequested;
 }

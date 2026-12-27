@@ -581,8 +581,9 @@ public static partial class GitService
     {
         if (!await AvailableAsync().ConfigureAwait(false)) return [];
         if (relativePath is null) return await LogAsync(root, new GitLogQuery(), max, skip, ct).ConfigureAwait(false);
-        string[] args = ["log", "--follow", "--name-only", $"-n{max}", "--date=iso-strict",
-            "--format=%x1e%H%x1f%an%x1f%ad%x1f%s", "--", relativePath];
+        // --raw names the file (a renamed one by its new name in the last field), --numstat counts its lines.
+        string[] args = ["log", "--follow", "--raw", "--numstat", $"-n{max}", "--decorate=full",
+            "--format=%x1e%H%x1f%an%x1f%aI%x1f%s%x1f%D%x1f%cI", "--", relativePath];
         var r = await Run(root, args, ct).ConfigureAwait(false);
         if (r.ExitCode != 0) return [];
         var commits = new List<GitCommit>();
@@ -591,10 +592,18 @@ public static partial class GitService
             var lines = record.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (lines.Length == 0) continue;
             var f = lines[0].Split('\x1f');
-            if (f.Length < 4) continue;
+            if (f.Length < 6) continue;
             DateTimeOffset.TryParse(f[2], out var date);
-            string path = lines.Length > 1 ? lines[^1] : relativePath;
-            commits.Add(new GitCommit(f[0], f[1], date, f[3], path));
+            string path = lines.FirstOrDefault(l => l.StartsWith(':'))?.Split('\t')[^1] ?? relativePath;
+            // "-" for a binary file.
+            var counts = lines.Skip(1).FirstOrDefault(l => !l.StartsWith(':'))?.Split('\t');
+            commits.Add(new GitCommit(f[0], f[1], date, f[3], path)
+            {
+                Refs = GitRef.Parse(f[4]),
+                CommitDate = DateTimeOffset.TryParse(f[5], out var committed) ? committed : null,
+                Stat = counts is [var added, var removed, ..] && int.TryParse(added, out int plus) && int.TryParse(removed, out int minus)
+                    ? new GitStat(1, plus, minus) : null,
+            });
         }
         return commits;
     }

@@ -18,7 +18,7 @@ public partial class DocumentPaneHeader : UserControl
     {
         IsVisible = document is not null;
         FileNameLabel.Text = document?.Title;
-        string directory = document?.DirectoryPath ?? "";
+        string directory = document?.Version is { } old ? Path.GetDirectoryName(old.FullPath) ?? "" : document?.DirectoryPath ?? "";
         FolderLabel.FullPath = directory.Length > 0 ? OpenFilesModel.HomeRelative(directory) : "";
         ToolTip.SetTip(FolderLabel, directory);
         ToolTip.SetTip(FileNameLabel, document is null ? null : Loc.T(document.IsDirty ? "Doc.DirtyTip" : "Doc.CleanTip"));

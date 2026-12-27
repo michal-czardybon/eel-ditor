@@ -137,9 +137,8 @@ public class DiffViewTests
     [AvaloniaFact]
     public void HistoryPanel_BuildsWithCommits()
     {
-        var doc = new EelDitor.App.Documents.EditorDocument(new TextDocument("x"), null);
         var commits = new[] { new GitCommit("0123456789abcdef", "Ktoś", DateTimeOffset.Now, "Pierwszy commit", "a.txt") };
-        var panel = new HistoryPanel(doc, @"C:\repo", "a.txt", commits);
+        var panel = new HistoryPanel("a.txt", commits, new EelDitor.App.Services.AppSettings(), FontFamily.Default);
         var w = new Window { Content = panel };
         w.Show();
         Dispatcher.UIThread.RunJobs();

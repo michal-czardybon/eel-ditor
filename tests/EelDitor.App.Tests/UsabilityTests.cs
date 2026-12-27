@@ -311,4 +311,26 @@ public class UsabilityTests
         Expect(false, "wide again");
         w.Close();
     }
+
+    // The label was short in every window, not only where the room ends.
+    [AvaloniaFact]
+    public void TheLineBreaksLabel_IsShort_OnlyWhenTheToolbarHasNoRoomForAllOfIt()
+    {
+        var w = Open(FileWith("a.md", "tekst\n"));
+        string full = Loc.T("Wrap.Menu") + ":", brief = Loc.T("Wrap.ComboLabel");
+        w.Width = 1600;
+        Until(() => w.ParagraphCombo!.IsVisible && w.ParagraphLabel == full, "a wide window");
+        // Narrower step by step: the full label, then the short one, then the button; and back in the opposite order.
+        var seen = new List<string>();
+        void Look()
+        {
+            for (int i = 0; i < 5; i++) Dispatcher.UIThread.RunJobs();
+            string now = w.ParagraphButton!.IsVisible ? "button" : w.ParagraphLabel!;
+            if (seen.Count == 0 || seen[^1] != now) seen.Add(now);
+        }
+        for (int width = 1600; width >= 700; width -= 20) { w.Width = width; Look(); }
+        for (int width = 700; width <= 1600; width += 20) { w.Width = width; Look(); }
+        Assert.Equal([full, brief, "button", brief, full], seen);
+        w.Close();
+    }
 }

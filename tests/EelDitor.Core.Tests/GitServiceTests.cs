@@ -533,4 +533,34 @@ public sealed class GitServiceTests : IDisposable
         Assert.False(File.Exists(Path.Combine(root, "b.txt")));   // what the merge brought in is gone
         Assert.True(File.Exists(Path.Combine(root, "c.txt")));
     }
+
+    // The names were read from --name-only; the sizes come with them now.
+    [Fact]
+    public async Task AFilesHistory_HasItsLines_ItsNameThen_AndTheRefs()
+    {
+        if (!GitService.IsAvailable) return;
+        string root = Path.Combine(Path.GetTempPath(), "EelDitor.Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        async Task Git(params string[] args) => Assert.Equal(0, (await GitService.Run(root, args, CancellationToken.None)).ExitCode);
+        await Git("init", "-q", "-b", "main");
+        await Git("config", "user.email", "t@example.invalid");
+        await Git("config", "user.name", "T");
+        File.WriteAllText(Path.Combine(root, "old \u017c.txt"), "1\n2\n3\n4\n5\n6\n");
+        File.WriteAllText(Path.Combine(root, "other.txt"), "a\nb\nc\n");
+        await Git("add", ".");
+        await Git("commit", "-q", "-m", "first");
+        await Git("mv", "old \u017c.txt", "new.txt");
+        File.AppendAllText(Path.Combine(root, "new.txt"), "7\n");
+        await Git("commit", "-q", "-am", "renamed");
+        File.WriteAllBytes(Path.Combine(root, "new.txt"), [0, 1, 2, 0]);
+        await Git("commit", "-q", "-am", "binary");
+        await Git("tag", "v1");
+
+        var log = await GitService.LogAsync(root, "new.txt");
+        Assert.Equal(["binary", "renamed", "first"], log.Select(c => c.Subject));
+        Assert.Equal(["new.txt", "new.txt", "old \u017c.txt"], log.Select(c => c.PathAtCommit));
+        Assert.Equal([null, new GitStat(1, 1, 0), new GitStat(1, 6, 0)], log.Select(c => c.Stat));
+        Assert.Contains(log[0].Refs, r => r.Name == "v1");
+        Assert.NotNull(log[0].CommitDate);
+    }
 }

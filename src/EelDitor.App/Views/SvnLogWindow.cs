@@ -19,9 +19,9 @@ public sealed class SvnLogWindow : Window
     private const int Page = 100;
     private readonly MainWindow _main;
     private readonly List<SvnRevision> _loaded = [];
-    private readonly ListBox _revisions = new() { Name = "SvnRevisions", Background = Brushes.Transparent, FontSize = 12 };
-    private readonly ListBox _files = new() { Name = "SvnFiles", Background = Brushes.Transparent, FontSize = 12 };
-    private readonly SelectableTextBlock _message = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(10, 6) };
+    private readonly ListBox _revisions = LogTable.TableList();
+    private readonly ListBox _files = LogTable.TableList();
+    private readonly SelectableTextBlock _message = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 8) };
     private readonly TextBlock _state = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     private readonly Button _more = new() { Content = Loc.T("Git.LogLoadMore"), FontSize = 12, Padding = new Thickness(12, 3), IsVisible = false };
     private readonly TextBox _path = new() { Name = "SvnPath", Width = 260, FontSize = 12, Watermark = Loc.T("Git.LogPath") };
@@ -38,6 +38,8 @@ public sealed class SvnLogWindow : Window
         _path.Text = path;
         Root = root;
         _main = main;
+        _revisions.Name = "SvnRevisions";
+        _files.Name = "SvnFiles";
         Title = Loc.T("Svn.LogTitle", Path.GetFileName(Path.TrimEndingDirectorySeparator(root)));
         this.Res(BackgroundProperty, "ChromeBrush");
         Width = 900;
@@ -48,23 +50,12 @@ public sealed class SvnLogWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         _state.Res(TextBlock.ForegroundProperty, "DimTextBrush");
 
-        _revisions.ItemTemplate = new FuncDataTemplate<SvnRevision?>((r, _) =>
-        {
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("70,130,130,*"), Background = Brushes.Transparent };
-            if (r is null) return row;
-            void Cell(string text, int column, bool dim)
-            {
-                var t = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 8, 0) };
-                if (dim) t.Res(TextBlock.ForegroundProperty, "DimTextBrush");
-                Grid.SetColumn(t, column);
-                row.Children.Add(t);
-            }
-            Cell("r" + r.Number, 0, true);
-            Cell(r.Date.LocalDateTime.ToString("yyyy-MM-dd HH:mm"), 1, true);
-            Cell(r.Author, 2, true);
-            Cell(r.Subject, 3, false);
-            return row;
-        });
+        // The table of git's log and of a file's history, in the same font and size.
+        var font = main.Editor.FontFamily;
+        double size = Math.Clamp(main.Settings.GitLogFontSize, GitLogWindow.MinTextSize, GitLogWindow.MaxTextSize);
+        string columns = LogTable.CommitColumns(font, size, withSize: false);
+        _revisions.ItemTemplate = new FuncDataTemplate<SvnRevision?>((r, _) => r is null ? null
+            : LogTable.Row(columns, LogTable.CommitCells(new GitCommit("r" + r.Number, r.Author, r.Date, r.Subject, ""), false, size, withSize: false)));
         _files.ItemTemplate = new FuncDataTemplate<SvnChange?>((c, _) =>
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Background = Brushes.Transparent };
@@ -75,11 +66,6 @@ public sealed class SvnLogWindow : Window
             if (c.CopiedFrom is { } from) row.Children.Add(new TextBlock { Text = $"← {from} (r{c.CopiedRevision})" }.Res(TextBlock.ForegroundProperty, "DimTextBrush"));
             return row;
         });
-        foreach (var list in new[] { _revisions, _files })
-            list.Styles.Add(new Avalonia.Styling.Style(x => Avalonia.Styling.Selectors.OfType<ListBoxItem>(x))
-            {
-                Setters = { new Avalonia.Styling.Setter(PaddingProperty, new Thickness(8, 2)), new Avalonia.Styling.Setter(MinHeightProperty, 22.0) },
-            });
         _revisions.SelectionChanged += (_, _) =>
         {
             var r = _revisions.SelectedItem as SvnRevision;
@@ -107,7 +93,9 @@ public sealed class SvnLogWindow : Window
             Grid.SetColumnSpan(c, span);
             body.Children.Add(c);
         }
-        Put(_revisions, 0, 0, 3);
+        Avalonia.Controls.Documents.TextElement.SetFontFamily(body, font);
+        Avalonia.Controls.Documents.TextElement.SetFontSize(body, size);
+        Put(LogTable.Section(_revisions, LogTable.Status(), LogTable.Header(columns, LogTable.CommitHeaders(Loc.T("Git.LogDate"), withSize: false))), 0, 0, 3);
         Put(new GridSplitter { ResizeDirection = GridResizeDirection.Rows }.Res(BackgroundProperty, "BorderSubtleBrush"), 1, 0, 3);
         Put(new ScrollViewer { Content = _message }, 2, 0);
         Put(new GridSplitter { ResizeDirection = GridResizeDirection.Columns }.Res(BackgroundProperty, "BorderSubtleBrush"), 2, 1);

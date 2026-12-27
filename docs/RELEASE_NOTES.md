@@ -17,12 +17,18 @@
 - **CHANGED:** Closing the document shown goes to the tab on its left (from the first tab: on its right). It was the document used last, which could be anywhere among the tabs.
 - **CHANGED:** Document tabs: a line separates the tabs from the document below; only the current tab is joined to it.
 - **CHANGED:** "Clone repository" and "Create git repository" stand out in the list of repositories.
+- **CHANGED:** An old version of a file opens as a read-only view named after the file and the commit, not as a new unsaved document in Open files. It goes away when another file is shown.
+- **CHANGED:** The history of a file has the same table as the Git log: a header, lines added and removed, branches and tags, and the same commands, also in a context menu. "File log…" opens the log at the chosen commit. The SVN log looks the same too.
+- **CHANGED:** The word diff's toolbar icon shows a removed and an added word and is amber, so it differs from the icons of the two comparisons.
 - **FIXED:** A table from Word with a bold first row and an empty cell in it (such as the corner) could not be pasted: nothing happened.
 - **FIXED:** Pasting a table with merged cells moved the cells after them to the wrong columns.
 - **FIXED:** A cell with several lines, copied from Excel or Word, was split into several rows when pasted into a CSV file.
 - **FIXED:** A link pasted from Word whose address has brackets was not a link.
 - **FIXED:** Code and quotes inside a table cell or a list item pasted from Word showed their Markdown signs.
 - **FIXED:** A right click on a file in the Git tab while the window did not have the focus showed the menu and closed it at once.
+- **FIXED:** The file history at the bottom stayed the history of the first file when another one was shown. It now follows the file.
+- **FIXED:** Bold, headings and moving table rows changed the text in the read-only Cyrillic view.
+- **FIXED:** The toolbar said only "Line breaks:" in every window; the label is again "Line breaks at edit:" and gets shorter only where the toolbar has no room.
 
 ## 1.4.0
 

@@ -330,12 +330,15 @@ public partial class MainWindow
         string? path = doc.FilePath;
         if (path is null || saveAs)
         {
-            var start = doc.DirectoryPath is { Length: > 0 } dir ? await StorageProvider.TryGetFolderFromPathAsync(dir) : null;
+            string? folder = doc.Version is { } old ? Path.GetDirectoryName(old.FullPath) : doc.DirectoryPath;
+            var start = folder is { Length: > 0 } dir ? await StorageProvider.TryGetFolderFromPathAsync(dir) : null;
             bool newMarkdown = doc.IsUntitled && doc.RevisionPath is null && doc.IsMarkdown;
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = Loc.T("Menu.File.SaveAs"),
-                SuggestedFileName = newMarkdown ? doc.FileName + ".md" : doc.FileName,
+                SuggestedFileName = newMarkdown ? doc.FileName + ".md"
+                    : doc.Version is { } v ? $"{Path.GetFileNameWithoutExtension(v.FullPath)} ({v.Commit.ShortHash}){Path.GetExtension(v.FullPath)}"
+                    : doc.FileName,
                 FileTypeChoices = newMarkdown
                     ? [new FilePickerFileType("Markdown") { Patterns = ["*.md", "*.markdown"] },
                         new FilePickerFileType(Loc.T("Syntax.PlainText")) { Patterns = ["*.txt"] }, FilePickerFileTypes.All]
@@ -346,7 +349,7 @@ public partial class MainWindow
             path = file?.TryGetLocalPath();
             if (path is null) return false;
         }
-        return await SaveToAsync(doc, path);
+        return doc.Version is null ? await SaveToAsync(doc, path) : await SaveVersionAsAsync(doc, path);
     }
 
     /// <summary>
@@ -926,7 +929,7 @@ public partial class MainWindow
 
     private void ConvertEol(EolKind target)
     {
-        if (_active is null) return;
+        if (_active is null || RefusedInOldVersion()) return;
         var doc = _active.Document;
         string text = doc.Text;
         string converted = EolConverter.Convert(text, target);
@@ -941,7 +944,7 @@ public partial class MainWindow
 
     private void ConvertEncoding(TextEncoding target)
     {
-        if (_active is null || _active.Encoding == target) return;
+        if (_active is null || _active.Encoding == target || RefusedInOldVersion()) return;
         _active.Encoding = target;
         _active.MetadataDirty = true;
         _active.IsLossyDecode = false;

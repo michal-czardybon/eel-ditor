@@ -7,17 +7,27 @@ namespace EelDitor.App.Documents;
 
 public enum DiskState { Normal, ChangedOnDisk, Deleted }
 
+/// <summary>A file as it was in a commit: <paramref name="FullPath"/> is the file's path now (its name in the commit may differ).</summary>
+internal sealed record OldVersion(string Root, Core.Git.GitCommit Commit, string FullPath);
+
 /// <summary>One open file (or untitled buffer) with everything needed to save it back byte-exactly.</summary>
 public sealed partial class EditorDocument : ObservableObject
 {
     private static int _untitledCounter;
 
     /// <param name="untitledNumber">An untitled document restored from a backup keeps its number ("Untitled 3").</param>
-    public EditorDocument(TextDocument document, string? filePath, int? untitledNumber = null)
+    /// <param name="version">An old version of a file, to look at (<see cref="Version"/>); it has no file and no number.</param>
+    internal EditorDocument(TextDocument document, OldVersion version) : this(document, null, 0, version) { }
+
+    public EditorDocument(TextDocument document, string? filePath, int? untitledNumber = null) : this(document, filePath, untitledNumber, null) { }
+
+    private EditorDocument(TextDocument document, string? filePath, int? untitledNumber, OldVersion? version)
     {
+        Version = version;
+        if (version is not null) { Temporary = true; RevisionPath = version.Commit.PathAtCommit; }
         Document = document;
         _filePath = filePath is null ? null : Path.GetFullPath(filePath);
-        if (filePath is null)
+        if (filePath is null && version is null)
         {
             UntitledNumber = untitledNumber is > 0 and int n ? n : ++_untitledCounter;
             if (UntitledNumber > _untitledCounter) _untitledCounter = UntitledNumber;
@@ -64,7 +74,13 @@ public sealed partial class EditorDocument : ObservableObject
 
     public bool IsUntitled => FilePath is null;
 
-    public string FileName => FilePath is null ? Loc.T("Doc.Untitled", UntitledNumber) : Path.GetFileName(FilePath);
+    /// <summary>
+    /// Set for an old version of a file, shown from its history or the log: read-only and <see cref="Temporary"/>, so it is
+    /// not in Open files and goes when another document is shown.
+    /// </summary>
+    internal OldVersion? Version { get; }
+
+    public string FileName => Version is { } old ? $"{Path.GetFileName(old.FullPath)} ({old.Commit.ShortHash})" : FilePath is null ? Loc.T("Doc.Untitled", UntitledNumber) : Path.GetFileName(FilePath);
 
     public string DirectoryPath => FilePath is null ? "" : Path.GetDirectoryName(FilePath) ?? "";
 

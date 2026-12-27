@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using EelDitor.App.Services;
 using EelDitor.Core.Git;
+using static EelDitor.App.Views.LogTable;
 
 namespace EelDitor.App.Views;
 
@@ -114,13 +115,10 @@ internal sealed class GitLogWindow : Window
         ToolTip.SetTip(_commits, Loc.T("Git.LogCompareTip"));
 
         _commitHeader = Header(_commitColumns,
-            "", Loc.T("Git.LogHash"), DateHeader, Loc.T("Git.LogAuthor"), Loc.T("Git.LogChanges"), Loc.T("Git.LogSubject"));
+            ["", .. CommitHeaders(DateHeader(_commitDate), withSize: true)]);
         // The date column switches between the author's date and the commit's (TortoiseGit has both).
         _dateHeader = (TextBlock)_commitHeader.Children[2];
-        _dateHeader.Cursor = new Cursor(StandardCursorType.Hand);
-        _dateHeader.Background = Brushes.Transparent;
-        ToolTip.SetTip(_dateHeader, Loc.T("Git.LogDateTip"));
-        _dateHeader.PointerPressed += (_, e) => { ShowCommitDate = !ShowCommitDate; e.Handled = true; };
+        MakeDateSwitch(_dateHeader, () => ShowCommitDate = !ShowCommitDate);
         var top = Section(_commits, _commitStatus, _commitHeader);
         DockPanel.SetDock(_loadMore, Dock.Bottom);
         top.Children.Insert(0, _loadMore);
@@ -209,10 +207,8 @@ internal sealed class GitLogWindow : Window
     /// <summary>Column widths for the font and its size: hash, date, author and size as wide as their text.</summary>
     private void ComputeColumns()
     {
-        double ch = CharWidth(_font, _textSize);
-        string Cols(params int[] chars) => string.Join(",", chars.Select(c => ((int)Math.Ceiling(c * ch + 10)).ToString())) + ",*";
-        _textColumns = Cols(8, 16, 18, 13);
-        _fileColumns = Cols(14, 11);
+        _textColumns = LogTable.CommitColumns(_font, _textSize, withSize: true);
+        _fileColumns = Columns(_font, _textSize, 14, 11);
     }
 
     internal double TextSize => _textSize;
@@ -228,7 +224,7 @@ internal sealed class GitLogWindow : Window
         UpdateCommitColumns();
         _fileHeader.ColumnDefinitions = new ColumnDefinitions(_fileColumns);
         foreach (var chip in _fields.GetLogicalDescendants().OfType<TextBlock>().Where(t => t.Classes.Contains("chip")))
-            chip.FontSize = ChipSize;
+            chip.FontSize = ChipSize(_textSize);
         RebuildRows();
         if (_settings is { } settings)
         {
@@ -236,10 +232,6 @@ internal sealed class GitLogWindow : Window
             SettingsStore.Save(settings);
         }
     }
-
-    private double ChipSize => _textSize - 1.5;
-
-    private string DateHeader => Loc.T(_commitDate ? "Git.LogCommitDate" : "Git.LogAuthorDate") + " ⇄";
 
     /// <summary>The date column shows the commit's date (when it was made in this form) instead of the author's.</summary>
     internal bool ShowCommitDate
@@ -249,7 +241,7 @@ internal sealed class GitLogWindow : Window
         {
             if (_commitDate == value) return;
             _commitDate = value;
-            _dateHeader.Text = DateHeader;
+            _dateHeader.Text = DateHeader(_commitDate);
             RebuildRows();
             if (_settings is { } settings)
             {
@@ -669,7 +661,7 @@ internal sealed class GitLogWindow : Window
             if (choice is null) return null;
             var text = new TextBlock { Text = choice.Text, VerticalAlignment = VerticalAlignment.Center };
             if (!choice.Current) return text;
-            var head = Chips([new GitRef("HEAD", GitRefKind.Head)], wrap: false);
+            var head = Chips([new GitRef("HEAD", GitRefKind.Head)], ChipSize(_textSize), wrap: false);
             head.Margin = new Thickness(8, 0, 0, 0);
             var row = new StackPanel { Orientation = Orientation.Horizontal, Children = { text, head } };
             ToolTip.SetTip(row, Loc.T("Git.LogBranchCurrent"));
@@ -903,7 +895,7 @@ internal sealed class GitLogWindow : Window
         if (d.Parents.Count > 0)
             fields.Add(Field(Loc.T("Git.LogParents"), Value(string.Join(", ", d.Parents.Select(p => p.Length > 8 ? p[..8] : p)), "IconAmberBrush")));
         if (commit.Refs.Count > 0)
-            fields.Add(new(Loc.T("Git.LogRefs"), Chips(commit.Refs, wrap: true), string.Join(", ", commit.Refs.Select(r => r.Name))));
+            fields.Add(new(Loc.T("Git.LogRefs"), Chips(commit.Refs, ChipSize(_textSize), wrap: true), string.Join(", ", commit.Refs.Select(r => r.Name))));
         fields.Add(Field(Loc.T("Git.LogAuthor"), Value($"{d.Author} <{d.AuthorEmail}>")));
         fields.Add(Field(Loc.T("Git.LogDate"), Value(d.AuthorDate.LocalDateTime.ToString(time))));
         if (d.Committer != d.Author || Math.Abs((d.CommitDate - d.AuthorDate).TotalMinutes) > 1)
@@ -940,39 +932,9 @@ internal sealed class GitLogWindow : Window
         _shownDetails = string.Concat(fields.Select(f => $"{f.Label}: {f.Text}\n")) + (fields.Count > 0 ? "\n" : "") + message;
     }
 
-    private Grid CommitRow(GitCommit commit)
-    {
-        var subject = Cell(commit.Subject);
-        Control subjectCell = subject;
-        if (commit.Refs.Count > 0)
-        {
-            var chips = Chips(commit.Refs, wrap: false);
-            DockPanel.SetDock(chips, Dock.Left);
-            subjectCell = new DockPanel { Children = { chips, subject } };
-        }
-        var stat = commit.Stat is { } s ? StatCell(s) : new StackPanel();
-        var graph = new GitGraphCell { Row = _graphRows.GetValueOrDefault(commit.Hash), IsVisible = ShowGraph };
-        return Row(_commitColumns,
-            graph,
-            Cell(commit.ShortHash, "IconAmberBrush"),
-            Cell((_commitDate ? commit.CommitDate ?? commit.Date : commit.Date).LocalDateTime.ToString("yyyy-MM-dd HH:mm"), "DimTextBrush"),
-            Cell(commit.Author),
-            stat,
-            subjectCell);
-    }
+    private Grid CommitRow(GitCommit commit) => Row(_commitColumns,
+        [new GitGraphCell { Row = _graphRows.GetValueOrDefault(commit.Hash), IsVisible = ShowGraph }, .. CommitCells(commit, _commitDate, _textSize, withSize: true)]);
 
-    /// <summary>"+12 -3": lines added in green, removed in red; the number of files in the tooltip.</summary>
-    private static StackPanel StatCell(GitStat stat)
-    {
-        var panel = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Children = { Cell("+" + stat.Insertions, "GitAddedBrush"), Cell(" -" + stat.Deletions, "GitDeletedBrush") },
-        };
-        foreach (var child in panel.Children.OfType<TextBlock>()) ToolTip.SetTip(child, null);
-        ToolTip.SetTip(panel, Loc.T("Git.LogStatTip", stat.Files, stat.Insertions, stat.Deletions));
-        return panel;
-    }
 
     /// <summary>A file's lines added and removed, like the commit's size; "binary" when git counts none.</summary>
     private static Control LinesCell(GitCommitFile file)
@@ -990,35 +952,6 @@ internal sealed class GitLogWindow : Window
         return file.Binary ? Cell(Loc.T("Git.LogBinary"), "DimTextBrush") : new StackPanel();
     }
 
-    /// <summary>Branches and tags as small framed labels: HEAD blue, local branches green, remote violet, tags amber.</summary>
-    private Panel Chips(IReadOnlyList<GitRef> refs, bool wrap)
-    {
-        Panel panel = wrap ? new WrapPanel() : new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var r in refs)
-        {
-            string brush = r.Kind switch
-            {
-                GitRefKind.Head => "AccentTextBrush",
-                GitRefKind.Branch => "GitAddedBrush",
-                GitRefKind.Remote => "IconVioletBrush",
-                GitRefKind.Tag => "IconAmberBrush",
-                _ => "DimTextBrush",
-            };
-            var text = new TextBlock { Text = r.Name, FontSize = ChipSize, VerticalAlignment = VerticalAlignment.Center, Classes = { "chip" } }
-                .Res(TextBlock.ForegroundProperty, brush);
-            panel.Children.Add(new Border
-            {
-                Child = text,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(3),
-                Padding = new Thickness(4, 0),
-                Margin = new Thickness(0, 0, 5, wrap ? 2 : 0),
-                VerticalAlignment = VerticalAlignment.Center,
-            }.Res(Border.BorderBrushProperty, brush));
-        }
-        return panel;
-    }
-
     private static string StatusBrush(string status) => status[0] switch
     {
         'A' => "GitAddedBrush",
@@ -1026,72 +959,11 @@ internal sealed class GitLogWindow : Window
         _ => "GitModifiedBrush",
     };
 
-    /// <summary>The width of one character of the (monospace) font, for columns as wide as their text.</summary>
-    private static double CharWidth(FontFamily font, double size)
-    {
-        try
-        {
-            var text = new FormattedText("0123456789", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                new Typeface(font), size, null);
-            return text.Width > 0 ? text.Width / 10 : size * 0.6;
-        }
-        catch (Exception) { return size * 0.6; }
-    }
-
     private static string FileStatus(string status) => status[0] switch
     {
         'A' or 'D' or 'M' or 'R' => Loc.T(GitService.StatusKey(status[..1])),
         _ => status,
     };
-
-    private static ListBox TableList()
-    {
-        var list = new ListBox();
-        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
-        list.Styles.Add(new Style(x => x.OfType<ListBoxItem>())
-        {
-            Setters = { new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch),
-                new Setter(PaddingProperty, new Thickness(8, 3)) },
-        });
-        return list;
-    }
-
-    private static DockPanel Section(ListBox list, TextBlock status, Grid header)
-    {
-        var bar = new Border { Child = header, Padding = new Thickness(8, 5) }.Res(BackgroundProperty, "PanelBrush");
-        DockPanel.SetDock(bar, Dock.Top);
-        DockPanel.SetDock(status, Dock.Top);
-        return new DockPanel { Children = { bar, status, list } };
-    }
-
-    private static Grid Row(string columns, params Control[] cells)
-    {
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions(columns) };
-        for (int i = 0; i < cells.Length; i++)
-        {
-            cells[i].Margin = new Thickness(0, 0, 8, 0);
-            Grid.SetColumn(cells[i], i);
-            row.Children.Add(cells[i]);
-        }
-        return row;
-    }
-
-    private static Grid Header(string columns, params string[] names) =>
-        Row(columns, [.. names.Select(name =>
-        {
-            var cell = Cell(name);
-            cell.FontWeight = FontWeight.SemiBold;
-            ToolTip.SetTip(cell, null);
-            return cell;
-        })]);
-
-    /// <summary>A table cell: one line, cut with an ellipsis (the whole text in its tooltip), optionally coloured.</summary>
-    private static TextBlock Cell(string text, string? brush = null)
-    {
-        var cell = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis };
-        ToolTip.SetTip(cell, text);
-        return brush is null ? cell : cell.Res(TextBlock.ForegroundProperty, brush);
-    }
 
     /// <summary>A value in the details: selectable (a hash can be copied), wrapped.</summary>
     private static SelectableTextBlock Value(string text, string? brush = null)
@@ -1100,12 +972,4 @@ internal sealed class GitLogWindow : Window
         return brush is null ? value : value.Res(TextBlock.ForegroundProperty, brush);
     }
 
-    private static TextBlock Status() => new TextBlock { IsVisible = false, Margin = new Thickness(8), TextWrapping = TextWrapping.Wrap }
-        .Res(TextBlock.ForegroundProperty, "DimTextBrush");
-
-    private static void SetStatus(TextBlock control, string? message)
-    {
-        control.Text = message;
-        control.IsVisible = message is not null;
-    }
 }

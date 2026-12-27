@@ -112,6 +112,7 @@ public partial class MainWindow
         EditorGrid.RowDefinitions[Grid.GetRow(ResultsHost)].Height =
             visible ? new Avalonia.Controls.GridLength(220) : new Avalonia.Controls.GridLength(0);
         RefreshCommandStates();
+        FollowHistory(); // another file may have been shown while it was hidden
     }
 
     /// <summary>Escape in the bottom panel (search results, a file's history) closes it, as in the find bar.</summary>
@@ -122,6 +123,9 @@ public partial class MainWindow
         FocusEditor();
         e.Handled = true;
     };
+
+    /// <summary>The bottom panel as shown now; null while it is hidden (tests).</summary>
+    internal Avalonia.Controls.Control? BottomPanel => ResultsHost.IsVisible ? ResultsHost.Child : null;
 
     private void ToggleResults() => SetResultsVisible(!ResultsHost.IsVisible);
 
@@ -479,7 +483,7 @@ public partial class MainWindow
     }
 
     /// <summary>Text that can be changed: not a file shown as bytes, not one shown in Cyrillic (its view is read-only).</summary>
-    private static bool CanReplaceIn(EditorDocument doc) => !doc.IsHex && doc.CyrillicView is null;
+    private static bool CanReplaceIn(EditorDocument doc) => !doc.IsHex && doc.CyrillicView is null && doc.Version is null;
 
     /// <summary>
     /// Replaces in the open documents that can be changed, after the same preview as in files: most of them are out of

@@ -105,6 +105,10 @@ public partial class MainWindow : Window
         {
             if (e.Source is Avalonia.StyledElement { DataContext: EditorDocument { ConfidentialHidden: true } doc } && ReferenceEquals(doc, _active))
                 RevealConfidential(doc);
+            // The file marked while an old version of it is shown: a click goes back to the file.
+            else if (_active?.Version is not null && e.Source is Visual { DataContext: EditorDocument { IsClosed: false } file } row
+                     && ReferenceEquals(file, FilesTree.SelectedItem) && row.FindAncestorOfType<Button>(includeSelf: true) is null)
+                Activate(file);
         });
         FilesTree.ContainerPrepared += OnTreeContainerPrepared;
         _files.GroupsRebuilt += (_, _) => SyncTreeSelection();
@@ -521,10 +525,11 @@ public partial class MainWindow : Window
             UpdateTitle();
             UpdateStatus();
             UpdateInfoBar();
+            FollowHistory();
             return;
         }
 
-        Editor.IsReadOnly = false;
+        Editor.IsReadOnly = doc.Version is not null;
         Editor.Document = doc.Document;
         ApplySyntax(doc);
         ApplyCyrillicView(doc);
@@ -551,6 +556,7 @@ public partial class MainWindow : Window
         UpdateConfidentialCover();
         if (!doc.IsHex && !RestoreView(doc)) RestoreScroll(doc, attempts: 4);
         if (BlameOn && !doc.IsHex) RefreshBlameAsync().Watch();
+        FollowHistory();
     }
 
     /// <summary>The background measuring of line heights has ended (tests).</summary>
@@ -641,7 +647,7 @@ public partial class MainWindow : Window
     {
         if (_active is not { } doc) return;
         doc.CyrillicView = id;
-        Editor.IsReadOnly = false;
+        Editor.IsReadOnly = doc.Version is not null;
         _cyrillicView?.Dispose();
         _cyrillicView = null;
         _markdown?.Dispose();
@@ -918,7 +924,9 @@ public partial class MainWindow : Window
     private void SyncTreeSelection()
     {
         _syncingTree = true;
-        try { FilesTree.SelectedItem = _active is { Temporary: false } listed ? listed : null; } // a temporary one is not listed
+        // A temporary one is not listed; for an old version the file it is a version of is marked, when it is open.
+        var shown = _active?.Version is { } old ? _files.FindByPath(old.FullPath) : _active;
+        try { FilesTree.SelectedItem = shown is { Temporary: false } listed ? listed : null; }
         finally { _syncingTree = false; }
     }
 
@@ -1181,7 +1189,15 @@ public partial class MainWindow : Window
             InfoBarButtons.Children.Add(b);
         }
 
-        if (d.DiskState == DiskState.ChangedOnDisk)
+        if (d.Version is { } old)
+        {
+            var commit = old.Commit;
+            InfoBarText.Text = Loc.T("Info.OldVersion", commit.ShortHash, commit.Date.LocalDateTime.ToString("yyyy-MM-dd HH:mm"), commit.Subject);
+            if (_files.FindByPath(old.FullPath) is not null || File.Exists(old.FullPath))
+                Button(Loc.T("Git.LogCompareWorking"), () => CompareVersionWithCurrentAsync(old).Watch());
+            Button(Loc.T("Button.Close"), () => CloseByUser(d));
+        }
+        else if (d.DiskState == DiskState.ChangedOnDisk)
         {
             // Whether a merge is simple or ends in conflicts is said before the button is pressed.
             bool mergeable = CanMerge(d);
