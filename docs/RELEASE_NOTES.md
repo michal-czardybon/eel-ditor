@@ -8,6 +8,7 @@
 - **CHANGED:** The badge of a folder's or solution's window also says whether it is in a git or an SVN repository, e.g. "Folder mode (SVN)".
 - **CHANGED:** Document tabs: a line separates the tabs from the document below; only the current tab is joined to it.
 - **CHANGED:** "Clone repository" and "Create git repository" stand out in the list of repositories.
+- **FIXED:** A table from Word with a bold first row and an empty cell in it (such as the corner) could not be pasted: nothing happened.
 - **FIXED:** A right click on a file in the Git tab while the window did not have the focus showed the menu and closed it at once.
 
 ## 1.4.0

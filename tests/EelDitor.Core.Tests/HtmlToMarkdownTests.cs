@@ -92,6 +92,16 @@ public class HtmlToMarkdownTests
         Assert.Equal(markdown, HtmlToMarkdown.Convert(InWord(body)));
 
     [Fact]
+    public void ABoldHeaderRowWithAnEmptyCorner_IsTheHeader()
+    {
+        // As Word writes it: the paste failed on the empty cell and nothing happened (user's report).
+        const string html = "<html xmlns:w=\"urn:schemas-microsoft-com:office:word\"><body><table>"
+            + "<tr><td><p class=MsoNormal><b><o:p>&nbsp;</o:p></b></p></td><td><p class=MsoNormal><b>polski</b></p></td><td></td></tr>"
+            + "<tr><td><p class=MsoNormal>1</p></td><td><p class=MsoNormal>stół</p></td><td><p class=MsoNormal>x</p></td></tr></table></body></html>";
+        Assert.Equal("|  | polski |  |\n|---|---|---|\n| 1 | stół | x |", HtmlToMarkdown.Convert(html).Trim());
+    }
+
+    [Fact]
     public void AHeaderRowPartlyBold_IsNotUnbolded()
     {
         // The outer stars of "**Imię** i **nazwisko**" taken off left "Imię** i **nazwisko" in the header.

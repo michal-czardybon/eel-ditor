@@ -261,7 +261,8 @@ public static partial class HtmlToMarkdown
     private static bool IsAllBold(string text) => text.Split('\n').All(l => l.Length > 4 && l.StartsWith("**", StringComparison.Ordinal)
         && l.EndsWith("**", StringComparison.Ordinal) && !l[2..^2].Contains("**", StringComparison.Ordinal));
 
-    private static string Unbold(string text) => string.Join("\n", text.Split('\n').Select(l => l[2..^2]));
+    /// <summary>The text of a header's cell without its stars; an empty one (the corner of a table) has none.</summary>
+    private static string Unbold(string text) => text.Length == 0 ? "" : string.Join("\n", text.Split('\n').Select(l => l[2..^2]));
 
     private static string Row(List<string> cells, int columns)
     {
