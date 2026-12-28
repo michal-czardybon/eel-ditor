@@ -21,6 +21,7 @@ public static class Loc
         ("en", "English"),
         ("isv", "Medžuslovjansky"),
         ("isv-Cyrl", "Меджусловјанскы"),
+        ("neolatino", "Neolatino"), // it has no ISO code
     ];
 
     /// <summary>Polish for a Polish system, English otherwise.</summary>

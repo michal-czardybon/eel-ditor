@@ -66,6 +66,19 @@ public class LocalizationTests
     }
 
     [Fact]
+    public void Neolatino_CommandsAreInfinitives()
+    {
+        // The course: the infinitive is used in computer programs ("Editare: Edit").
+        var neo = Read("neolatino");
+        Assert.Equal("Annullare", neo["Button.Cancel"]);
+        Assert.Equal("Salvare", neo["Menu.File.Save"]);
+        Assert.Equal("Desfàcere", neo["Menu.Edit.Undo"]);
+        Assert.Equal("Substituire toto", neo["Find.ReplaceAll"]);
+        foreach (var key in neo.Keys.Where(k => k.StartsWith("Button.") && k is not ("Button.Ok" or "Button.DontSave")))
+            Assert.Matches(@"^\p{Lu}\p{L}*re$", neo[key]);
+    }
+
+    [Fact]
     public void Polish_ButtonsAreImperatives()
     {
         var pl = Read("pl");

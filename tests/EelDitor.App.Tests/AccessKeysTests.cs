@@ -95,7 +95,7 @@ public class AccessKeysTests
         string before = Loc.Language;
         try
         {
-            foreach (string language in new[] { "pl", "en", "isv" })
+            foreach (string language in new[] { "pl", "en", "isv", "neolatino" })
             {
                 Loc.Load(language);
                 var w = Open(new AppSettings { Language = language });
@@ -161,7 +161,7 @@ public class AccessKeysTests
         string before = Loc.Language;
         try
         {
-            foreach (string language in new[] { "en", "pl", "isv", "isv-Cyrl" })
+            foreach (string language in new[] { "en", "pl", "isv", "isv-Cyrl", "neolatino" })
             {
                 Loc.Load(language);
                 var w = Open(new AppSettings { Language = language });

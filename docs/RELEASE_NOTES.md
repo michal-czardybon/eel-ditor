@@ -1,5 +1,9 @@
 # Release notes
 
+## Unreleased
+
+- **NEW:** The interface in Neolatino, the common language of the Romance family (Settings → Preferences).
+
 ## 1.6.0
 
 - **NEW:** The font size of the history of a file: Ctrl+wheel, Ctrl+plus/minus/0 while the keyboard is in it, or A− and A+. It is common to the history and the Git log.

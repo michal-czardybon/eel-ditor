@@ -1323,7 +1323,7 @@ diff-friendly mode.
   delete, move, comment, case, trim, indentation) are off in a read-only document: AvaloniaEdit's read-only mode stops
   typing only, not changes made through the document.
 - Shift+Insert / Ctrl+Insert work as paste/copy.
-- **All UI text goes through `Loc`** (`Lang/<code>.json`: `pl`, `en`, `isv`, `isv-Cyrl`). Missing keys fall back to English,
+- **All UI text goes through `Loc`** (`Lang/<code>.json`: `pl`, `en`, `isv`, `isv-Cyrl`, `neolatino`). Missing keys fall back to English,
   then Polish. A test checks that keys and `{0}` placeholders match Polish. Interslavic notes are in `Lang/isv-notes.md`.
   `isv-Cyrl.json` is generated from `isv.json` (`py tools/make_isv_cyrl.py`; official Cyrillic alphabet, git terms, key
   names and Markdown syntax stay Latin): edit `isv.json` only, then regenerate.
@@ -1335,6 +1335,12 @@ diff-friendly mode.
   never infinitives (infinitive only in yes/no questions); *Kopijuj* (dictionary *kopijovati*, not *kopiruj*); *Izsěči* for Cut; *iz diska*
   (from the disk, not *s diska*); *vo vsih* before *vs-*; verbal nouns of the imperfective for ongoing actions
   (*pisanje, vstavjanje, odstranjanje*); strikethrough is *izčrknuty* (a dictionary word; *prěčrknuty* does not exist).
+  Neolatino (the pan-Romance language of Vía Neolatina; no ISO code, so the code is `neolatino`): commands are
+  **infinitives** (*Salvare*, *Annullare*), as its course prescribes for programs, unlike Polish and Interslavic. Words
+  come from the Grande Dictionario Neolatino; a missing word is built by the user's rule: the Italian or the Spanish
+  word, whichever is closer to Latin, else a compromise, with Portuguese, French and Romanian deciding a tie. The
+  dictionary, the grammar and the built words are in the neolatino-translator skill, `NeolatinoCheckTests` runs its
+  `neo.py check` (accepted names in `tools/neolatino-allow.txt`), notes in `Lang/neolatino-notes.md`.
   Labels are short; explanations (including Markdown syntax such as `==text==`) go into tooltips, never into the label.
   Buttons on info bars are a word or two ("Reload", "Hide"). Info bars are for things that need a decision (file
   changed on disk, mixed EOL, lossy decoding), not for styles the user may well want (long lines).
