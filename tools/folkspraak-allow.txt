@@ -1,0 +1,15 @@
+# Accepted words of `folk.py check` (folkspraak-translator skill) for Lang/folkspraak.json (FolkspraakCheckTests).
+# Only names, technical terms, keys and letters. A mistake is fixed in the translation; a word that was built goes to
+# reference/supplement.md of the skill, with its reason.
+
+# Names
+chrome chromium ditor edge eel excel explorer gaj github gitlab google java javascript mac markdown mermaid microsoft
+python rust studio subversion teams tortoisesvn typescript unicode unix visual vuk windows
+# Git and SVN
+amend annotated base blame checkout cherry client command detached diff fast fetch force forward git hard hash head issue issues
+line mixed offset pick pull push rebase remote remotes revert soft stage stash stashes svn sync tools trunk unstage update upstream
+# Keys, formats, units, syntax and examples
+ad alt arrow be bytes cr css csv ctrl dateformat dingbats ef emoji enter esc fh hex html id lf mb minus nj order path pdf plus px
+right sel shift sql tsv utf wysiwyg xml
+# Letters of the alphabet tooltips
+dž ja je ju lj è ë ć č đ ę ě š šč ų ž ȯ ʹ ʺ ʼ г дж и ъ ы ь ђ є і ї ј љ њ ћ џ ґ

@@ -1323,7 +1323,7 @@ diff-friendly mode.
   delete, move, comment, case, trim, indentation) are off in a read-only document: AvaloniaEdit's read-only mode stops
   typing only, not changes made through the document.
 - Shift+Insert / Ctrl+Insert work as paste/copy.
-- **All UI text goes through `Loc`** (`Lang/<code>.json`: `pl`, `en`, `isv`, `isv-Cyrl`, `neolatino`). Missing keys fall back to English,
+- **All UI text goes through `Loc`** (`Lang/<code>.json`: `pl`, `en`, `isv`, `isv-Cyrl`, `neolatino`, `folkspraak`). Missing keys fall back to English,
   then Polish. A test checks that keys and `{0}` placeholders match Polish. Interslavic notes are in `Lang/isv-notes.md`.
   `isv-Cyrl.json` is generated from `isv.json` (`py tools/make_isv_cyrl.py`; official Cyrillic alphabet, git terms, key
   names and Markdown syntax stay Latin): edit `isv.json` only, then regenerate.
@@ -1341,6 +1341,12 @@ diff-friendly mode.
   word, whichever is closer to Latin, else a compromise, with Portuguese, French and Romanian deciding a tie. The
   dictionary, the grammar and the built words are in the neolatino-translator skill, `NeolatinoCheckTests` runs its
   `neo.py check` (accepted names in `tools/neolatino-allow.txt`), notes in `Lang/neolatino-notes.md`.
+  Folkspraak (the pan-Germanic language; it has neither an ISO code nor an official standard): commands are infinitives
+  too, after their object (*Linie eliminere*). Words come from the Folkspraak column of the same dictionary; a missing
+  word is chosen by a vote between German, Norwegian and Dutch, ties go to German (user's rule), and a word that is
+  clearer to Dutch and Norwegian readers is preferred when Germans lose little. The user's choices: *feler* (not
+  *falt*), *und*, *oder* (not *and*, *or*: too English). Same arrangement: folkspraak-translator skill,
+  `FolkspraakCheckTests` with `folk.py check`, `tools/folkspraak-allow.txt`, `Lang/folkspraak-notes.md`.
   Labels are short; explanations (including Markdown syntax such as `==text==`) go into tooltips, never into the label.
   Buttons on info bars are a word or two ("Reload", "Hide"). Info bars are for things that need a decision (file
   changed on disk, mixed EOL, lossy decoding), not for styles the user may well want (long lines).

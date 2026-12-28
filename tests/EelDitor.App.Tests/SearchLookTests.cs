@@ -331,6 +331,7 @@ public class SearchLookTests
     [InlineData("en")]
     [InlineData("isv")]
     [InlineData("neolatino")]
+    [InlineData("folkspraak")]
     public void TheFilesWindow_ShowsItsChoicesWhole_AndItsMessageUnderTheButtons(string language)
     {
         string before = Loc.Language;

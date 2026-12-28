@@ -7,7 +7,7 @@ decision is made or changed, add it there with the reason.
 ## Working rules
 - The user writes in Polish; answer in Polish. Code, comments, commit messages and docs are in English.
 - Do not commit unless asked. Do not push.
-- All UI text goes through `Loc`; add new keys to `src/EelDitor.App/Lang/pl.json`, `en.json`, `isv.json` (use the isv-translator skill) and `neolatino.json` (neolatino-translator skill).
+- All UI text goes through `Loc`; add new keys to `src/EelDitor.App/Lang/pl.json`, `en.json`, `isv.json` (use the isv-translator skill), `neolatino.json` (neolatino-translator skill) and `folkspraak.json` (folkspraak-translator skill).
 - Every bug fix gets a regression test.
 
 ## Build and test

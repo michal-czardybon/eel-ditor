@@ -79,6 +79,21 @@ public class LocalizationTests
     }
 
     [Fact]
+    public void Folkspraak_CommandsAreInfinitives_AndTheWordsChosenByTheUserStay()
+    {
+        var folk = Read("folkspraak");
+        Assert.Equal("Avbreke", folk["Button.Cancel"]);
+        Assert.Equal("Beware", folk["Menu.File.Save"]);
+        Assert.Equal("Annullere", folk["Menu.Edit.Undo"]);
+        Assert.Equal("All ersette", folk["Find.ReplaceAll"]);
+        foreach (var key in folk.Keys.Where(k => k.StartsWith("Button.") && k is not ("Button.Ok" or "Button.DontSave")))
+            Assert.Matches(@"^\p{Lu}\p{L}*e$", folk[key]);
+        foreach (var (key, text) in folk)
+            // feler, not falt; und, not ond (Norwegian: evil) or and; melding, not bereht.
+            Assert.False(Regex.IsMatch(text, @"\b(falt|ond|and|or|bereht)\b", RegexOptions.IgnoreCase), $"{key}: {text}");
+    }
+
+    [Fact]
     public void Polish_ButtonsAreImperatives()
     {
         var pl = Read("pl");

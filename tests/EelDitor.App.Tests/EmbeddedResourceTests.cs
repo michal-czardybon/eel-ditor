@@ -15,7 +15,7 @@ public class EmbeddedResourceTests
         foreach (var name in new[]
                  {
                      "EelDitor.App.Lang.pl.json", "EelDitor.App.Lang.en.json", "EelDitor.App.Lang.isv.json", "EelDitor.App.Lang.isv-Cyrl.json",
-                     "EelDitor.App.Lang.neolatino.json",
+                     "EelDitor.App.Lang.neolatino.json", "EelDitor.App.Lang.folkspraak.json",
                      "EelDitor.App.Syntax.avcode.tmLanguage.json", "EelDitor.App.Assets.unicode-names.txt",
                  })
             Assert.Contains(name, names);

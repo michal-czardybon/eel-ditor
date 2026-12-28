@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **NEW:** The interface in Neolatino, the common language of the Romance family (Settings → Preferences).
+- **NEW:** The interface in Folkspraak, a common language of the Germanic family.
 
 ## 1.6.0
 
