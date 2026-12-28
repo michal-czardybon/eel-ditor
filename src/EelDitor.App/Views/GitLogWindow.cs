@@ -297,7 +297,7 @@ internal sealed class GitLogWindow : Window
         }
         var open = Item("Git.LogOpenVersion", OpenVersionAsync);
         var working = Item("Git.LogCompareWorking", CompareWithWorkingAsync);
-        var menu = new ContextMenu { Items = { Item("Git.LogShowChanges", ShowChangesAsync), open, working } };
+        var menu = new ContextMenu { Items = { Item("Git.LogShowChanges", ShowChangesAsync).AsDefault(), open, working } };
         // With two commits selected the file is a difference between them: its versions are not of one commit.
         menu.Opening += (_, _) => open.IsEnabled = working.IsEnabled = SelectedCommits().Count == 1 && SelectedFile is { Status: not ['D', ..] };
         return menu;

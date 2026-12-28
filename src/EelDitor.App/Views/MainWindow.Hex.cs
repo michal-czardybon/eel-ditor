@@ -79,7 +79,7 @@ public partial class MainWindow
         if (loaded is not null)
         {
             doc.Encoding = loaded.Encoding;
-            doc.Eol = loaded.Eol.Dominant(EolConverter.PlatformDefault);
+            doc.Eol = loaded.Eol.Dominant(NewLineEndings);
             doc.EolMixed = loaded.Eol.IsMixed;
             doc.IsLossyDecode = loaded.IsLossy;
             doc.LooksBinary = loaded.LooksBinary;

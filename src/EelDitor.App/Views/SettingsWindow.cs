@@ -18,7 +18,7 @@ public sealed class SettingsWindow : Window
 {
     private readonly ComboBox _font = new() { HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 360 };
     private readonly CheckBox _allFonts = new() { Content = Loc.T("Settings.AllFonts") };
-    private readonly NumericUpDown _fontSize;
+    private readonly NumericUpDown _fontSize, _logFontSize;
     private readonly CheckBox _typeToEdit = new() { Name = "TypeToEdit", Content = new TextBlock { Text = Loc.T("Settings.TypeToEditCell"), TextWrapping = TextWrapping.Wrap } };
     private readonly CheckBox _documentTabs = new() { Name = "DocumentTabs", Content = new TextBlock { Text = Loc.T("Settings.DocumentTabs"), TextWrapping = TextWrapping.Wrap } };
     private readonly TextBlock _preview = new() { TextWrapping = TextWrapping.Wrap };
@@ -38,7 +38,13 @@ public sealed class SettingsWindow : Window
         var theme = new ComboBox { ItemsSource = new[] { Loc.T("Menu.View.ThemeDark"), Loc.T("Menu.View.ThemeSystem"), Loc.T("Menu.View.ThemeLight") }, SelectedIndex = (int)s.Theme, HorizontalAlignment = HorizontalAlignment.Stretch };
         var language = new ComboBox { ItemsSource = Loc.Languages.Select(l => l.Name).ToList(), SelectedIndex = Math.Max(0, Loc.Languages.ToList().FindIndex(l => l.Code == s.Language)), HorizontalAlignment = HorizontalAlignment.Stretch };
         _fontSize = new NumericUpDown { Value = (decimal)s.FontSize, Minimum = 6, Maximum = 48, Increment = 1, FormatString = "0", HorizontalAlignment = HorizontalAlignment.Left, Width = 110 };
-        // Tab width, spaces and automatic reload are not here: they are in the Settings menu (one place each).
+        _logFontSize = new NumericUpDown
+        {
+            Name = "LogFontSize", Value = (decimal)Math.Clamp(s.GitLogFontSize, GitLogWindow.MinTextSize, GitLogWindow.MaxTextSize), Minimum = (decimal)GitLogWindow.MinTextSize,
+            Maximum = (decimal)GitLogWindow.MaxTextSize, Increment = 1, FormatString = "0.#", HorizontalAlignment = HorizontalAlignment.Left, Width = 110,
+        };
+        ToolTip.SetTip(_logFontSize, Loc.T("Settings.FontSizeLogTip"));
+        // Tabs and line endings have a window of their own (IndentationWindow), automatic reload is in the Settings menu.
         var threshold = new NumericUpDown { Value = s.LargeFileThresholdMb, Minimum = 1, Maximum = 2048, Increment = 5, FormatString = "0", HorizontalAlignment = HorizontalAlignment.Left, Width = 110 };
 
         // Font: installed fonts, monospaced only unless asked; each shown in its own face, with a live preview.
@@ -92,7 +98,13 @@ public sealed class SettingsWindow : Window
         Row(Loc.T("Settings.Theme"), theme);
         Row(Loc.T("Settings.Language"), language);
         Row(Loc.T("Settings.Font"), fontPanel);
-        Row(Loc.T("Settings.FontSize"), _fontSize);
+        static TextBlock Name(string key, double before = 0) =>
+            new() { Text = Loc.T(key), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(before, 0, 0, 0) };
+        Row(Loc.T("Settings.FontSize"), new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8,
+            Children = { Name("Settings.FontSizeText"), _fontSize, Name("Settings.FontSizeLog", 12), _logFontSize },
+        });
         Row(Loc.T("Settings.LargeFile"), largePanel);
         Row(Loc.T("Settings.Tables"), tablePanel);
         Row(Loc.T("Settings.Tabs"), tabsPanel);
@@ -108,6 +120,7 @@ public sealed class SettingsWindow : Window
             s.Language = newLang;
             if (Selected is { } f) s.FontFamily = f.Name;
             s.FontSize = (double)(_fontSize.Value ?? (decimal)AppSettings.DefaultFontSize);
+            s.GitLogFontSize = (double)(_logFontSize.Value ?? (decimal)GitLogWindow.DefaultTextSize);
             s.LargeFileThresholdMb = (int)(threshold.Value ?? 10);
             s.TypeToEditTableCell = _typeToEdit.IsChecked == true;
             s.ShowDocumentTabs = _documentTabs.IsChecked == true;

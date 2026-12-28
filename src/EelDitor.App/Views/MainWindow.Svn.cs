@@ -249,6 +249,7 @@ public partial class MainWindow
     internal async Task ShowSvnChangeAsync(string root, SvnRevision revision, SvnChange change)
     {
         if (change.IsDirectory || _gitStatus.GetValueOrDefault(root)?.RepositoryUrl is not { Length: > 0 } url) return;
+        using var busy = Busy();
         int request = ++_gitShowRequest;
         string oldPath = change.CopiedFrom ?? change.Path;
         long before = change.CopiedFrom is null ? revision.Number - 1 : change.CopiedRevision;

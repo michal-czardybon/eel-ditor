@@ -400,4 +400,130 @@ public class PartialStagingUiTests
         Assert.Equal(target, Picker(folder).SelectedItem);
         folder.Close();
     }
+
+    // User's report: a click in the Git tab on the file whose comparison was on screen made the same comparison again, for seconds.
+    [AvaloniaFact]
+    public async Task AFileCompared_KeepsItsComparison_WhenItIsChosenInTheGitTab()
+    {
+        if (!GitService.IsAvailable) return;
+        string root = await Repository(Old, New);
+        SettingsStore.UseDirectory(TestDirs.New());
+        var w = new MainWindow(new AppSettings(), [Path.Combine(root, "a.txt")]) { Width = 1300, Height = 700 };
+        w.Show();
+        Until(() => w.StartupCompleted, "started");
+        w.RunCommand("diff.head");
+        Until(() => w.CurrentDiffView is { HasChanges: true }, "compared with HEAD");
+        var view = w.CurrentDiffView!;
+        view.GoToChange(1);
+        int line = view.RightEditor.TextArea.Caret.Line;
+        w.SideTabs.SelectedItem = w.GitTab;
+        void Choose(bool staged)
+        {
+            Until(() => Lists(w) is { Length: 2 } lists && GitPanel.AllRows(lists[staged ? 1 : 0]).Any(), "listed");
+            Panel(w).SelectRows(staged, _ => false);
+            Panel(w).SelectRows(staged, _ => true);
+            for (int i = 0; i < 60; i++) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+        }
+        Choose(staged: false);
+        Assert.Same(view, w.CurrentDiffView);
+        Assert.Equal(line, view.RightEditor.TextArea.Caret.Line);
+        Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.StartsWith(Loc.T("Git.Index") + ": a.txt") == true);
+
+        // It is the Git tab's comparison now: a part can be staged from it, once.
+        Assert.Equal(DiffStaging.Stage, view.Staging);
+        Choose(staged: false);
+        Assert.Same(view, w.CurrentDiffView);
+        Click(w, view);
+        Until(() => view.ChangeCount == 1, "one part staged");
+        Assert.NotEqual(Old, Index(root));
+        Assert.NotEqual(New, Index(root));
+
+        // The staged part of the file is another comparison; so is that with HEAD now.
+        Choose(staged: true);
+        Until(() => w.CurrentDiffView is { Staging: DiffStaging.Unstage }, "the staged part");
+        Assert.NotSame(view, w.CurrentDiffView);
+        view = w.CurrentDiffView!;
+        Choose(staged: true);
+        Assert.Same(view, w.CurrentDiffView);
+        w.CloseDiff();
+        w.RunCommand("diff.head");
+        Until(() => w.CurrentDiffView is { HasChanges: true }, "with HEAD again");
+        view = w.CurrentDiffView!;
+        Choose(staged: false);
+        Until(() => w.CurrentDiffView is { Staging: DiffStaging.Stage } now && !ReferenceEquals(now, view), "with the index");
+        Assert.Equal(Index(root), w.CurrentDiffView!.LeftEditor.Text);
+        w.Close();
+    }
+
+    /// <summary>Answers each question of the window with the button of this name.</summary>
+    private sealed class Answers : IDisposable
+    {
+        private readonly Queue<string> _buttons;
+        public List<string> Messages { get; } = [];
+
+        public Answers(params string[] buttons)
+        {
+            _buttons = new Queue<string>(buttons);
+            Dialogs.DialogOpened += Opened;
+        }
+
+        private void Opened(Window dialog) => Dispatcher.UIThread.Post(() =>
+        {
+            Messages.Add(string.Join("\n", dialog.GetVisualDescendants().OfType<SelectableTextBlock>().Select(t => t.Text)));
+            string wanted = _buttons.Count > 0 ? _buttons.Dequeue() : "";
+            var button = dialog.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == wanted);
+            if (button is null) dialog.Close();
+            else button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        });
+
+        public void Dispose() => Dialogs.DialogOpened -= Opened;
+    }
+
+    // User's report: a file deleted in the Git tab stayed in the list for a while.
+    [AvaloniaFact]
+    public async Task ADeletedFile_LeavesTheListAtOnce()
+    {
+        if (!GitService.IsAvailable) return;
+        RecycleBin.DeleteForGoodForTests = true;
+        string root = await Repository(Old, New);
+        string added = Path.Combine(root, "new.txt"), tracked = Path.Combine(root, "a.txt");
+        string kept = Path.Combine(root, "kept.txt"); // open too: the tab shows the repositories of the open files
+        File.WriteAllText(kept, "k");
+        await Git(root, "add", "kept.txt");
+        await Git(root, "commit", "-q", "-m", "kept");
+        File.WriteAllText(added, "x");
+        SettingsStore.UseDirectory(TestDirs.New());
+        var w = new MainWindow(new AppSettings(), [tracked, kept]) { Width = 1300, Height = 700 };
+        w.Show();
+        Until(() => w.StartupCompleted, "started");
+        w.SideTabs.SelectedItem = w.GitTab;
+        string[] Listed() => [.. Lists(w).SelectMany(GitPanel.AllRows).Select(r => r.Entry.RelativePath + ":" + r.Entry.WorkTree).Order()];
+        Until(() => Listed().SequenceEqual(["a.txt:M", "new.txt:?"]), "listed");
+        for (int i = 0; i < 60; i++) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+
+        async Task Delete(string path, string[] left)
+        {
+            Task<bool> deleting;
+            using (new Answers(Loc.T("Panel.Delete")))
+            {
+                deleting = w.DeleteFilesAsync([path]);
+                bool shown = false;
+                // Listed so before the whole command, git's part with it, has ended.
+                while (!deleting.IsCompleted)
+                {
+                    shown |= Listed().SequenceEqual(left);
+                    Dispatcher.UIThread.RunJobs();
+                    if (shown) Assert.Equal(left, Listed()); // and it does not come back
+                    await Task.Delay(1);
+                }
+                Assert.True(shown);
+            }
+            Assert.True(await deleting);
+            Assert.False(File.Exists(path));
+            Assert.Equal(left, Listed());
+        }
+        await Delete(added, ["a.txt:M"]);
+        await Delete(tracked, ["a.txt:D"]);
+        w.Close();
+    }
 }

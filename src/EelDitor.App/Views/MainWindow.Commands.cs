@@ -376,7 +376,7 @@ public partial class MainWindow
             () => _active is not null || _diffView is not null);
         Add("file.closeAll", "Menu.File.CloseAll", () => CloseManyAsync(_files.Documents).Watch(), ["Ctrl+Shift+W"]);
         Add("file.closeOthers", "Menu.File.CloseOthers", () => CloseManyAsync(_files.Documents.Where(d => !ReferenceEquals(d, _active))).Watch());
-        Add("file.exportPdf", "Export.Pdf", () => ExportAsync(pdf: true).Watch(), null, () => _active is not null);
+        Add("file.exportPdf", "Export.Pdf", () => ExportAsync(pdf: true).Watch(), ["Ctrl+E"], () => _active is not null);
         Add("file.exportHtml", "Export.Html", () => ExportAsync(pdf: false).Watch(), null, () => _active is not null);
         Add("file.print", "Menu.File.Print", PrintInBrowser, ["Ctrl+P"], () => _active is not null, tooltipKey: "Menu.File.PrintTip");
         Add("file.copyPath", "Menu.File.CopyPath", () => CopyToClipboardAsync(_active?.FilePath).Watch(), null, () => _active?.FilePath is not null);
@@ -417,8 +417,8 @@ public partial class MainWindow
         Add("edit.upper", "Menu.Edit.Upper", () => ChangeCase(upper: true), ["Ctrl+Shift+U"], () => CanEditMain);
         Add("edit.lower", "Menu.Edit.Lower", () => ChangeCase(upper: false), ["Ctrl+U"], () => CanEditMain);
         Add("edit.trimTrailing", "Menu.Edit.TrimTrailing", TrimTrailingWhitespace, null, () => CanEditMain);
-        Add("edit.indentToSpaces", "Indent.ConvertToSpaces", () => ConvertIndentation(true), null, () => CanEditMain);
-        Add("edit.indentToTabs", "Indent.ConvertToTabs", () => ConvertIndentation(false), null, () => CanEditMain);
+        Add("edit.indentToSpaces", "Indent.ConvertToSpaces", () => ConvertIndentationAsync(true).Watch(), null, () => CanEditMain);
+        Add("edit.indentToTabs", "Indent.ConvertToTabs", () => ConvertIndentationAsync(false).Watch(), null, () => CanEditMain);
         Add("edit.toCyrillicA", "Cyrillic.ToA", () => ConvertAlphabet(t => Core.Text.PolishCyrillic.ToCyrillic(t, Core.Text.CyrillicVariant.A)), null, () => _active is not null && !Editor.IsReadOnly, tooltipKey: "Cyrillic.Tip");
         Add("edit.toCyrillicB", "Cyrillic.ToB", () => ConvertAlphabet(t => Core.Text.PolishCyrillic.ToCyrillic(t, Core.Text.CyrillicVariant.B)), null, () => _active is not null && !Editor.IsReadOnly, tooltipKey: "Cyrillic.Tip");
         Add("edit.toLatin", "Cyrillic.Polish", () => ConvertAlphabet(Core.Text.PolishCyrillic.ToLatin), null, () => _active is not null && !Editor.IsReadOnly, tooltipKey: "Cyrillic.Tip");
@@ -475,9 +475,9 @@ public partial class MainWindow
         Add("view.currentLine", "Menu.View.CurrentLine", ToggleCurrentLine, null, isChecked: () => _settings.HighlightCurrentLine);
         Add("view.sidebar", "Menu.View.Sidebar", ToggleSidebar, ["Ctrl+Shift+B", "Ctrl+Alt+L"], isChecked: () => MainGrid.ColumnDefinitions[0].Width.Value > 0);
         Add("view.results", "Menu.View.Results", ToggleResults, ["Ctrl+Shift+R", "Ctrl+Alt+R"], isChecked: () => ResultsHost.IsVisible);
-        Add("view.zoomIn", "Menu.View.ZoomIn", () => Zoom(1), ["Ctrl+OemPlus", "Ctrl+Add"]);
-        Add("view.zoomOut", "Menu.View.ZoomOut", () => Zoom(-1), ["Ctrl+OemMinus", "Ctrl+Subtract"]);
-        Add("view.zoomReset", "Menu.View.ZoomReset", () => Zoom(0), ["Ctrl+D0", "Ctrl+NumPad0"]);
+        Add("view.zoomIn", "Menu.View.ZoomIn", () => ZoomHere(1), ["Ctrl+OemPlus", "Ctrl+Add"]);
+        Add("view.zoomOut", "Menu.View.ZoomOut", () => ZoomHere(-1), ["Ctrl+OemMinus", "Ctrl+Subtract"]);
+        Add("view.zoomReset", "Menu.View.ZoomReset", () => ZoomHere(0), ["Ctrl+D0", "Ctrl+NumPad0"]);
         Add("view.filter", "Menu.View.FilterFiles", () => { if (SidebarCollapsed) ToggleSidebar(); FilterBox.Focus(); FilterBox.SelectAll(); }, FilterGestures);
         Add("view.goToFile", "Menu.View.GoToFile", () => ShowQuickOpen(), ["Ctrl+Shift+O"]);
         Add("view.nextDoc", "Menu.View.NextDocument", () => CycleVisual(1), ["Ctrl+PageDown"]);
@@ -544,7 +544,8 @@ public partial class MainWindow
         Add("conflict.current", "Conflict.AcceptCurrent", () => ResolveConflict(ConflictChoice.Current), null, () => _conflicts.Count > 0, tooltipKey: "Conflict.AcceptCurrentTip");
         Add("conflict.incoming", "Conflict.AcceptIncoming", () => ResolveConflict(ConflictChoice.Incoming), null, () => _conflicts.Count > 0, tooltipKey: "Conflict.AcceptIncomingTip");
         Add("conflict.both", "Conflict.AcceptBoth", () => ResolveConflict(ConflictChoice.Both), null, () => _conflicts.Count > 0);
-        Add("git.log", "Menu.Compare.History", () => { if (_active is not null) ShowHistoryAsync(_active).Watch(); }, ["Ctrl+Shift+Y", "Ctrl+Alt+H"], () => InGitRepo);
+        Add("git.log", "Menu.Compare.History", ToggleHistory, ["Ctrl+Shift+Y", "Ctrl+Alt+H"],
+            () => InGitRepo || HistoryShown, isChecked: () => HistoryShown);
         Add("git.repoLog", "Git.RepoLog", () => { if (_active?.FilePath is { } p && Repositories.FindRoot(p) is { } root) ShowLog(root); }, null, () => InGitRepo);
         Add("git.fileRepoLog", "Git.FileRepoLog", () =>
         {
@@ -555,6 +556,7 @@ public partial class MainWindow
 
         // Settings / help
         Add("settings.open", "Menu.Settings.Open", () => ShowSettingsAsync().Watch());
+        Add("settings.indent", "Menu.Settings.Indent", () => ShowIndentationSettingsAsync().Watch());
         Add("settings.autoReload", "Menu.Settings.AutoReload", () => _settings.AutoReloadUnmodified = !_settings.AutoReloadUnmodified, null, () => true, () => _settings.AutoReloadUnmodified);
         Add("help.intro", "Menu.Help.Intro", ShowQuickStart);
         Add("help.palette", "Menu.Help.Palette", ShowCommandPalette, [QuickStartWindow.CommandPaletteGesture], tooltipKey: "Menu.Help.PaletteTip");
@@ -726,17 +728,9 @@ public partial class MainWindow
         encodingMenu.SubmenuOpened += (_, e) => { if (ReferenceEquals(e.Source, encodingMenu)) FillEncodingMenu(encodingMenu); };
         encodingMenu.Items.Add(new MenuItem { Header = "…" });
 
-        var indentMenu = new MenuItem { Header = Loc.T("Menu.Settings.Indent") };
-        indentMenu.SubmenuOpened += (_, e) =>
-        {
-            if (!ReferenceEquals(e.Source, indentMenu)) return;
-            indentMenu.Items.Clear();
-            foreach (var i in BuildIndentItems()) indentMenu.Items.Add(i);
-        };
-        indentMenu.Items.Add(new MenuItem { Header = "…" });
-
         MainMenu.Items.Add(Sub("Menu.File",
-            Item("file.new"), Item("file.open"), Item("file.openFolder"), Item("file.openSolution"), Item("file.clone"), Item("file.checkout"), Item("file.init"), _recentMenu, Item("file.reload"), Sep(),
+            Item("file.new"), Item("file.open"), Item("file.openFolder"), Item("file.openSolution"), _recentMenu, Item("file.reload"), Sep(),
+            Item("file.clone"), Item("file.checkout"), Item("file.init"), Sep(),
             Item("file.save"), Item("file.saveAs"), Item("file.saveAll"), Sep(),
             Item("file.exportPdf"), Item("file.exportHtml"), Item("file.print"), Sep(),
             Item("file.close"), Item("file.closeOthers"), Item("file.closeAll"), Sep(),
@@ -816,7 +810,7 @@ public partial class MainWindow
                 Item("conflict.current"), Item("conflict.incoming"), Item("conflict.both")), Sep(),
             Item("git.log"), Item("git.repoLog"), Item("git.fileRepoLog"), Item("git.blame")));
 
-        MainMenu.Items.Add(Sub("Menu.Settings", Item("settings.open"), indentMenu, Item("settings.autoReload")));
+        MainMenu.Items.Add(Sub("Menu.Settings", Item("settings.open"), Item("settings.indent"), Item("settings.autoReload")));
         MainMenu.Items.Add(Sub("Menu.Help", Item("help.intro"), Item("help.palette"), Item("help.shortcuts"), Item("help.about")));
         AccessKeys.MarkItems(MainMenu, _keyMap.AltLetters);
 
@@ -1013,7 +1007,7 @@ public partial class MainWindow
         Toggle("diff.head", "IconDiff", "IconGreenBrush");
         Toggle("diff.disk", "IconDiffDisk", "IconBlueBrush");
         Toggle("diff.words", "IconWordDiff", "IconAmberBrush");
-        Btn("git.log", "IconHistory", "IconVioletBrush");
+        Toggle("git.log", "IconHistory", "IconVioletBrush");
 
         // Caret in a Markdown table: table operations.
         int tableStart = Toolbar.Children.Count;

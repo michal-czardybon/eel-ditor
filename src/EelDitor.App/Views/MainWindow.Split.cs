@@ -25,7 +25,7 @@ public partial class MainWindow
     private MarkdownView? _secondaryMarkdown;
     private CyrillicViewGenerator? _secondaryCyrillic;
     private WhitespaceMarks? _secondaryMarks;
-    private TextMate.Installation? _secondaryTextMate;
+    private SyntaxColouring? _secondaryTextMate;
 
     internal TextEditor? SecondaryEditor => _secondaryEditor;
     private bool SplitVisible => PreviewVisible || _secondaryEditor is not null;
@@ -142,7 +142,7 @@ public partial class MainWindow
             LongLineCut.Attach(editor);
             SymbolWeight.Install(editor.TextArea.TextView);
             _secondaryMarks = new WhitespaceMarks(editor);
-            _secondaryTextMate = LongLines.InstallTextMate(editor, _textMateRegistry);
+            _secondaryTextMate = new SyntaxColouring(editor, _textMateRegistry);
             editor.AddHandler(PointerWheelChangedEvent, (_, e) =>
             {
                 if (!Shortcuts.HasCommand(e.KeyModifiers) || e.Delta.Y == 0) return;

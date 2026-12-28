@@ -22,6 +22,13 @@ public static class ContextMenus
         Control.ContextRequestedEvent.AddClassHandler<Control>(OnRequested, RoutingStrategies.Tunnel);
     }
 
+    /// <summary>The command a double click on the same thing runs is in bold, as in Windows (user's request).</summary>
+    internal static MenuItem AsDefault(this MenuItem item)
+    {
+        item.FontWeight = Avalonia.Media.FontWeight.Bold;
+        return item;
+    }
+
     private static void OnRequested(Control owner, ContextRequestedEventArgs e)
     {
         if (owner.ContextMenu is not { } menu) return;

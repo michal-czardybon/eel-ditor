@@ -100,6 +100,8 @@ public sealed partial class EditorDocument : ObservableObject
     [ObservableProperty]
     private EolKind _eol = EolConverter.PlatformDefault;
 
+    partial void OnEolChanged(EolKind value) => EelDitor.App.Editor.NewLines.Choose(Document, value);
+
     [ObservableProperty]
     private bool _eolMixed;
 

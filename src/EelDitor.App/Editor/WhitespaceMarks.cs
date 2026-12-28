@@ -55,8 +55,12 @@ public sealed class WhitespaceMarks : Control
         if (_spaces || _lineEnds) InvalidateVisual();
     }
 
+    /// <summary>Marks of spaces and tabs in the last frame (tests).</summary>
+    internal int SpacesDrawn { get; private set; }
+
     public override void Render(DrawingContext drawingContext)
     {
+        SpacesDrawn = 0;
         var textView = _editor.TextArea.TextView;
         if (!_spaces && !_lineEnds || textView.Document is not { } doc || !textView.VisualLinesValid) return;
         var typeface = new Typeface(_editor.FontFamily);
@@ -93,7 +97,7 @@ public sealed class WhitespaceMarks : Control
             {
                 foreach (var textLine in visual.TextLines)
                 {
-                    double top = visual.GetTextLineVisualYPosition(textLine, VisualYPosition.LineTop) + visual.VisualTop;
+                    double top = visual.GetTextLineVisualYPosition(textLine, VisualYPosition.LineTop); // from the document's top
                     if (top > viewBottom || top + textLine.Height < viewTop) continue;
                     int startColumn = visual.GetTextLineVisualStartColumn(textLine);
                     int endColumn = startColumn + textLine.Length;
@@ -112,6 +116,7 @@ public sealed class WhitespaceMarks : Control
                         double width = Math.Abs(right.Y - left.Y) < 0.5 ? right.X - left.X : textView.WideSpaceWidth;
                         var glyph = c == ' ' ? dot ??= Glyph("·") : arrow ??= Glyph("→");
                         double x = c == ' ' ? left.X + (width - glyph.Width) / 2 : left.X + Math.Max(0, Math.Min(width, textView.WideSpaceWidth * 2) - glyph.Width) / 2;
+                        SpacesDrawn++;
                         drawingContext.DrawText(glyph, new Point(x, (left.Y + bottom.Y - glyph.Height) / 2));
                     }
                 }

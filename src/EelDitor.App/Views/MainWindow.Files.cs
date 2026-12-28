@@ -15,11 +15,14 @@ namespace EelDitor.App.Views;
 
 public partial class MainWindow
 {
+    /// <summary>For new documents and files without a single line end (Settings → Indentation and line endings).</summary>
+    private EolKind NewLineEndings => _settings.NewLineEndings ?? EolConverter.PlatformDefault;
+
     internal void NewDocument()
     {
         var doc = new EditorDocument(new TextDocument(), null)
         {
-            Eol = EolConverter.PlatformDefault,
+            Eol = NewLineEndings,
             Encoding = TextEncoding.Utf8,
         };
         doc.PropertyChanged += OnDocumentPropertyChanged;
@@ -158,6 +161,7 @@ public partial class MainWindow
         LoadedText loaded;
         string hash;
         byte[]? binary;
+        using var busy = Busy();
         try
         {
             // Read and decode off the UI thread so large files never freeze the window.
@@ -174,6 +178,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            busy.Dispose();
             EndLargeRead(large);
             await Dialogs.Info(this, AppInfo.Name, Loc.T("Error.Open", full, ex.Message));
             return null;
@@ -195,7 +200,7 @@ public partial class MainWindow
         var doc = new EditorDocument(textDocument, full)
         {
             Encoding = loaded.Encoding,
-            Eol = loaded.Eol.Dominant(EolConverter.PlatformDefault),
+            Eol = loaded.Eol.Dominant(NewLineEndings),
             EolMixed = loaded.Eol.IsMixed,
             IsLossyDecode = loaded.IsLossy,
             LooksBinary = loaded.LooksBinary,
@@ -207,6 +212,10 @@ public partial class MainWindow
         };
         if (binary is not null) doc.SetBytes(new Core.Files.ByteBuffer(binary));
         else doc.BaseText = textDocument.CreateSnapshot();
+        if (binary is null && !doc.IsMarkdown && !doc.IsCsv && GrammarScope(doc) is { } scope)
+            await Syntax.Grammars.Prepare(scope, loaded.Text); // so that the file is shown with its colours
+        else if (binary is null && doc.IsMarkdown && !large)
+            Syntax.Grammars.PrepareLaterAsync(MarkdownScope, loaded.Text).Watch();
         doc.PropertyChanged += OnDocumentPropertyChanged;
         WatchDirtyState(doc);
         _files.Add(doc);
@@ -217,6 +226,9 @@ public partial class MainWindow
         RequestGitRefresh(doc);
         return doc;
     }
+
+    /// <summary>The grammar of a comparison of Markdown files.</summary>
+    private const string MarkdownScope = "text.html.markdown";
 
     /// <summary>Large files being read: "Loading…" stays while any of them is.</summary>
     private int _largeReads;
@@ -300,7 +312,7 @@ public partial class MainWindow
         // Replace the text as one undoable edit, so a reload can be undone.
         doc.Document.Replace(0, doc.Document.TextLength, loaded.Text);
         doc.Encoding = loaded.Encoding;
-        doc.Eol = loaded.Eol.Dominant(EolConverter.PlatformDefault);
+        doc.Eol = loaded.Eol.Dominant(NewLineEndings);
         doc.EolMixed = loaded.Eol.IsMixed;
         doc.IsLossyDecode = loaded.IsLossy;
         doc.LastKnownHash = hash;
@@ -483,15 +495,18 @@ public partial class MainWindow
         if (await Dialogs.Ask(this, Loc.T("Panel.DeleteFile"), question, Loc.T("Panel.Delete"), Loc.T("Button.Cancel")) != 0) return false;
         bool any = false;
         foreach (string path in paths)
-        {
             if (_files.FindByPath(path) is { } doc)
             {
                 if (_diffView is not null && ReferenceEquals(doc, _active)) CloseDiff();
                 await CloseDocumentAsync(doc, force: true);
             }
+        ShowDeletedInGit(paths);
+        using var busy = Busy();
+        foreach (string path in paths)
+        {
             try
             {
-                RecycleBin.Delete(path);
+                await RecycleBin.DeleteAsync(path);
                 any = true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -499,12 +514,40 @@ public partial class MainWindow
                 await Dialogs.Info(this, Loc.T("Panel.DeleteFile"), ex.Message);
             }
         }
-        if (any)
-        {
-            SetStatusMessage(Loc.T("Panel.Deleted", paths.Count == 1 ? Path.GetFileName(paths[0]) : paths.Count.ToString()));
-            foreach (string path in paths) if (Repositories.FindRoot(path) is { } root) { await RefreshGitAsync(root); break; }
-        }
+        if (any) SetStatusMessage(Loc.T("Panel.Deleted", paths.Count == 1 ? Path.GetFileName(paths[0]) : paths.Count.ToString()));
+        // Also when it failed: the file is listed again.
+        foreach (string root in paths.Select(Repositories.FindRoot).OfType<string>().Distinct(RepositoryComparer)) await RefreshGitAsync(root);
         return any;
+    }
+
+    /// <summary>
+    /// The Git tab lists the files as deleted at once (a new one goes from the list); the Recycle Bin and then git took so long that
+    /// the command seemed not to work (user's report). What git says comes after.
+    /// </summary>
+    private void ShowDeletedInGit(IReadOnlyList<string> paths)
+    {
+        var gone = paths.ToHashSet(RepositoryComparer);
+        bool changed = false;
+        foreach (var (root, status) in _gitStatus.ToList())
+        {
+            if (!status.Entries.Any(e => gone.Contains(e.FullPath))) continue;
+            var files = new Dictionary<string, string>(status.Files, RepositoryComparer);
+            var entries = new List<GitEntry>();
+            foreach (var e in status.Entries)
+            {
+                if (!gone.Contains(e.FullPath) || e.IsConflict) entries.Add(e);
+                else if (e.IsUntracked) files.Remove(e.FullPath);
+                else
+                {
+                    entries.Add(e with { WorkTree = 'D', IsMissing = status.IsSvn });
+                    files[e.FullPath] = "D";
+                }
+            }
+            _gitStatus[root] = status with { Files = files, Entries = entries };
+            _gitScans[root] = ++_gitScanVersion; // a scan from before the deletion would bring them back
+            changed = true;
+        }
+        if (changed) ApplyGitStatus();
     }
 
     private async Task NewFileInFolderAsync(string directory)
@@ -1029,7 +1072,7 @@ public partial class MainWindow
         yield return spaces;
         yield return tabs;
         yield return new Separator();
-        foreach (int size in new[] { 2, 3, 4, 8 })
+        foreach (int size in new[] { 2, 3, 4, 8 }.Append(Editor.Options.IndentationSize).Distinct().Order())
         {
             int s = size;
             var item = new MenuItem { Header = Loc.T("Indent.Width", size), Icon = Editor.Options.IndentationSize == size ? new TextBlock { Text = "✓" } : null };
@@ -1038,11 +1081,15 @@ public partial class MainWindow
         }
         yield return new Separator();
         var tabsToSpaces = new MenuItem { Header = Loc.T("Indent.ConvertToSpaces") };
-        tabsToSpaces.Click += (_, _) => ConvertIndentation(toSpaces: true);
+        tabsToSpaces.Click += (_, _) => ConvertIndentationAsync(toSpaces: true).Watch();
         var spacesToTabs = new MenuItem { Header = Loc.T("Indent.ConvertToTabs") };
-        spacesToTabs.Click += (_, _) => ConvertIndentation(toSpaces: false);
+        spacesToTabs.Click += (_, _) => ConvertIndentationAsync(toSpaces: false).Watch();
         yield return tabsToSpaces;
         yield return spacesToTabs;
+        yield return new Separator();
+        var settings = new MenuItem { Header = Loc.T("Menu.Settings.Indent") };
+        settings.Click += (_, _) => ShowIndentationSettingsAsync().Watch();
+        yield return settings;
     }
 
     private void SetIndentation(bool spaces, int size)
@@ -1055,29 +1102,63 @@ public partial class MainWindow
         UpdateStatus();
     }
 
-    /// <summary>Converts leading indentation of every line (selected lines if there is a selection).</summary>
-    private void ConvertIndentation(bool toSpaces)
+    /// <summary>
+    /// Converts the indentation of the selected lines, or of the whole document. Tabs become as many spaces as they take on the screen.
+    /// How many spaces make a tab is found in the document, whatever the width of a tab is; when it is indented unevenly, the user is asked.
+    /// </summary>
+    private async Task ConvertIndentationAsync(bool toSpaces)
     {
         var doc = Editor.Document;
-        int size = Editor.Options.IndentationSize;
-        var (first, last) = SelectedLineRange();
-        using (doc.RunUpdate())
+        int width = Editor.Options.IndentationSize, unit = width;
+        if (!toSpaces)
         {
-            for (int n = first; n <= last; n++)
+            var found = Indentation.Analyze(doc.Text);
+            if (found.Unit is { } clear) unit = clear;
+            else if (found.SpaceLines > 0)
             {
-                var line = doc.GetLineByNumber(n);
-                string text = doc.GetText(line);
-                int i = 0, col = 0;
-                while (i < text.Length && text[i] is ' ' or '\t')
-                {
-                    col = text[i] == '\t' ? (col / size + 1) * size : col + 1;
-                    i++;
-                }
-                if (i == 0) continue;
-                string indent = toSpaces ? new string(' ', col) : new string('\t', col / size) + new string(' ', col % size);
-                if (indent != text[..i]) doc.Replace(line.Offset, i, indent);
+                var choices = found.Steps.Select(s => s.Width).Concat([width, 4, 2]).Where(w => w is >= 2 and <= 8).Distinct().Take(3).ToList();
+                string steps = string.Join(", ", found.Steps.Take(5).Select(s => $"{s.Width} ({s.Count}×)"));
+                int answer = await Dialogs.Ask(this, Loc.T("Indent.ConvertToTabs"), Loc.T("Indent.UnevenAsk", steps),
+                    [.. choices.Select(c => c.ToString()), Loc.T("Button.Cancel")]);
+                if (answer < 0 || answer >= choices.Count || !ReferenceEquals(doc, Editor.Document) || !CanEditMain) return;
+                unit = choices[answer];
             }
         }
+        var (first, last) = Editor.SelectionLength == 0 ? (1, doc.LineCount) : SelectedLineRange();
+        var edits = new List<(int Offset, int Length, string Text)>();
+        foreach (var line in doc.Lines.Skip(first - 1).Take(last - first + 1))
+        {
+            int length = 0;
+            while (length < line.Length && doc.GetCharAt(line.Offset + length) is ' ' or '\t') length++;
+            if (length == 0) continue;
+            string old = doc.GetText(line.Offset, length);
+            string indent = toSpaces ? Indentation.ToSpaces(old, width) : Indentation.ToTabs(old, unit, width);
+            if (indent != old) edits.Add((line.Offset, length, indent));
+        }
+        ReplaceAtOnce(doc, edits);
+        int changed = edits.Count;
+        SetStatusMessage(changed == 0 ? Loc.T("Indent.NothingToConvert") : toSpaces ? Loc.T("Indent.ConvertedToSpaces", changed) : Loc.T("Indent.ConvertedToTabs", changed, unit));
+    }
+
+    /// <summary>
+    /// Many small replacements (in the order of the text) as one change: made one by one, 4000 lines took 7 s. The caret and other places
+    /// in the text move as if each had been made alone.
+    /// </summary>
+    internal static void ReplaceAtOnce(TextDocument doc, IReadOnlyList<(int Offset, int Length, string Text)> edits)
+    {
+        if (edits.Count == 0) return;
+        int start = edits[0].Offset, end = edits[^1].Offset + edits[^1].Length, at = start;
+        string old = doc.GetText(start, end - start);
+        var text = new System.Text.StringBuilder(old.Length);
+        foreach (var (offset, length, replacement) in edits)
+        {
+            text.Append(old, at - start, offset - at).Append(replacement);
+            at = offset + length;
+        }
+        // The last one first: the offsets of the others are still those of the old text.
+        var map = new OffsetChangeMap();
+        foreach (var (offset, length, replacement) in edits.Reverse()) map.Add(new OffsetChangeMapEntry(offset, length, replacement.Length));
+        doc.Replace(start, end - start, text.ToString(), map);
     }
 
     /// <summary>A flat list by modification time follows saves and reloads.</summary>

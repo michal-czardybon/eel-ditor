@@ -1,8 +1,4 @@
-using AvaloniaEdit;
 using AvaloniaEdit.Document;
-using AvaloniaEdit.Rendering;
-using AvaloniaEdit.TextMate;
-using TextMateSharp.Registry;
 
 namespace EelDitor.App.Editor;
 
@@ -14,7 +10,7 @@ namespace EelDitor.App.Editor;
 /// <list type="bullet">
 /// <item>Only the first <see cref="ShownLength"/> characters of a line are drawn (<see cref="LongLineCut"/>), as in
 /// VS Code (<c>editor.stopRenderingLineAfter</c>): such lines are generated, not written by hand.</item>
-/// <item>A line longer than <see cref="LineColouringLimit"/> is not coloured (<see cref="LineLimitedColouring"/>):
+/// <item>A line longer than <see cref="LineColouringLimit"/> is not coloured (<see cref="SyntaxColouring"/>):
 /// colouring cuts a line into a piece per token, and a hundred coloured lines of 18 000 characters froze the window
 /// for more than a minute without word wrap (and a comparison never wraps).</item>
 /// <item>A text with a line longer than <see cref="ColouringLimit"/> (a line not drawn whole) is not given to the
@@ -40,25 +36,5 @@ internal static class LongLines
         foreach (var line in document.Lines)
             if (line.Length > ColouringLimit) return true;
         return false;
-    }
-
-    /// <summary>
-    /// TextMate colouring that leaves lines longer than <see cref="LineColouringLimit"/> plain. TextMate's installation
-    /// uses the colouring transformer it finds in the view, so this one is put there first.
-    /// </summary>
-    public static TextMate.Installation InstallTextMate(TextEditor editor, IRegistryOptions registry)
-    {
-        var view = editor.TextArea.TextView;
-        if (!view.LineTransformers.OfType<TextMateColoringTransformer>().Any())
-            view.LineTransformers.Add(new LineLimitedColouring(view));
-        return editor.InstallTextMate(registry);
-    }
-
-    private sealed class LineLimitedColouring(TextView view) : TextMateColoringTransformer(view, null)
-    {
-        protected override void TransformLine(DocumentLine line, ITextRunConstructionContext context)
-        {
-            if (line.Length <= LineColouringLimit) base.TransformLine(line, context);
-        }
     }
 }

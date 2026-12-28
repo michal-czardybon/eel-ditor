@@ -73,7 +73,14 @@ test builds away from the running app's folder.
   inserted as it is**, tabs included, whatever that option says: AvaloniaEdit's paste turned every tab into spaces,
   changing TSV data, Makefiles and aligned text (principle 1). Only a rectangular copy goes through AvaloniaEdit's
   paste (it pastes a block). Dragged text is still AvaloniaEdit's (with "Insert spaces" on, its tabs become spaces).
-- **Line endings.** The dominant EOL becomes the document's EOL; new lines and pasted text get it. Mixed EOL shows a
+- **Converting indentation** (Edit, status bar) takes the selected lines, or the whole document (it was the caret's line, which looked
+  broken: user's report). To tabs, the spaces of one level are found in the whole file (`Indentation.Analyze`: the usual step to a deeper
+  line), not taken from the tab width: a file of two-space levels with tabs four wide got tabs only at every second level, as in
+  Notepad++. When the steps differ, the user is asked, the most frequent first. To spaces, a tab becomes what it takes on the screen.
+- **Edits of many lines** are one change with an offset map (`ReplaceAtOnce`), not one per line: AvaloniaEdit and its listeners took 7 s
+  for 4000 of them.
+- **Line endings.** The dominant EOL becomes the document's EOL; new lines and pasted text get it (`NewLines.At`, not AvaloniaEdit's
+  `GetNewLineFromDocument`, which takes the system's in a document of one line). Mixed EOL shows a
   warning bar with an explicit "unify" action — never automatic. EOL conversion is an explicit menu command.
   Its menus (Edit, Encoding, status bar) name the states, "Unix (LF)", with a radio mark at the document's own (none when
   mixed). **Why:** "Convert to Unix (LF)" with a check mark was neither a command nor an option (user's feedback).
@@ -228,8 +235,8 @@ test builds away from the running app's folder.
     not for editing by hand". Rejected: wrapping off for lines with no place to break (it leaves the seconds per key
     press), a button to show the whole line (it brings the freeze back).
   - **A line over 3000 characters is not coloured** (AvaloniaEdit's own limit for element generators); the rest of the
-    file is. A subclass of AvaloniaEdit's TextMate transformer, put in the view before TextMate is installed (TextMate
-    takes the transformer it finds there). Colouring cuts a line into a piece per token: a hundred coloured lines of
+    file is. A subclass of AvaloniaEdit's TextMate transformer (`SyntaxColouring`), put in the view before TextMate is
+    installed (TextMate takes the transformer it finds there). Colouring cuts a line into a piece per token: a hundred coloured lines of
     18 000 characters froze the window for over a minute without word wrap, and a comparison never wraps.
   - **A text with a line over 10 000 characters is not tokenized at all** and is shown as plain text, as a large file
     is, unless a syntax is chosen with "Display as". TextMate tokenizes the lines on screen, and all lines before them,
@@ -1010,12 +1017,21 @@ diff-friendly mode.
   "Untitled 2" without an extension, at the end of Open files): "Open revision" in a file's history and "Open this version" in
   the log show it read-only, named "a.md (3f07b79a)", next to its file, which stays marked in Open files. It is for a look as
   the files above: in no list, session or backup, gone when another document is shown. A bar says which commit it is, with
-  "Compare with current" and "Close"; "Save as" writes a copy. **Rejected:** a row under the file or a section "Old versions"
+  "Show changes" (what the commit changed), "Compare working copy" (the version on the left, the working copy on the right: hence not
+  "Compare with working copy", user's remark) and "Close"; "Save as" writes a copy. **Rejected:** a row under the file or a section "Old versions"
   in Open files: something more to close by hand, for a thing looked at once.
 - **One table of commits** (`LogTable`; user's request): the repository log, svn's log and a file's history have the same columns, header,
   font, size, colours and names of commands. The history shows the lines changed in that file, as the log narrowed to it does; svn
-  gives no such numbers, so there the column is missing. "File log…" in the history opens the log at the chosen commit, for its message
+  gives no such numbers, so there the column is missing. "Full log…" in the history opens the log at the chosen commit, for its message
   and other files. **Why the panel stays:** it is about the file in view and follows it; the log is about the repository.
+  Its commands need a chosen commit and are disabled without one, except "Full log…". The font size is one setting for the log and the history;
+  the zoom keys act on the history while the keyboard is in it, otherwise on the text.
+  Preferences have both sizes in one row (user's request); what is open takes them at once.
+- **The command that a double click runs is bold in the context menu** (`AsDefault`; user's request, as in Windows): "Show changes" in the log
+  and the history, "Preview file" in the Git tab. Where a double click does nothing of its own, nothing is bold.
+- **The history's button is a state, not an action** (user's request): the panel follows the file, so the button says whether it is there and
+  turns it on and off, with its menu command and keys. It is on from the click, while the commits are read. "File history" in the menu of a
+  file only ever shows it.
 - **A file's history in the bottom panel is always of the file shown** (user's report: file A in view over the history of
   file B). Another document shown, by whatever way, brings its own history; without a repository the list is empty, and the panel
   stays, so that going through files does not open and close it. For svn the login is not asked for on the way.
@@ -1444,8 +1460,12 @@ diff-friendly mode.
   250 px, and the table's buttons did not fit in half a Full HD screen.
 - **On a selected row the text has the theme's plain colour**, not the accent's or git's, and the icon of an option that is on
   is white: coloured on blue had a contrast of 1.4 to 3.5.
-- **One place per setting:** Preferences holds only what has no menu (theme, language, font, large files); tab width,
-  spaces and automatic reload live in the Settings menu only. Every window and dialog uses the app's grey background
+- **One place per setting:** Preferences holds only what has no menu (theme, language, font, large files); automatic reload
+  is in the Settings menu only. **Indentation and line endings** have a window of their own like Preferences (user's request;
+  they were a submenu, which mixed settings with the commands converting the text), with a sample drawn by the editor
+  itself. The status bar's menu stays as the quick way to the same settings. Nothing in the window changes a file: the
+  line endings there (the system's by default) are for new documents and files without any line end; converting stays an
+  explicit command in Edit (principle 1). Mac (CR) is not offered for new documents: nothing current uses it. Every window and dialog uses the app's grey background
   (`ChromeBrush`), never the theme's near-black default.
 - Window title: app name first, then the file name.
 
@@ -1578,6 +1598,29 @@ each match mapped every cell of its row: in a table of 3 000 columns a frame too
 - Single-file executable (self-contained publish) + native splash shown before Avalonia starts; `Warmup` prepares
   non-UI objects (code pages, TextMate registry) on a background thread.
 - Files load and decode in the background.
+- **The first picture of a view is the finished one** (user's report: a file without colours for a moment, "something disappears before
+  something else comes, and for a second I wonder what happened"). What takes no more than a moment is waited for, with the old view in
+  place; no empty or partial view is put in between:
+  - **Colours** (`SyntaxColouring`): the lines in view are tokenized before they are drawn, for at most 200 ms; then they are shown plain
+    and coloured later. TextMate itself did it after the first picture, in slices of 5 ms with a new layout of the view after each: a C#
+    file of 1400 lines kept the window busy for 0.6 s after it was shown, its comparison for 1.9 s. Lines are drawn again only when their
+    tokens differ. A document shown again in the middle starts from the remembered state of the tokenizer, and a comparison from
+    the state of the editor's document before the first change (the text above is the same on both sides).
+  - **Grammars** are common to all editors (`Grammars`; each side of each comparison read and prepared its own), used by one thread at a time
+    (they prepare their rules and write into the states as they go), and prepared beside the window's thread while a file is read. Markdown,
+    needed only for comparisons, is prepared a second after a file is opened: with the languages of its code blocks it held the window
+    for over a second at the first comparison.
+  - **Places**: scrolling to the remembered line and to a comparison's first change happens before the first picture, not after it.
+  - **Lists** (history, Contents) keep the old entries until the new ones are read; the blame of another file is taken away at once, as it
+    would stand beside the wrong lines.
+  - **Nothing known is made again** (user's report): a file chosen in the Git tab keeps the comparison already on screen when it is the same one
+    (with HEAD and with the index are the same while nothing of the file is staged; git is still asked beside it). Contents are
+    remembered with the text's version (`KnownOutline`) and read in the background when typing pauses. **Rejected:** reading Contents
+    by increments: a C# file of 1100 lines takes 4 ms, one of 1 MB 30 to 300 ms by language, beside the window's thread.
+  - **A deleted file is shown as deleted at once** in the Git tab, before the Recycle Bin (beside the window's thread) and git have done their
+    part; git's answer replaces it, and brings the file back when the deletion failed.
+  - **After 300 ms** (`BusyAfter`) the status bar says "Loading…" and the pointer shows it. No progress bars: they are not usual in
+    text editors for opening a file or a comparison, and a sign for something shorter would itself be a blink.
 - `LineHeightPrimer` measures lines of non-default height (grid rows, images, styled lines) in small background
   steps so the scrollbar is right from the start and the caret does not outrun the thumb. The first visible line is
   kept in place while heights above it change. Each step ends by letting the text view drop the lines built only to be

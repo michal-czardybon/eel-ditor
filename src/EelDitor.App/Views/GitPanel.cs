@@ -692,7 +692,7 @@ public sealed partial class GitPanel : DockPanel
             menu.Items.Add(M("Git.ShowChanges", () => ShowChangesRequested?.Invoke(rows[0])));
             // "Preview" is for a look (as a click shows a file); "Open" makes it one of the open files (user's naming:
             // "Open file" next to "Add to Open files" read as the same thing twice).
-            menu.Items.Add(M("Git.PeekFile", () => RequestOpen(rows[0])));
+            menu.Items.Add(M("Git.PeekFile", () => RequestOpen(rows[0])).AsDefault());
             if (File.Exists(rows[0].Entry.FullPath)) menu.Items.Add(M("Git.OpenFile", () => RequestKeep(rows[0])));
             if (rows is [{ Entry: { IsUntracked: false } entry } one])
             {

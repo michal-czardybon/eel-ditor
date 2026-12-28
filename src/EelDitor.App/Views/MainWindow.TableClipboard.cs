@@ -236,7 +236,7 @@ public partial class MainWindow
         }
         if (string.IsNullOrEmpty(text) || !IsCurrentTarget()) return;
         var area = editor.TextArea;
-        string newLine = AvaloniaEdit.Document.TextUtilities.GetNewLineFromDocument(document, area.Caret.Line);
+        string newLine = NewLines.At(document, area.Caret.Line);
         text = AvaloniaEdit.Document.TextUtilities.NormalizeNewLines(text, newLine);
         // Into a table row (Paste as text too): one cell's content, a "|" escaped and line breaks as <br>; as it
         // was, a "|" split the cell and a line break the row. The separator row takes no text.

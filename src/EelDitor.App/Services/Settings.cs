@@ -26,6 +26,8 @@ public sealed class AppSettings
     public int TabSize { get; set; } = 4;
     /// <summary>Off by default: the Tab key types a tab. (Pasted text keeps its tabs either way.)</summary>
     public bool UseSpaces { get; set; }
+    /// <summary>The line endings of new documents and of files without any; null: the system's. A file with lines keeps its own.</summary>
+    public EelDitor.Core.Text.EolKind? NewLineEndings { get; set; }
     /// <summary>On by default: long lines (one line per paragraph) and wide tables fit the window.</summary>
     public bool WordWrap { get; set; } = true;
     public bool ShowSpacesAndTabs { get; set; }

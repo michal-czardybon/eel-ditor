@@ -392,7 +392,7 @@ public static class MarkdownCommands
     private static void Apply(TextEditor editor, ListEdit.Change change, int? replaceFrom = null)
     {
         var doc = editor.Document;
-        string nl = AvaloniaEdit.Document.TextUtilities.GetNewLineFromDocument(doc, Math.Max(1, Math.Min(change.InsertAt, doc.LineCount)));
+        string nl = NewLines.At(doc, Math.Max(1, Math.Min(change.InsertAt, doc.LineCount)));
         using (doc.RunUpdate())
         {
             if (replaceFrom is int from)
@@ -482,7 +482,7 @@ public static class MarkdownCommands
         if (ListEdit.Parse(text) is not { } item) return false;
         int col = editor.CaretOffset - line.Offset;
         if (col < item.ContentStart) return false;
-        string nl = AvaloniaEdit.Document.TextUtilities.GetNewLineFromDocument(doc, line.LineNumber);
+        string nl = NewLines.At(doc, line.LineNumber);
         if (shift)
         {
             string indent = item.Prefix + new string(' ', item.ContentStart - item.Prefix.Length);
@@ -691,7 +691,7 @@ public static class MarkdownCommands
         if (images.Count == 0) return;
         var doc = editor.Document;
         offset = Math.Clamp(offset, 0, doc.TextLength);
-        string newLine = doc.LineCount > 1 ? TextUtilities.GetNewLineFromDocument(doc, 1) : Environment.NewLine;
+        string newLine = NewLines.At(doc, 1);
         string text = string.Join(newLine, images.Select(i => kind switch
         {
             ImageReference.Html => ImageHtml(markdownDirectory, i),
@@ -739,7 +739,7 @@ public static class MarkdownCommands
             line = doc.GetLineByNumber(inTable.LastLine + 1);
             offset = line.EndOffset;
         }
-        string nl = TextUtilities.GetNewLineFromDocument(doc, line.LineNumber);
+        string nl = NewLines.At(doc, line.LineNumber);
         string table = TableEditor.NewTable(columns, rows, nl, headerPrefix);
         bool before = !string.IsNullOrWhiteSpace(doc.GetText(line.Offset, offset - line.Offset));
         bool after = !string.IsNullOrWhiteSpace(doc.GetText(offset, line.EndOffset - offset));
@@ -806,7 +806,7 @@ public static class MarkdownCommands
         var doc = editor.Document;
         int a = editor.SelectionStart, b = a + editor.SelectionLength;
         if (editor.SelectionLength == 0 || !copy && dropOffset >= a && dropOffset <= b) return;
-        string newLine = TextUtilities.GetNewLineFromDocument(doc, doc.GetLineByOffset(dropOffset).LineNumber);
+        string newLine = NewLines.At(doc, doc.GetLineByOffset(dropOffset).LineNumber);
         string text = TextUtilities.NormalizeNewLines(BalancedSelectionText(editor, view) ?? editor.SelectedText, newLine);
         var anchor = doc.CreateAnchor(dropOffset);
         anchor.SurviveDeletion = true;
@@ -970,7 +970,7 @@ public static class MarkdownCommands
                 var line = doc.GetLineByNumber(e.Line + 1);
                 string nl = line.DelimiterLength > 0
                     ? doc.GetText(line.EndOffset, line.DelimiterLength)
-                    : TextUtilities.GetNewLineFromDocument(doc, line.LineNumber);
+                    : NewLines.At(doc, line.LineNumber);
                 switch (e.Kind)
                 {
                     case TableEditKind.Replace:

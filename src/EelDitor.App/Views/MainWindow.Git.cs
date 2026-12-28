@@ -757,6 +757,7 @@ public partial class MainWindow
     private async Task ShowGitChangesAsync(GitRow row)
     {
         if (_gitPanel?.Root is not { } root) return;
+        using var busy = Busy();
         int request = ++_gitShowRequest;
         bool Current() => request == _gitShowRequest && RepositoryComparer.Equals(_gitPanel?.Root, root);
         var e = row.Entry;
@@ -773,6 +774,7 @@ public partial class MainWindow
             return;
         }
         string left = Repositories.IsSvn(root) ? "BASE" : Loc.T("Git.Index");
+        if (KeepsComparison(root, row, left)) return;
         string Decode(byte[]? bytes) => bytes is null ? "" : TextFile.Decode(bytes).Text;
         string rel = e.RelativePath;
         if (row.Staged)
@@ -817,6 +819,35 @@ public partial class MainWindow
     }
 
     /// <summary>
+    /// The row's comparison is on screen already: chosen again, or shown from Open files (with HEAD, which is the same as with the
+    /// index while nothing of the file is staged). It stays as it is, with its place and the caret, and only becomes the Git tab's;
+    /// it was made anew, for seconds in a big file (user's report). What git says now is still read beside it, and taken when it differs.
+    /// </summary>
+    private bool KeepsComparison(string root, GitRow row, string left)
+    {
+        var e = row.Entry;
+        if (_diffView is not { } view || _headComparison is not { } shown
+            || !RepositoryComparer.Equals(shown.Root, root) || shown.Path != e.RelativePath) return false;
+        if (row.Staged)
+        {
+            if (shown is not { Document: null, Base: "HEAD", Right: ":" }) return false;
+        }
+        else
+        {
+            string? baseRevision = e.IsUntracked ? null : ":";
+            if (shown.Document is not { IsClosed: false } doc || !ReferenceEquals(doc, _files.FindByPath(e.FullPath))) return false;
+            if (shown.Base != baseRevision && !(shown.Base == "HEAD" && baseRevision == ":" && !e.HasStaged && e.OriginalPath is null)) return false;
+            _headComparison = shown with { Base = baseRevision };
+            view.LeftTitle = $"{left}: {e.RelativePath}";
+            if (view.Staging == DiffStaging.None && !Repositories.IsSvn(root)) StartPartialStaging(view, DiffStaging.Stage);
+        }
+        view.ActiveEditor.Focus();
+        RefreshCommandStates();
+        RefreshHeadDiffAsync(root).Watch();
+        return true;
+    }
+
+    /// <summary>
     /// Counts the requests for a comparison (the git tab, the git log) and for opening a file: a comparison still being
     /// read gives way to a later click or "Open file".
     /// </summary>
@@ -829,9 +860,10 @@ public partial class MainWindow
     /// </summary>
     private async Task OpenGitFileAsync(GitRow row)
     {
-        ++_gitShowRequest;
-        CloseDiff();
+        int request = ++_gitShowRequest;
+        // The comparison stays until the file is read: the file under it was seen for a moment.
         if (File.Exists(row.Entry.FullPath)) await OpenFileAsync(row.Entry.FullPath, temporary: true);
+        if (request == _gitShowRequest) CloseDiff();
     }
 
     /// <summary>"Add to Open files" in the git tab: the file opened (shown) as one of the open files.</summary>
@@ -840,9 +872,10 @@ public partial class MainWindow
         ++_gitShowRequest;
         if (!File.Exists(row.Entry.FullPath)) return;
         bool compared = _diffView is not null && _active is { } shown && FolderFiles.PathComparer.Equals(shown.FilePath, row.Entry.FullPath);
-        if (!compared) CloseDiff();
+        int request = _gitShowRequest;
         // Shown when it was not: the comparison of it stays when it was being compared.
         if (await OpenFileAsync(row.Entry.FullPath, activate: !compared) is { } doc) KeepDocument(doc);
+        if (!compared && request == _gitShowRequest) CloseDiff();
     }
 
     /// <summary>A file opened from the Git tab only to compare it (see <see cref="EditorDocument.Temporary"/>).</summary>

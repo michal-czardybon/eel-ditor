@@ -27,9 +27,10 @@ public partial class MainWindow
     /// <summary>Blame from a menu of a file: the file shown (opened for a look when it is not open), with the column on.</summary>
     internal async Task BlameFileAsync(string path)
     {
-        ++_gitShowRequest;
-        CloseDiff();
-        if (await OpenFileAsync(path, temporary: true) is not null && !BlameOn) ToggleBlame();
+        int request = ++_gitShowRequest;
+        if (await OpenFileAsync(path, temporary: true) is null) return;
+        if (request == _gitShowRequest) CloseDiff();
+        if (!BlameOn) ToggleBlame();
     }
 
     /// <summary>The same two commands in the git and the svn menu of an open file.</summary>
@@ -78,12 +79,18 @@ public partial class MainWindow
         _blameRefresh.Start();
     }
 
+    private EditorDocument? _blameOf;
+
     /// <summary>The blame of the document shown, for its text as it is now (a stale answer is dropped).</summary>
     internal async Task RefreshBlameAsync()
     {
         if (_blameMargin is not { } margin) return;
         int version = ++_blameVersion;
         var doc = _active;
+        // Not another file's commits beside this text until its own are read.
+        if (!ReferenceEquals(_blameOf, doc)) margin.Lines = [];
+        _blameOf = doc;
+        using var busy = Busy();
         string? root = doc?.FilePath is { } path ? Repositories.FindRoot(path) : null;
         if (doc?.FilePath is null || root is null)
         {

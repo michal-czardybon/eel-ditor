@@ -148,4 +148,117 @@ public class SyntaxSwitchTests
         Assert.Equal(Foreground(w, 1, "Words"), Foreground(w, 1, "and"));
         w.Close();
     }
+
+    /// <summary>The brush of a word in the lines laid out, as they would be drawn now.</summary>
+    private static IBrush? Shown(AvaloniaEdit.TextEditor editor, int lineNumber, string word)
+    {
+        editor.UpdateLayout();
+        Assert.Contains(editor.TextArea.TextView.VisualLines, l => l.FirstDocumentLine.LineNumber == lineNumber);
+        return Foreground(editor, lineNumber, word);
+    }
+
+    // User's report: a file just opened was without colours for a moment; so was each one shown again, and a comparison,
+    // which was also seen at its first line before it went to the first change.
+    [AvaloniaFact]
+    public void AFile_IsColouredWhenItIsFirstDrawn_AndAComparisonIsAtItsFirstChange()
+    {
+        string dir = TestDirs.New();
+        Directory.CreateDirectory(dir);
+        string cs = Path.Combine(dir, "a.cs"), txt = Path.Combine(dir, "b.txt");
+        string text = "class Words\n{\n" + string.Concat(Enumerable.Range(3, 600).Select(i => $"    int Number{i} = 0; /* {i} */\n")) + "}\n";
+        File.WriteAllText(cs, text);
+        File.WriteAllText(txt, "plain\n");
+        SettingsStore.UseDirectory(TestDirs.New());
+        var w = new MainWindow(new AppSettings { WindowWidth = 1200 }, [cs, txt]);
+        w.Show();
+        var until = DateTime.UtcNow.AddSeconds(30);
+        while (!w.StartupCompleted && DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+        var docs = ((OpenFilesModel)w.DataContext!).Documents;
+        var csDoc = docs.Single(d => d.FilePath == cs);
+        var txtDoc = docs.Single(d => d.FilePath == txt);
+        w.Activate(csDoc);
+        Settle(w);
+        w.Editor.ScrollToLine(400);
+        Settle(w);
+        int top = w.Editor.TextArea.TextView.VisualLines[0].FirstDocumentLine.LineNumber + 2;
+        Assert.True(top > 300);
+        w.Activate(txtDoc);
+        Settle(w);
+
+        // No turn of the dispatcher from here on: what is laid out now is the first picture.
+        w.Activate(csDoc);
+        Assert.NotEqual(Shown(w.Editor, top, "Number"), Shown(w.Editor, top, "int"));
+
+        Settle(w);
+        w.OpenDiff("HEAD", text.Replace("Number500 = 0", "Number500 = 1"), "working", csDoc.Document, true, cs);
+        var diff = w.CurrentDiffView!;
+        foreach (var side in new[] { diff.LeftEditor, diff.RightEditor })
+            Assert.NotEqual(Shown(side, 500, "Number"), Shown(side, 500, "int"));
+        w.CloseDiff();
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void AnEditThatChangesTheColoursBelow_DrawsThoseLinesAgain()
+    {
+        string dir = TestDirs.New();
+        Directory.CreateDirectory(dir);
+        string cs = Path.Combine(dir, "a.cs");
+        File.WriteAllText(cs, "class A\n{\n    int first;\n    int second;\n}\n");
+        SettingsStore.UseDirectory(TestDirs.New());
+        var w = new MainWindow(new AppSettings { WindowWidth = 1200 }, [cs]);
+        w.Show();
+        var until = DateTime.UtcNow.AddSeconds(30);
+        while (!w.StartupCompleted && DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+        Settle(w);
+        Assert.NotEqual(Shown(w.Editor, 4, "second"), Shown(w.Editor, 4, "int"));
+        w.Editor.Document.Insert(0, "/*");
+        Eventually(w, () => Equals(Shown(w.Editor, 4, "second"), Shown(w.Editor, 4, "int")));   // all of it a comment now
+        w.Editor.Document.Remove(0, 2);
+        Eventually(w, () => !Equals(Shown(w.Editor, 4, "second"), Shown(w.Editor, 4, "int")));
+        w.Editor.Document.UndoStack.MarkAsOriginalFile();
+        w.Close();
+    }
+
+    // User's question: the contents of a file that has not changed are not read again when it is shown again.
+    [AvaloniaFact]
+    public void TheContentsOfAFile_AreReadOnceForEachText()
+    {
+        string dir = TestDirs.New();
+        Directory.CreateDirectory(dir);
+        string a = Path.Combine(dir, "a.cs"), b = Path.Combine(dir, "b.cs"), md = Path.Combine(dir, "c.md");
+        File.WriteAllText(a, "class A { void One() { } }\n");
+        File.WriteAllText(b, "class B { void Two() { } }\n");
+        File.WriteAllText(md, "# Title\n");
+        SettingsStore.UseDirectory(TestDirs.New());
+        var w = new MainWindow(new AppSettings { WindowWidth = 1200 }, [a, b, md]);
+        w.Show();
+        Eventually(w, () => w.StartupCompleted);
+        var docs = ((OpenFilesModel)w.DataContext!).Documents;
+        EditorDocument Doc(string path) => docs.Single(d => d.FilePath == path);
+        void ShowDoc(string path, string first)
+        {
+            w.Activate(Doc(path));
+            Eventually(w, () => w.Outline!.Headings.FirstOrDefault()?.Text.EndsWith(first) == true);
+        }
+        w.Activate(Doc(a));
+        w.RunCommand("view.outline");
+        ShowDoc(a, "A");
+        ShowDoc(b, "B");
+        Assert.Equal(2, w.OutlineReads);
+        for (int i = 0; i < 2; i++) { ShowDoc(md, "Title"); ShowDoc(a, "A"); ShowDoc(b, "B"); }
+        Assert.Equal(2, w.OutlineReads);
+
+        // Known already: listed at once, with no other file's entries in between.
+        w.Activate(Doc(a));
+        Assert.EndsWith("A", w.Outline!.Headings[0].Text);
+
+        // Several keys are read once, when the typing pauses.
+        for (int i = 0; i < 5; i++) w.Editor.Document.Insert(6, "X");
+        Assert.Equal(2, w.OutlineReads);
+        Eventually(w, () => w.Outline.Headings[0].Text.EndsWith("XXXXXA"));
+        Assert.Equal(3, w.OutlineReads);
+        w.Editor.Document.UndoStack.MarkAsOriginalFile();
+        w.Close();
+    }
 }

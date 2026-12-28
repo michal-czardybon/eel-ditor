@@ -18,6 +18,24 @@ internal static class RecycleBin
     /// <summary>Tests delete for good: their temporary files do not belong in the user's Recycle Bin.</summary>
     internal static bool DeleteForGoodForTests { get; set; }
 
+    /// <summary>
+    /// <see cref="Delete"/> beside the window's thread: the Recycle Bin can take a second for a small file. On Windows on a thread
+    /// of the kind the shell and its extensions expect.
+    /// </summary>
+    public static Task DeleteAsync(string path)
+    {
+        if (!OperatingSystem.IsWindows()) return Task.Run(() => Delete(path));
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try { Delete(path); done.SetResult(); }
+            catch (Exception ex) { done.SetException(ex); }
+        }) { IsBackground = false }; // closing the program does not stop it half way
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return done.Task;
+    }
+
     /// <summary>Deletes the file; throws <see cref="IOException"/> when it could not be.</summary>
     public static void Delete(string path)
     {

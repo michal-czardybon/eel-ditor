@@ -1,5 +1,29 @@
 # Release notes
 
+## 1.6.0
+
+- **NEW:** The font size of the history of a file: Ctrl+wheel, Ctrl+plus/minus/0 while the keyboard is in it, or A− and A+. It is common to the history and the Git log.
+- **NEW:** Both font sizes, of the text and of the Git/SVN log, are in Preferences.
+- **NEW:** Settings → **Indentation and line endings…**: the Tab key, the width of a tab and the line endings of new documents in one window, with a sample that follows the choices. The line endings of new documents could not be chosen before.
+- **NEW:** Ctrl+E exports to PDF.
+- **NEW:** "Show changes" above an old version of a file: what its commit changed in it.
+- **CHANGED:** Converting indentation to tabs or spaces takes the whole document when nothing is selected; it was only the line with the cursor. How many spaces make a tab is now found in the file, whatever the width of a tab is set to, and asked for when the file is indented unevenly.
+- **CHANGED:** The git and SVN commands of the File menu are a section of their own.
+- **CHANGED:** The button "File history" stays pressed while the history is shown, and turns it off too; so do its menu command and shortcut.
+- **CHANGED:** The command that a double click runs is bold in context menus.
+- **CHANGED:** "Compare with working copy" is now "Compare working copy", as it shows what the working copy changed since that version. "File log…" in the history of a file is now "Full log…".
+- **CHANGED:** The eel on the button of Eel mode keeps its thickness longer and narrows only at the end of its tail, as on the program's icon.
+- **FIXED:** Files, and comparisons above all, were shown without syntax colours for a moment. The lines in view are now coloured before they are shown, and comparisons open faster.
+- **FIXED:** A click in the Git tab on the file whose comparison was already on screen made the same comparison again.
+- **FIXED:** A file deleted in the Git tab stayed in the list until the Recycle Bin and git were done, and the window stood still meanwhile.
+- **FIXED:** The Contents of a file that has not changed is not read again each time the file is shown.
+- **FIXED:** Views that were seen for a moment on the way to another: the start of a file before the place you left it at, the first lines of a comparison before its first change, the file before its comparison, an empty history or Contents, the blame of the file shown before. When reading takes longer, the status bar says so.
+- **FIXED:** The comment commands use the signs of the language chosen in "Display as"; they knew only the file's extension. JSON files get `//`, not `#`.
+- **FIXED:** Removing spaces at line ends took very long in files of many thousand such lines.
+- **FIXED:** Marks of spaces and tabs were missing in the lower half of the window and everywhere further down a file.
+- **FIXED:** Enter in a document of one line inserted the system's line ending, also when another one was chosen in the status bar.
+- **FIXED:** The commands of a file's history looked ready to use before any commit was chosen, and did nothing.
+
 ## 1.5.0
 
 - **NEW:** Subversion (SVN) in the same tab as git, now named **Git/SVN**: changed and new files in one list, where ticked files go into the commit; update, history, blame, comparison with BASE, conflicts, and **Checkout from SVN** in the File menu. Needs the `svn` program (in TortoiseSVN's installer: "command line client tools"). Switch, merge and branches open TortoiseSVN's windows when it is installed.

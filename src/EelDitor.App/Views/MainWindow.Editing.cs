@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Rendering;
+using EelDitor.App.Documents;
 using EelDitor.App.Editor;
 using EelDitor.App.Services;
 using EelDitor.Markdown;
@@ -34,7 +35,7 @@ public partial class MainWindow
         return (first, last);
     }
 
-    private string NewLineAt(int lineNumber) => TextUtilities.GetNewLineFromDocument(Editor.Document, lineNumber);
+    private string NewLineAt(int lineNumber) => NewLines.At(Editor.Document, lineNumber);
 
     private void DuplicateLines()
     {
@@ -104,14 +105,26 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>The comment signs of the language the document is shown as ("Display as"), else of its file's type.</summary>
     private (string? Line, string? BlockStart, string? BlockEnd) CommentTokens()
     {
-        string ext = Path.GetExtension(_active?.FilePath ?? "").ToLowerInvariant();
-        return ext switch
+        if (_active?.SyntaxOverride is { } syntax)
+        {
+            var extensions = syntax == EditorDocument.MarkdownSyntax ? [".md"]
+                : _textMateRegistry.GetAvailableLanguages().FirstOrDefault(l => l.Id == syntax)?.Extensions ?? [];
+            foreach (string extension in extensions)
+                if (CommentTokens(extension.ToLowerInvariant()) is { } known) return known;
+        }
+        return CommentTokens(Path.GetExtension(_active?.FilePath ?? "").ToLowerInvariant()) ?? ("#", null, null);
+    }
+
+    private static (string? Line, string? BlockStart, string? BlockEnd)? CommentTokens(string extension)
+    {
+        return extension switch
         {
             ".cs" or ".c" or ".h" or ".cpp" or ".hpp" or ".cc" or ".cxx" or ".java" or ".js" or ".mjs" or ".ts" or ".tsx" or ".jsx"
                 or ".go" or ".rs" or ".swift" or ".kt" or ".kts" or ".scala" or ".dart" or ".php" or ".fs" or ".groovy" or ".gradle"
-                or ".jsonc" or ".proto" or ".zig" or ".v" or ".sv" => ("//", "/*", "*/"),
+                or ".json" or ".jsonc" or ".proto" or ".zig" or ".v" or ".sv" => ("//", "/*", "*/"),
             ".css" or ".scss" or ".less" => (null, "/*", "*/"),
             ".py" or ".ps1" or ".psm1" or ".sh" or ".bash" or ".zsh" or ".yml" or ".yaml" or ".toml" or ".r" or ".pl" or ".rb"
                 or ".cmake" or ".mk" or ".dockerfile" or ".conf" or ".properties" or ".gitignore" or ".tf" or ".nim" => ("#", null, null),
@@ -121,7 +134,7 @@ public partial class MainWindow
             ".vb" or ".vbs" => ("'", null, null),
             ".tex" or ".erl" => ("%", null, null),
             ".html" or ".htm" or ".xml" or ".xaml" or ".axaml" or ".csproj" or ".props" or ".targets" or ".svg" or ".md" or ".vue" or ".config" => (null, "<!--", "-->"),
-            _ => ("#", null, null),
+            _ => null,
         };
     }
 
@@ -221,18 +234,17 @@ public partial class MainWindow
     private void TrimTrailingWhitespace()
     {
         var doc = Editor.Document;
-        using (doc.RunUpdate())
+        var edits = new List<(int Offset, int Length, string Text)>();
+        foreach (var line in doc.Lines)
         {
-            foreach (var line in doc.Lines.Reverse().ToList())
-            {
-                string t = doc.GetText(line);
-                int n = t.Length;
-                while (n > 0 && t[n - 1] is ' ' or '\t') n--;
-                // A Markdown hard line break (two or more trailing spaces) is significant: two spaces are kept.
-                if (_active?.IsMarkdown == true && t.Length - n >= 2 && t.AsSpan(n).Trim(' ').IsEmpty) n += 2;
-                if (n < t.Length) doc.Remove(line.Offset + n, t.Length - n);
-            }
+            string t = doc.GetText(line);
+            int n = t.Length;
+            while (n > 0 && t[n - 1] is ' ' or '\t') n--;
+            // A Markdown hard line break (two or more trailing spaces) is significant: two spaces are kept.
+            if (_active?.IsMarkdown == true && t.Length - n >= 2 && t.AsSpan(n).Trim(' ').IsEmpty) n += 2;
+            if (n < t.Length) edits.Add((line.Offset + n, t.Length - n, ""));
         }
+        ReplaceAtOnce(doc, edits);
     }
 
     private async Task GoToLineAsync()
@@ -459,6 +471,19 @@ public partial class MainWindow
     {
         SideStrip.IsVisible = SidebarCollapsed;
         SideCollapse.IsVisible = !SidebarCollapsed;
+    }
+
+    /// <summary>The zoom keys and commands: of the file's history while the keyboard is in it, else of the text.</summary>
+    private void ZoomHere(int step)
+    {
+        if (ResultsHost.Child is HistoryPanel { IsKeyboardFocusWithin: true } history) history.Zoom(step);
+        else Zoom(step);
+    }
+
+    private void SaveLogTextSize(double size)
+    {
+        _settings.GitLogFontSize = size;
+        SettingsStore.Save(_settings);
     }
 
     private void Zoom(int step)
@@ -891,6 +916,31 @@ public partial class MainWindow
         ShowQuickStart();
     }
 
+    /// <summary>The size of the log set in the preferences, in what is open already.</summary>
+    internal void ApplyLogTextSize()
+    {
+        double size = _settings.GitLogFontSize;
+        (ResultsHost.Child as HistoryPanel)?.SetTextSize(size);
+        foreach (var window in OwnedWindows.ToList())
+        {
+            if (window is GitLogWindow log) log.SetTextSize(size);
+            else if (window is GitConsoleWindow console) console.SetTextSize(size);
+        }
+    }
+
+    private async Task ShowIndentationSettingsAsync()
+    {
+        var dlg = new IndentationWindow(_settings, Palette);
+        await dlg.ShowDialog(this);
+        if (!dlg.Saved) return;
+        SetIndentation(_settings.UseSpaces, _settings.TabSize);
+        // New documents nothing was written in yet are still new.
+        foreach (var doc in _files.Documents)
+            if (doc is { FilePath: null, Version: null, Document.TextLength: 0 }) doc.Eol = NewLineEndings;
+        UpdateStatus();
+        SettingsStore.Save(_settings);
+    }
+
     private async Task ShowSettingsAsync()
     {
         var dlg = new SettingsWindow(_settings);
@@ -899,6 +949,9 @@ public partial class MainWindow
         Editor.FontFamily = new FontFamily(_settings.FontFamily);
         SymbolWidths.Use(Editor.FontFamily);
         Editor.FontSize = _settings.FontSize;
+        _diffView?.SetFontSize(Editor.FontSize);
+        _diffLinePanel?.SetFont(Editor.FontFamily, Editor.FontSize);
+        ApplyLogTextSize();
         SetIndentation(_settings.UseSpaces, _settings.TabSize);
         App.ApplyTheme(_settings.Theme);
         UpdateNavigationButtons(); // the tabs

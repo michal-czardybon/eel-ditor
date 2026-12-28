@@ -21,6 +21,7 @@ public partial class MainWindow
     /// </summary>
     internal async Task ShowCommitFileChangesAsync(string root, string? from, GitCommit to, GitCommitFile file)
     {
+        using var busy = Busy();
         int request = ++_gitShowRequest;
         from ??= await GitService.ParentAsync(root, to.Hash);
         string oldPath = file.OriginalPath ?? file.Path;
@@ -46,6 +47,7 @@ public partial class MainWindow
     /// </summary>
     private async Task ShowVersionAsync(string root, GitCommit commit, string fullPath)
     {
+        using var busy = Busy();
         int request = ++_gitShowRequest;
         var bytes = await RevisionAsync(root, commit.Hash, commit.PathAtCommit);
         if (request != _gitShowRequest) return; // another one was asked for, or a file was opened meanwhile
@@ -74,7 +76,8 @@ public partial class MainWindow
 
     private async Task CompareVersionWithCurrentAsync(OldVersion version)
     {
-        if (await OpenFileAsync(version.FullPath) is { } doc) await CompareCommitWithCurrentAsync(doc, version.Root, version.Commit);
+        // Not shown first: the comparison follows, and the file alone was seen for a moment.
+        if (await OpenFileAsync(version.FullPath, activate: false) is { } doc) await CompareCommitWithCurrentAsync(doc, version.Root, version.Commit);
     }
 
     /// <summary>An old version is not changed (its line endings and encoding have commands of their own): says why.</summary>
@@ -127,7 +130,7 @@ public partial class MainWindow
     {
         string full = Path.Combine(root, file.Path);
         if (!File.Exists(full)) { SetStatusMessage(Loc.T("Git.LogNotOnDisk", file.Path)); return; }
-        if (await OpenFileAsync(full) is not { } doc) return;
+        if (await OpenFileAsync(full, activate: false) is not { } doc) return;
         await CompareCommitWithCurrentAsync(doc, root, commit with { PathAtCommit = file.Path });
         BringToFront();
     }

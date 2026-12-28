@@ -29,7 +29,10 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, AppCommand> _commands = new();
     private readonly FileMonitor _monitor = new();
     private readonly EelRegistryOptions _textMateRegistry;
-    private readonly TextMate.Installation _textMate;
+    private readonly SyntaxColouring _textMate;
+
+    /// <summary>The syntax colours of the editor (tests).</summary>
+    internal SyntaxColouring Colouring => _textMate;
     private readonly TextDocument _emptyDocument = new() { UndoStack = { SizeLimit = 0 } };
     private MarkdownView? _markdown;
 
@@ -67,7 +70,7 @@ public partial class MainWindow : Window
 
         _textMateRegistry = Warmup.TextMateRegistry();
         LongLineCut.Attach(Editor);
-        _textMate = LongLines.InstallTextMate(Editor, _textMateRegistry);
+        _textMate = new SyntaxColouring(Editor, _textMateRegistry);
         StartupTrace.Mark("  textmate");
 
         ConfigureEditor();
@@ -388,6 +391,7 @@ public partial class MainWindow : Window
         o.IndentationSize = _settings.TabSize;
         o.ConvertTabsToSpaces = _settings.UseSpaces;
         o.CutCopyWholeLine = true;
+        EelDitor.App.Editor.NewLines.HandleEnter(Editor);
 
         var area = Editor.TextArea;
         // Status and toolbar updates must never throw into AvaloniaEdit: its caret moves in the middle of operations
@@ -554,7 +558,7 @@ public partial class MainWindow : Window
         UpdateTableTools();
         UpdateConfidentialWatch();
         UpdateConfidentialCover();
-        if (!doc.IsHex && !RestoreView(doc)) RestoreScroll(doc, attempts: 4);
+        if (!doc.IsHex && !RestoreView(doc) && !ScrollNow(doc)) RestoreScroll(doc, attempts: 4);
         if (BlameOn && !doc.IsHex) RefreshBlameAsync().Watch();
         FollowHistory();
     }
@@ -591,6 +595,23 @@ public partial class MainWindow : Window
         var tv = Editor.TextArea.TextView;
         return doc.TopLine > 0 && doc.TopLine <= doc.Document.LineCount
             && Math.Abs(tv.VerticalOffset - (tv.GetVisualTopByDocumentLine(doc.TopLine) + doc.TopLineOffset)) <= 1;
+    }
+
+    /// <summary>
+    /// A document shown again where it was, before it is drawn: it was seen at its start for a moment. False: not reached (or
+    /// nothing is laid out yet), <see cref="RestoreScroll"/> goes on.
+    /// </summary>
+    private bool ScrollNow(EditorDocument doc)
+    {
+        if (doc.TopLine <= 0 || !Editor.IsEffectivelyVisible || Editor.Bounds.Height <= 0) return false;
+        Editor.UpdateLayout();
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            ScrollToRemembered(doc);
+            Editor.UpdateLayout();
+            if (IsAtRemembered(doc)) return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -1173,6 +1194,44 @@ public partial class MainWindow : Window
 
     private IDisposable? _statusTimer;
 
+    /// <summary>What takes longer than this is said to be going on; shorter, a sign would only blink.</summary>
+    internal static readonly TimeSpan BusyAfter = TimeSpan.FromMilliseconds(300);
+
+    private int _busy;
+
+    /// <summary>
+    /// While something asked for is being read (from the disk, git, a server) and the old view stays: after a moment the status
+    /// bar and the pointer say so, until the result is disposed.
+    /// </summary>
+    internal IDisposable Busy() => new BusySign(this);
+
+    private sealed class BusySign : IDisposable
+    {
+        private readonly MainWindow _window;
+        private readonly IDisposable _timer;
+        private bool _shown;
+
+        public BusySign(MainWindow window)
+        {
+            _window = window;
+            _timer = DispatcherTimer.RunOnce(() => { _shown = true; window.ShowBusy(+1); }, BusyAfter);
+        }
+
+        public void Dispose()
+        {
+            _timer.Dispose();
+            if (_shown) _window.ShowBusy(-1);
+            _shown = false;
+        }
+    }
+
+    private void ShowBusy(int change)
+    {
+        _busy += change;
+        StatusBusy.IsVisible = _busy > 0;
+        Cursor = _busy > 0 ? new Cursor(StandardCursorType.AppStarting) : null;
+    }
+
     // ---------------------------------------------------------------- info bar
 
     private void UpdateInfoBar()
@@ -1193,6 +1252,7 @@ public partial class MainWindow : Window
         {
             var commit = old.Commit;
             InfoBarText.Text = Loc.T("Info.OldVersion", commit.ShortHash, commit.Date.LocalDateTime.ToString("yyyy-MM-dd HH:mm"), commit.Subject);
+            Button(Loc.T("Git.LogShowChanges"), () => ShowVersionChangesAsync(d, old).Watch());
             if (_files.FindByPath(old.FullPath) is not null || File.Exists(old.FullPath))
                 Button(Loc.T("Git.LogCompareWorking"), () => CompareVersionWithCurrentAsync(old).Watch());
             Button(Loc.T("Button.Close"), () => CloseByUser(d));

@@ -2,6 +2,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using EelDitor.App.Documents;
 using EelDitor.App.Services;
 using EelDitor.App.Views;
@@ -125,5 +126,115 @@ public class TabsAndLineEndingsTests
         Assert.Equal(before, Lines());
         w.RunCommand("view.allChars");
         Assert.False(w.ShowsEndOfLine || w.ShowsSpaces);
+    }
+
+    private static T Part<T>(Avalonia.Visual root, string name) where T : Avalonia.Controls.Control =>
+        root.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+
+    private static void Settle() { for (int i = 0; i < 20; i++) Dispatcher.UIThread.RunJobs(); }
+
+    // User's request: tabs and line endings in a window like Preferences, with a sample.
+    [AvaloniaFact]
+    public void TheIndentationWindow_ShowsASample_AndItsChoicesHoldForNewDocuments()
+    {
+        var (w, doc) = Open("a.txt", "x\r\n\ty\r\n");
+        w.NewDocument();
+        var empty = ((OpenFilesModel)w.DataContext!).Active!;
+        w.RunCommand("settings.indent");
+        Settle();
+        var dialog = w.OwnedWindows.OfType<IndentationWindow>().Single();
+        string system = Environment.NewLine;
+        Assert.StartsWith("if (ready)" + system + "{" + system + "\tstart();", dialog.Sample.Text);
+
+        Part<Avalonia.Controls.RadioButton>(dialog, "IndentSpaces").IsChecked = true;
+        Part<Avalonia.Controls.NumericUpDown>(dialog, "IndentWidth").Value = 3;
+        Part<Avalonia.Controls.ComboBox>(dialog, "NewLineEndings").SelectedIndex = 2; // Unix
+        Assert.Contains("{\n   start();\n   while (busy)\n      wait();\n}", dialog.Sample.Text);
+        Assert.False(w.Settings.UseSpaces); // only a sample until OK
+        dialog.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Single(b => b.Content as string == Loc.T("Button.Ok"))
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Settle();
+        Assert.Equal((true, 3, EelDitor.Core.Text.EolKind.Lf), (w.Settings.UseSpaces, w.Settings.TabSize, w.Settings.NewLineEndings!.Value));
+        Assert.Equal((true, 3), (w.Editor.Options.ConvertTabsToSpaces, w.Editor.Options.IndentationSize));
+        Assert.Equal(EelDitor.Core.Text.EolKind.Lf, SettingsStore.Load().NewLineEndings);
+
+        // The empty document that was there already, and the next one.
+        foreach (bool another in new[] { false, true })
+        {
+            if (another) w.NewDocument();
+            var fresh = ((OpenFilesModel)w.DataContext!).Active!;
+            Assert.Equal(another, !ReferenceEquals(fresh, empty));
+            Assert.False(fresh.IsDirty);
+            w.Editor.TextArea.Focus();
+            w.KeyTextInput("a");
+            w.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            w.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            Settle();
+            Assert.Equal("a\n   ", fresh.Document.Text);
+        }
+        // A file with lines keeps its own.
+        Assert.Equal(("x\r\n\ty\r\n", EelDitor.Core.Text.EolKind.CrLf, false), (doc.Document.Text, doc.Eol, doc.IsDirty));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheIndentationWindow_Cancelled_ChangesNothing()
+    {
+        var (w, _) = Open("a.txt", "x");
+        w.RunCommand("settings.indent");
+        Settle();
+        var dialog = w.OwnedWindows.OfType<IndentationWindow>().Single();
+        Part<Avalonia.Controls.RadioButton>(dialog, "IndentSpaces").IsChecked = true;
+        dialog.Close();
+        Settle();
+        Assert.Equal((false, 4, null), (w.Settings.UseSpaces, w.Settings.TabSize, w.Settings.NewLineEndings));
+        w.Close();
+    }
+
+    // The place of a line was counted twice: no marks below the middle of the window, and none at all further down a file.
+    [AvaloniaFact]
+    public void MarksOfTabs_AreDrawnInEveryLineInView()
+    {
+        var (w, _) = Open("a.txt", string.Concat(Enumerable.Repeat("\tx\r\n", 400)), new AppSettings { ShowSpacesAndTabs = true });
+        var view = w.Editor.TextArea.TextView;
+        var marks = w.Editor.GetVisualDescendants().OfType<EelDitor.App.Editor.WhitespaceMarks>().Single();
+        foreach (int line in new[] { 1, 200 })
+        {
+            w.Editor.ScrollToVerticalOffset((line - 1) * view.DefaultLineHeight);
+            Settle();
+            w.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Settle();
+            int inView = view.VisualLines.Count(l => l.FirstDocumentLine.Length > 0);
+            Assert.True(inView > 10);
+            Assert.InRange(marks.SpacesDrawn, inView - 1, inView);
+        }
+        w.Close();
+    }
+
+    // Enter in a document without a line end inserted the system's, whatever was chosen for it in the status bar.
+    [AvaloniaTheory]
+    [InlineData("a.txt")]
+    [InlineData("a.md")]
+    public void Enter_InADocumentOfOneLine_InsertsTheChosenLineEnd(string name)
+    {
+        var (w, doc) = Open(name, "  one two");
+        doc.Eol = EelDitor.Core.Text.EolKind.Cr; // not the default of any system
+        w.Editor.TextArea.Focus();
+        w.Editor.Select(5, 1);
+        w.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        w.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Settle();
+        Assert.Equal("  one\r  \r  two", doc.Document.Text);
+        w.RunCommand("edit.undo");
+        w.RunCommand("edit.undo");
+        Assert.Equal("  one two", doc.Document.Text);
+        // One Enter is one step to undo.
+        w.Editor.Select(5, 1);
+        w.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Assert.Equal(("  one\r  two", 8), (doc.Document.Text, w.Editor.CaretOffset));
+        w.RunCommand("edit.undo");
+        Assert.Equal("  one two", doc.Document.Text);
+        w.Close();
     }
 }

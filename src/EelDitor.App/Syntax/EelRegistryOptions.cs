@@ -2,6 +2,7 @@ using TextMateSharp.Grammars;
 using TextMateSharp.Internal.Grammars.Reader;
 using TextMateSharp.Internal.Types;
 using TextMateSharp.Registry;
+using TextMateSharp.Themes;
 
 namespace EelDitor.App.Syntax;
 
@@ -29,6 +30,16 @@ public sealed class EelRegistryOptions : RegistryOptions, IRegistryOptions
     public EelRegistryOptions(ThemeName theme) : base(theme) => _theme = theme;
 
     public ThemeName Theme => _theme;
+
+    private readonly Dictionary<ThemeName, IRawTheme> _themes = [];
+
+    /// <summary>Each theme is read once: a comparison asks for it four times.</summary>
+    public new IRawTheme LoadTheme(ThemeName name)
+    {
+        lock (_themes) return _themes.TryGetValue(name, out var known) ? known : _themes[name] = base.LoadTheme(name);
+    }
+
+    public new IRawTheme GetDefaultTheme() => LoadTheme(_theme);
 
     public new IRawGrammar GetGrammar(string scopeName)
     {

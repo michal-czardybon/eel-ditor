@@ -41,20 +41,45 @@ public partial class MainWindow
         if (_outline is not { } outline || !OutlineShown) return;
         if (_active is not { IsLarge: false, IsHex: false } doc)
         {
+            _outlineOf = null;
             outline.ShowMessage(Loc.T("Outline.NotAvailable"));
             return;
         }
         if (!doc.IsMarkdown)
         {
             if (OutlineReader(doc) is { } read) ReadOutlineAsync(outline, doc, read).Watch();
-            else outline.ShowMessage(Loc.T("Outline.NotAvailable"));
+            else
+            {
+                _outlineOf = null;
+                outline.ShowMessage(Loc.T("Outline.NotAvailable"));
+            }
+            return;
+        }
+        if (KnownOutline(doc, null) is { } known)
+        {
+            outline.Show(known, Editor.TextArea.Caret.Line - 1);
+            _outlineOf = null;
             return;
         }
         var source = new DocumentLineSource(doc.Document);
         var model = _markdown is { IsCsv: false } view && ReferenceEquals(view.Document, doc.Document) ? view.Model : MarkdownDocument.Parse(source);
-        outline.Show(HeadingAnchors.Headings(source, model), Editor.TextArea.Caret.Line - 1);
+        var headings = HeadingAnchors.Headings(source, model);
+        _outlines.AddOrUpdate(doc, new(doc.Document.Version, null, headings));
+        outline.Show(headings, Editor.TextArea.Caret.Line - 1);
         _outlineOf = null;
     }
+
+    private sealed record KnownContents(ITextSourceVersion Version, Func<string, List<OutlineItem>>? Read, IReadOnlyList<Heading> Entries);
+
+    /// <summary>The contents of each open document as last read, so that a file that has not changed is not read again.</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EditorDocument, KnownContents> _outlines = [];
+
+    /// <param name="read">How the contents are read; null: as Markdown.</param>
+    private IReadOnlyList<Heading>? KnownOutline(EditorDocument doc, Func<string, List<OutlineItem>>? read) =>
+        _outlines.TryGetValue(doc, out var known) && known.Version == doc.Document.Version && known.Read == read ? known.Entries : null;
+
+    /// <summary>How many times a text was read for its contents (tests).</summary>
+    internal int OutlineReads { get; private set; }
 
     /// <summary>The text whose contents the tab shows or is reading, and how they are read (not of Markdown).</summary>
     private (EditorDocument Doc, ITextSourceVersion Version, Func<string, List<OutlineItem>> Read)? _outlineOf;
@@ -63,17 +88,26 @@ public partial class MainWindow
     private async Task ReadOutlineAsync(OutlinePanel outline, EditorDocument doc, Func<string, List<OutlineItem>> read)
     {
         var asked = (doc, doc.Document.Version, read);
-        if (_outlineOf is { } known && ReferenceEquals(known.Doc, doc) && known.Version == asked.Version && known.Read == read && outline.ShowsCode)
+        if (_outlineOf is { } known && ReferenceEquals(known.Doc, doc) && known.Version == asked.Version && known.Read == read)
         {
             outline.MarkCurrent(Editor.TextArea.Caret.Line - 1);
             return;
         }
-        if (!outline.ShowsCode || !ReferenceEquals(_outlineOf?.Doc, doc)) outline.ShowMessage(""); // not the lines of another file
+        bool ofAnother = !outline.ShowsCode || !ReferenceEquals(_outlineOf?.Doc, doc);
         _outlineOf = asked;
-        outline.ShowsCode = true;
+        if (KnownOutline(doc, read) is { } unchanged)
+        {
+            outline.Show(unchanged, Editor.TextArea.Caret.Line - 1, code: true);
+            return;
+        }
+        OutlineReads++;
         var text = doc.Document.CreateSnapshot();
-        var items = await Task.Run(() => read(text.Text).ConvertAll(i => new Heading(i.Line, i.Level, i.Text)));
-        if (_outlineOf != asked || !outline.ShowsCode || !ReferenceEquals(_active, doc)) return;
+        var reading = Task.Run(() => read(text.Text).ConvertAll(i => new Heading(i.Line, i.Level, i.Text)));
+        // The entries of another file go when reading takes long; an empty list for a moment was only a blink.
+        if (ofAnother && await Task.WhenAny(reading, Task.Delay(BusyAfter)) != reading && _outlineOf == asked) outline.ShowMessage("");
+        var items = await reading;
+        if (doc.Document.Version == asked.Version) _outlines.AddOrUpdate(doc, new(asked.Version, read, items));
+        if (_outlineOf != asked || !ReferenceEquals(_active, doc)) return;
         outline.Show(items, Editor.TextArea.Caret.Line - 1, code: true);
     }
 

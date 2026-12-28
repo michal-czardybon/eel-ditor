@@ -36,7 +36,7 @@ public sealed partial class DiffView : Grid
     private readonly TextBlock _summary = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0) };
     private readonly DispatcherTimer _recompute;
     private readonly EelRegistryOptions _registry;
-    private readonly TextMate.Installation? _leftTm, _rightTm;
+    private readonly SyntaxColouring? _leftTm, _rightTm;
     private DiffResult _diff;
     private bool _syncing;
     private Vector? _syncedLeftOffset, _syncedRightOffset;
@@ -71,15 +71,15 @@ public sealed partial class DiffView : Grid
         _words.TextArea.TextView.LineTransformers.Add(new WordDiffColorizer(this));
         _words.TextArea.TextView.BackgroundRenderers.Add(new CurrentChangeRenderer(this));
 
-        _registry = new EelRegistryOptions(theme);
+        _registry = Warmup.TextMateRegistry();
         // Not coloured with a line too long to colour on either side (see LongLines).
         if (extension is not null && _registry.GetLanguageByExtension(extension) is { } lang
             && !LongLines.TooLongToColour(leftDocument) && !LongLines.TooLongToColour(rightDocument))
         {
             string scope = _registry.GetScopeByLanguageId(lang.Id);
-            _leftTm = LongLines.InstallTextMate(_left, _registry);
+            _leftTm = new SyntaxColouring(_left, _registry);
             _leftTm.SetGrammar(scope);
-            _rightTm = LongLines.InstallTextMate(_right, _registry);
+            _rightTm = new SyntaxColouring(_right, _registry);
             _rightTm.SetGrammar(scope);
         }
         ApplyPalette(palette, theme);
@@ -151,7 +151,12 @@ public sealed partial class DiffView : Grid
         leftDocument.Changed += OnDocumentChanged;
         rightDocument.Changed += OnDocumentChanged;
         UpdateSummary();
-        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(GoToFirstChange, DispatcherPriority.Background);
+        // The keyboard comes after a menu that opened the comparison has closed and given it back.
+        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (!_firstShown) GoToFirstChange();
+            else if (!_closed) ActiveEditor.Focus();
+        }, DispatcherPriority.Background);
         DetachedFromVisualTree += (_, _) =>
         {
             _closed = true;
@@ -206,9 +211,10 @@ public sealed partial class DiffView : Grid
             _words.IsVisible = value;
             if (value) ComputeWords();
             UpdateSummary();
+            bool opened = _firstShown;
             Dispatcher.UIThread.Post(() =>
             {
-                if (_closed || _wordMode != value) return;
+                if (_closed || _wordMode != value || opened != _firstShown) return; // or at the first change already
                 if (value) ShowWordsAt(newLine, onChange);
                 else ShowLinesAt(newLine);
             }, DispatcherPriority.Background);
@@ -219,6 +225,9 @@ public sealed partial class DiffView : Grid
     public event Action<bool>? WordModeChanged;
     internal event Action? ActiveEditorChanged;
     internal event Action? SelectionChanged;
+
+    /// <summary>The name of the left version (the same text can be of the index and of HEAD).</summary>
+    internal string LeftTitle { set => _leftTitle.Text = value + "  " + Loc.T("Diff.ReadOnly"); }
 
     internal TextEditor ActiveEditor => _wordMode ? _words : _leftActive ? _left : _right;
     internal string ActiveEditorTitle => _wordMode ? Loc.T("Diff.WordMode") : (_leftActive ? _leftTitle.Text : _rightTitle.Text) ?? "";
@@ -534,6 +543,27 @@ public sealed partial class DiffView : Grid
         }
         GoToBlock(blocks[idx]);
         return true;
+    }
+
+    private bool _firstShown;
+
+    /// <summary>
+    /// The first change is in view before the comparison is drawn: its first lines were seen for a moment, then it jumped.
+    /// </summary>
+    /// <param name="shown">The colours of the editor that shows the right side's document, if one does.</param>
+    internal void ShowFirstChange(SyntaxColouring? shown = null)
+    {
+        // Both sides are the same before the first change; the lines in view above it are less than these.
+        if (shown is not null && _diff.Blocks.Count > 0 && _diff.Blocks[0] is var first && first.OldStart == first.NewStart)
+        {
+            _leftTm?.StartAsIn(shown, first.NewStart - 100);
+            _rightTm?.StartAsIn(shown, first.NewStart - 100);
+        }
+        UpdateLayout();
+        if (_closed || Bounds.Height <= 0) return; // not laid out yet: it goes there later
+        _firstShown = true;
+        GoToFirstChange();
+        UpdateLayout();
     }
 
     /// <summary>
