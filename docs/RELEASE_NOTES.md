@@ -1,9 +1,10 @@
 # Release notes
 
-## Unreleased
+## 1.6.1
 
 - **NEW:** The interface in Neolatino, the common language of the Romance family (Settings → Preferences).
 - **NEW:** The interface in Folkspraak, a common language of the Germanic family.
+- **CHANGED:** The eel on the button of Eel mode has the longer part with the head and the shorter tail, as on the program's icon.
 
 ## 1.6.0
 
