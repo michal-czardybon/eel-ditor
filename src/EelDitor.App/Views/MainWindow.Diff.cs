@@ -259,10 +259,13 @@ public partial class MainWindow
             if (head is null && comparison.OriginalPath is { } original)
                 head = await RevisionAsync(root, "HEAD", original);
         }
+        // A new file, compared with nothing: once it is added (here or in a console) the index has it.
+        else head = await RevisionAsync(root, ":", comparison.Path);
 
         // An editable working side stays attached to its live document. A staged comparison has two snapshots.
         var index = comparison is { Document: null, Right: { } rightRevision } ? await GitService.ShowAsync(root, rightRevision, comparison.Path) : null;
         if (!ReferenceEquals(view, _diffView) || version != _headRefreshVersion) return;
+        if (comparison.Base is null && head is not null && ReferenceEquals(comparison, _headComparison)) _headComparison = comparison with { Base = ":" };
         string Decode(byte[]? bytes) => bytes is null ? ""
             : comparison.Document is { } doc ? DecodeFor(doc, bytes) : TextFile.Decode(bytes).Text;
         string left = Decode(head);
@@ -469,8 +472,12 @@ public partial class MainWindow
     private void RequestGitRefresh(EditorDocument doc)
     {
         if (doc.FilePath is null) return;
-        string? root = Repositories.FindRoot(doc.FilePath);
-        if (root is null || !Repositories.KnownAvailable(root)) return;
+        if (Repositories.FindRoot(doc.FilePath) is { } root) RequestGitRefresh(root);
+    }
+
+    private void RequestGitRefresh(string root)
+    {
+        if (!Repositories.KnownAvailable(root)) return;
         if (!_gitTimers.TryGetValue(root, out var timer))
         {
             timer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, async (s, _) =>
@@ -487,6 +494,9 @@ public partial class MainWindow
     private void RequestGitRefreshAll()
     {
         foreach (var d in _files.Documents) RequestGitRefresh(d);
+        // The repository in the Git tab may have no open file: one deleted there is closed, and when it was brought back
+        // outside the editor (the Recycle Bin, a console) the tab went on listing it as deleted.
+        if (_gitPanel?.Root is { } shown) RequestGitRefresh(shown);
     }
 
     private void ApplyGitStatus()

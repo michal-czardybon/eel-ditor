@@ -83,7 +83,7 @@ public partial class MainWindow : Window
         StartupTrace.Mark("  menus, toolbar");
         SetupSidebar();
         if (RequestedSolution(args) is { } solution) SetupSolutionMode(solution);
-        if (_gitWindow) _launchedGitRoot = RequestedGitRoot(args);
+        if (_gitWindow && (_launchedGitRoot = RequestedGitRoot(args)) is { } repository) ShowFilesTree(repository);
         SetupExtraWindow();
         SetupPreview();
         SetupEditorContextMenu();

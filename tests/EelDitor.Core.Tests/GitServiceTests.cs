@@ -261,6 +261,113 @@ public sealed class GitServiceTests : IDisposable
         Assert.Equal("second ż", (await GitService.LogAsync(root, "a.txt"))[0].Subject);
     }
 
+    // The old name stayed in the staged list as a deleted file (user's report).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnstagingARenamedFile_LeavesNothingStaged(bool deleted)
+    {
+        if (!GitService.IsAvailable) return;
+        var root = await InitRepoAsync();
+        await Git("mv", "a.txt", "b.txt");
+        if (deleted) File.Delete(Path.Combine(root, "b.txt"));
+        var entry = Assert.Single((await GitService.StatusAsync(root))!.Entries);
+        Assert.Equal('R', entry.Index);
+        Assert.Equal(0, (await GitService.UnstageAsync(root, entry.StagedPaths)).ExitCode);
+        var after = (await GitService.StatusAsync(root))!.Entries;
+        Assert.DoesNotContain(after, e => e.HasStaged);
+        Assert.Contains(after, e => e.RelativePath == "a.txt" && e.WorkTree == 'D');
+        Assert.Equal(0, (await GitService.DiscardAsync(root, ["a.txt"])).ExitCode);
+        Assert.True(File.Exists(Path.Combine(root, "a.txt")));
+    }
+
+    // "git restore --staged" needs HEAD: nothing could be unstaged before the first commit.
+    [Fact]
+    public async Task Unstaging_WorksBeforeTheFirstCommit()
+    {
+        if (!GitService.IsAvailable) return;
+        await Git("init", "-q", "-b", "main");
+        File.WriteAllText(Path.Combine(_root, "a[1].txt"), "one\n");
+        File.WriteAllText(Path.Combine(_root, "a1.txt"), "one\n");
+        await Git("add", ".");
+        Assert.Equal(0, (await GitService.UnstageAsync(_root, ["a[1].txt"])).ExitCode);
+        var entries = (await GitService.StatusAsync(_root))!.Entries;
+        Assert.True(entries.Single(e => e.RelativePath == "a[1].txt").IsUntracked);
+        Assert.True(entries.Single(e => e.RelativePath == "a1.txt").HasStaged);
+    }
+
+    // "git add -N" in a console: the index has only the name, so "git restore" would write an empty file over the text.
+    [Fact]
+    public async Task DiscardingANewFileKnownOnlyByName_IsNotOffered_AndDoesNotEmptyIt()
+    {
+        if (!GitService.IsAvailable) return;
+        var root = await InitRepoAsync();
+        File.WriteAllText(Path.Combine(root, "new.txt"), "hours of work\n");
+        File.WriteAllText(Path.Combine(root, "a.txt"), "two\n");
+        await Git("add", "-N", "new.txt");
+        var entries = (await GitService.StatusAsync(root))!.Entries;
+        Assert.False(entries.Single(e => e.RelativePath == "new.txt").CanDiscard);
+        Assert.True(entries.Single(e => e.RelativePath == "a.txt").CanDiscard);
+        Assert.Equal(0, (await GitService.DiscardAsync(root, ["a.txt", "new.txt"])).ExitCode);
+        Assert.Equal("hours of work\n", File.ReadAllText(Path.Combine(root, "new.txt")));
+        Assert.Equal("one", File.ReadAllText(Path.Combine(root, "a.txt")).Trim());
+        // Nothing else: git is not asked for "everything" with an empty list.
+        Assert.Equal(0, (await GitService.DiscardAsync(root, ["new.txt"])).ExitCode);
+        Assert.Equal("hours of work\n", File.ReadAllText(Path.Combine(root, "new.txt")));
+    }
+
+    // Git tells such a rename in one entry with two paths; the second one was read as an entry of its own ("xt").
+    [Fact]
+    public async Task AFileRenamedOnDisk_AndAddedByNameOnly_IsANewFileAndADeletedOne()
+    {
+        if (!GitService.IsAvailable) return;
+        var root = await InitRepoAsync();
+        File.Move(Path.Combine(root, "a.txt"), Path.Combine(root, "b.txt"));
+        await Git("add", "-N", "b.txt");
+        var entries = (await GitService.StatusAsync(root))!.Entries;
+        Assert.Equal(["a.txt: D", "b.txt: A"], entries.Select(e => $"{e.RelativePath}:{e.Index}{e.WorkTree}").Order(StringComparer.Ordinal));
+        Assert.Equal(0, (await GitService.DiscardAsync(root, entries.Select(e => e.RelativePath))).ExitCode);
+        Assert.Equal("one", File.ReadAllText(Path.Combine(root, "a.txt")).Trim());
+        Assert.Equal("one", File.ReadAllText(Path.Combine(root, "b.txt")).Trim());
+    }
+
+    // The same with a change of the old file staged before: its entry stays one.
+    [Fact]
+    public async Task AFileStagedThenRenamedOnDisk_KeepsItsStagedChange()
+    {
+        if (!GitService.IsAvailable) return;
+        var root = await InitRepoAsync();
+        string text = string.Concat(Enumerable.Range(1, 20).Select(i => $"line {i}\n"));
+        File.WriteAllText(Path.Combine(root, "a.txt"), text);
+        await Git("add", "a.txt");
+        File.Move(Path.Combine(root, "a.txt"), Path.Combine(root, "b.txt"));
+        await Git("add", "-N", "b.txt");
+        var entries = (await GitService.StatusAsync(root))!.Entries;
+        Assert.Equal(["a.txt:MD", "b.txt: A"], entries.Select(e => $"{e.RelativePath}:{e.Index}{e.WorkTree}").Order(StringComparer.Ordinal));
+    }
+
+    // A command line has at most 32 767 characters on Windows: "Stage all" of a thousand new files did nothing.
+    [Fact]
+    public async Task ManyFiles_AreStagedUnstagedAndDiscarded_InOneGo()
+    {
+        if (!GitService.IsAvailable) return;
+        var root = await InitRepoAsync();
+        string folder = Path.Combine(root, "a folder with quite a long name, as they often are");
+        Directory.CreateDirectory(folder);
+        var paths = Enumerable.Range(0, 700).Select(i => $"a folder with quite a long name, as they often are/file ą [{i}].txt").ToList();
+        foreach (string path in paths) File.WriteAllText(Path.Combine(root, path), "x\n");
+        var add = await GitService.StageAsync(root, paths);
+        Assert.True(add.ExitCode == 0, add.Error);
+        Assert.Equal(700, (await GitService.StatusAsync(root))!.Entries.Count(e => e.HasStaged));
+        Assert.Equal(0, (await GitService.UnstageAsync(root, paths)).ExitCode);
+        Assert.Equal(700, (await GitService.StatusAsync(root))!.Entries.Count(e => e.IsUntracked));
+        await Git("add", ".");
+        await Git("commit", "-q", "-m", "many");
+        foreach (string path in paths) File.WriteAllText(Path.Combine(root, path), "changed\n");
+        Assert.Equal(0, (await GitService.DiscardAsync(root, paths)).ExitCode);
+        Assert.Empty((await GitService.StatusAsync(root))!.Entries);
+    }
+
     [Fact]
     public async Task RepositoryLog_ListsChangedFilesIncludingRenamesAndMergeChanges()
     {

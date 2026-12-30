@@ -1,11 +1,13 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using EelDitor.App.Documents;
 using EelDitor.App.Services;
 using EelDitor.App.Views;
 using EelDitor.Core.Files;
+using EelDitor.Core.Git;
 
 namespace EelDitor.App.Tests;
 
@@ -156,6 +158,45 @@ public class FolderAndSolutionTests
         }
     }
 
+    // The window remembers no files, so its list of open files was empty at the start (user's report).
+    [AvaloniaFact]
+    public async Task AGitWindow_HasTheRepositorysTree_InPlaceOfTheOpenFiles_AndStartsOnTheGitTab()
+    {
+        if (!GitService.IsAvailable) return;
+        string dir = NewDir(), second = NewDir();
+        string file = Write(dir, "src/a.txt");
+        Write(dir, "out/made.txt");
+        Write(dir, ".gitignore", "out/\n");
+        Write(second, "b.txt");
+        foreach (string repository in new[] { dir, second })
+            Assert.Equal(0, (await GitService.Run(repository, ["init", "-q"], CancellationToken.None)).ExitCode);
+        var w = Open(TestDirs.New(), SingleInstance.GitArgumentPrefix + dir);
+        Until(() => w.SolutionPanel?.Root is not null, () => "tree");
+        Assert.Same(w.GitTab, w.SideTabs.SelectedItem);
+        Assert.Equal(Loc.T("Mode.Git"), w.ModeText);
+        var tabs = w.SideTabs.Items.OfType<TabItem>().Where(t => t.IsVisible).Select(t => t.Header as string).ToList();
+        Assert.Equal(Loc.T("Side.Folder"), tabs[0]);
+        Assert.DoesNotContain(Loc.T("Side.Files"), tabs);
+        List<string> Names() => w.SolutionPanel!.Root!.All().Select(i => i.Name).ToList();
+        Assert.Contains("a.txt", Names());
+        Assert.DoesNotContain("made.txt", Names()); // ignored by git
+        // First seen after the files were read, the tree is unfolded as a folder window's.
+        w.SideTabs.SelectedIndex = w.SideTabs.Items.IndexOf(w.SideTabs.Items.OfType<TabItem>().First(t => t.IsVisible));
+        Until(() => w.SolutionPanel!.Tree.ContainerFromIndex(0) is TreeViewItem { IsExpanded: true }, () => "unfolded");
+        w.SolutionPanel!.RequestOpen(w.SolutionPanel.Root!.All().Single(i => i.Name == "a.txt"));
+        Until(() => Active(w)?.FilePath == file);
+
+        // Another repository chosen in the Git tab changes the tree too.
+        await w.OpenFromOtherInstanceAsync([Path.Combine(second, "b.txt")]);
+        var list = w.GitTab.GetLogicalDescendants().OfType<ComboBox>().Single(c => c.Name == "GitRepositories");
+        w.SideTabs.SelectedItem = w.GitTab;
+        Until(() => list.ItemsSource?.OfType<string>().Contains(second) == true, () => "repositories");
+        list.SelectedItem = second;
+        Until(() => Names().Contains("b.txt"), () => string.Join(", ", Names()));
+        Assert.DoesNotContain("a.txt", Names());
+        w.Close();
+    }
+
     private static string Solution(out string program, out string readme)
     {
         string dir = NewDir();
@@ -192,6 +233,7 @@ public class FolderAndSolutionTests
         Assert.Contains("Program.cs", names);
         Assert.DoesNotContain("App.dll", names);
 
+        Until(() => panel.Tree.ContainerFromIndex(0) is TreeViewItem { IsExpanded: true }, () => "unfolded");
         var item = panel.Root.All().Single(i => i.Name == "Program.cs");
         panel.RequestOpen(item);
         Until(() => Active(w)?.FilePath == program);
@@ -204,6 +246,8 @@ public class FolderAndSolutionTests
         Until(() => panel.Tree.ItemsSource is List<SolutionItem>);
         var shown = Assert.IsAssignableFrom<IEnumerable<SolutionItem>>(panel.Tree.ItemsSource).ToList();
         Assert.Equal("Program.cs", Assert.Single(shown).Name);
+        panel.Filter.Text = "";
+        Until(() => panel.Tree.ContainerFromIndex(0) is TreeViewItem { IsExpanded: true }, () => "unfolded again");
         w.Close();
     }
 
@@ -247,5 +291,8 @@ public class FolderAndSolutionTests
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(1));
         Assert.Equal(Path.GetFullPath("C:\\x\\All.sln"), MainWindow.RequestedSolution(args));
         Assert.Null(MainWindow.RequestedSolution(["--git=C:\\x"]));
+        // As Explorer's command for a folder gives it.
+        string dir = NewDir();
+        Assert.Equal(dir, MainWindow.RequestedSolution([SingleInstance.SolutionArgumentPrefix + dir + Path.DirectorySeparatorChar + "."]));
     }
 }

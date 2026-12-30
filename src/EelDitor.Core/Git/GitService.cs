@@ -42,6 +42,18 @@ public sealed record GitEntry(string FullPath, string RelativePath, char Index, 
     public bool HasStaged => !IsUntracked && !IsConflict && Index is not ' ' and not '?';
     public bool HasUnstaged => IsUntracked || IsConflict || WorkTree is not ' ';
 
+    /// <summary>
+    /// Whether the index has a text to bring back. Not for a conflict (git refuses), nor for a new file of which git was told only
+    /// the name (<c>git add -N</c>): "restore" would write an empty file over it.
+    /// </summary>
+    public bool CanDiscard => HasUnstaged && !IsUntracked && !IsConflict && WorkTree != 'A';
+
+    /// <summary>
+    /// What unstaging the entry takes: a staged rename is the new name added and the old one deleted. With the new name only,
+    /// the old one stayed in the staged list as a deleted file (user's report).
+    /// </summary>
+    public IEnumerable<string> StagedPaths => Index == 'R' && OriginalPath is { } old ? [RelativePath, old] : [RelativePath];
+
     // Subversion only.
     /// <summary>A folder: svn has them too, and names a new one without its files.</summary>
     public bool IsDirectory { get; init; }
@@ -217,6 +229,7 @@ public static partial class GitService
         string output = Encoding.UTF8.GetString(r.Output);
         var files = new Dictionary<string, string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         var list = new List<GitEntry>();
+        var movedAway = new List<string>();
         string branch = "";
         int ahead = 0, behind = 0;
         bool upstream = false;
@@ -242,10 +255,26 @@ public static partial class GitService
             char x = e[0], y = e[1];
             string rel = e[3..];
             string? original = null;
-            if (x is 'R' or 'C') { i++; original = i < entries.Length ? entries[i] : null; } // the original path follows
+            if (x is 'R' or 'C' || y is 'R' or 'C') { i++; original = i < entries.Length ? entries[i] : null; } // the original path follows
+            // Renamed on the disk, the new name told to git with "add -N": nothing is staged, and each of the two is staged or
+            // discarded on its own, so they are a new file and a deleted one.
+            if (y is 'R' or 'C')
+            {
+                if (y == 'R' && original is not null) movedAway.Add(original);
+                if (x is not ('R' or 'C')) original = null;
+                y = 'A';
+            }
             string full = Path.GetFullPath(Path.Combine(root, rel));
             files[full] = Letter(x, y);
             list.Add(new GitEntry(full, rel, x, y, original));
+        }
+        foreach (string rel in movedAway)
+        {
+            // It has an entry when a change of it is staged.
+            int at = list.FindIndex(e => e.RelativePath == rel);
+            var entry = at >= 0 ? list[at] with { WorkTree = 'D' } : new GitEntry(Path.GetFullPath(Path.Combine(root, rel)), rel, ' ', 'D');
+            if (at >= 0) list[at] = entry; else list.Add(entry);
+            files[entry.FullPath] = Letter(entry.Index, entry.WorkTree);
         }
         return new GitStatus(root, branch, files)
         {
@@ -282,15 +311,41 @@ public static partial class GitService
         return r.ExitCode == 0;
     }
 
-    public static Task<Result> StageAsync(string root, IEnumerable<string> paths) => RunLogged(root, ["add", "--", .. paths]);
+    public static Task<Result> StageAsync(string root, IEnumerable<string> paths) => RunOnPaths(root, ["add"], paths);
 
-    public static Task<Result> UnstageAsync(string root, IEnumerable<string> paths) => RunLogged(root, ["restore", "--staged", "--", .. paths]);
+    /// <summary>Takes the files' changes out of the index; the files stay as they are.</summary>
+    public static async Task<Result> UnstageAsync(string root, IEnumerable<string> paths) =>
+        // "restore --staged" takes the content from HEAD and fails in a repository without a commit.
+        await ResolveCommitAsync(root, "HEAD").ConfigureAwait(false) is null
+            ? await RunOnPaths(root, ["reset", "--quiet"], paths).ConfigureAwait(false)
+            : await RunOnPaths(root, ["restore", "--staged"], paths).ConfigureAwait(false);
 
     /// <summary>Discards unstaged changes (the work tree gets the staged/HEAD version back).</summary>
-    public static Task<Result> DiscardAsync(string root, IEnumerable<string> paths) => RunLogged(root, ["restore", "--worktree", "--", .. paths]);
+    public static async Task<Result> DiscardAsync(string root, IEnumerable<string> paths)
+    {
+        // Asked again, whatever the list said: a file git knows only by name (see GitEntry.CanDiscard) would be emptied for good.
+        var r = await Run(root, ["diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", "--"], CancellationToken.None).ConfigureAwait(false);
+        if (r.ExitCode != 0) return r;
+        var onlyNames = Encoding.UTF8.GetString(r.Output).Split('\0').ToHashSet(StringComparer.Ordinal);
+        var chosen = paths.Where(p => !onlyNames.Contains(p)).ToList();
+        return chosen.Count == 0 ? new Result(0, [], "") : await RunOnPaths(root, ["restore", "--worktree"], chosen).ConfigureAwait(false);
+    }
 
     /// <summary>Stops tracking the files but keeps them on disk.</summary>
-    public static Task<Result> UntrackAsync(string root, IEnumerable<string> paths) => RunLogged(root, ["rm", "--cached", "--quiet", "--", .. paths]);
+    public static Task<Result> UntrackAsync(string root, IEnumerable<string> paths) => RunOnPaths(root, ["rm", "--cached", "--quiet"], paths);
+
+    /// <summary>
+    /// A command on files. Many of them are given on the standard input (git 2.26): Windows takes a command line of 32 767
+    /// characters at most, and "Stage all" of a thousand files did nothing.
+    /// </summary>
+    private static Task<Result> RunOnPaths(string root, string[] command, IEnumerable<string> paths)
+    {
+        var files = paths.ToList();
+        if (files.Sum(f => f.Length + 3) < 8000) return RunLogged(root, [.. command, "--", .. files]);
+        byte[] input = Encoding.UTF8.GetBytes(string.Join('\0', files));
+        string shown = "git " + string.Join(' ', command.Append("--").Concat(files.Take(20)).Select(Quote)) + $" … ({files.Count})";
+        return RunReported(root, shown, () => Run(root, [.. command, "--pathspec-from-file=-", "--pathspec-file-nul"], CancellationToken.None, input));
+    }
 
     public static Task<Result> CommitAsync(string root, string message) => RunLogged(root, ["commit", "-m", message]);
 
@@ -323,8 +378,8 @@ public static partial class GitService
         return r.ExitCode == 0 ? Encoding.UTF8.GetString(r.Output).Split('\0', StringSplitOptions.RemoveEmptyEntries) : [];
     }
 
-    /// <summary>The merge, rebase, cherry-pick or revert that waits to be finished (read from the repository's own files).</summary>
-    public static GitOperation OperationInProgress(string root)
+    /// <summary>The directory of a repository's own files (index, HEAD …); null when it cannot be read.</summary>
+    private static string? GitDirectory(string root)
     {
         string git = Path.Combine(root, ".git");
         try
@@ -332,8 +387,22 @@ public static partial class GitService
             // A worktree or a submodule: ".git" is a file naming the real directory.
             if (File.Exists(git) && File.ReadAllText(git).Trim() is var link && link.StartsWith("gitdir:", StringComparison.Ordinal))
                 git = Path.GetFullPath(link["gitdir:".Length..].Trim(), root);
+            return git;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return GitOperation.None; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// The files git writes when something is staged, committed, reset or checked out, in this program or in a console:
+    /// the index, HEAD and its log (a commit and "reset --soft" move only the branch).
+    /// </summary>
+    public static IReadOnlyList<string> StateFiles(string root) =>
+        GitDirectory(root) is { } git ? [Path.Combine(git, "index"), Path.Combine(git, "HEAD"), Path.Combine(git, "logs", "HEAD")] : [];
+
+    /// <summary>The merge, rebase, cherry-pick or revert that waits to be finished (read from the repository's own files).</summary>
+    public static GitOperation OperationInProgress(string root)
+    {
+        if (GitDirectory(root) is not { } git) return GitOperation.None;
         if (Directory.Exists(Path.Combine(git, "rebase-merge")) || Directory.Exists(Path.Combine(git, "rebase-apply"))) return GitOperation.Rebase;
         // After the rebase, which leaves a CHERRY_PICK_HEAD of its own.
         if (File.Exists(Path.Combine(git, "MERGE_HEAD"))) return GitOperation.Merge;
@@ -1120,7 +1189,7 @@ public static partial class GitService
     /// passes to them) breaks (untracked files were stashed and left in place).
     /// </summary>
     private static IReadOnlyList<string> LiteralPaths(IReadOnlyList<string> args) =>
-        args.Count > 0 && args[0] is "add" or "restore" or "rm" or "ls-files" or "log" or "blame" or "diff" or "diff-tree"
+        args.Count > 0 && args[0] is "add" or "restore" or "reset" or "rm" or "ls-files" or "log" or "blame" or "diff" or "diff-tree"
             ? ["--literal-pathspecs"] : [];
 
     private static async Task<Result> RunCore(string workingDirectory, IReadOnlyList<string> args, CancellationToken ct, byte[]? input = null, string? indexFile = null)
@@ -1139,8 +1208,12 @@ public static partial class GitService
         {
             if (input is not null)
             {
-                await p.StandardInput.BaseStream.WriteAsync(input, ct).ConfigureAwait(false);
-                p.StandardInput.Close();
+                try
+                {
+                    await p.StandardInput.BaseStream.WriteAsync(input, ct).ConfigureAwait(false);
+                    p.StandardInput.Close();
+                }
+                catch (IOException) { } // git ended before it read everything: its own message says why
             }
             await Task.WhenAll(copy, err).ConfigureAwait(false);
             await p.WaitForExitAsync(ct).ConfigureAwait(false);

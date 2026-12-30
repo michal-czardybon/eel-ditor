@@ -406,6 +406,12 @@ test builds away from the running app's folder.
 - **Folder and git windows remember nothing** (user's decision): no session, no backups taken over from other windows, and
   unsaved text is asked about on closing (its backups are for a crash or a shutdown of the system only). `--git=` always starts
   such a window; it used to go to the main window when one ran. A solution window keeps its session.
+- **A git window has the repository's tree in place of Open files** (user's decision), the same as a folder window; it starts on
+  the Git tab, and another repository chosen there changes the tree. **Why:** the window remembers nothing, so its list of open
+  files was empty and seemed to have no purpose. The badge still says how the window was opened.
+- **Explorer's menu has one command for every folder** (user's request): "Open in Eel-ditor (Git)" for a repository, "Open in
+  Eel-ditor" (a folder window) for any other. **Rejected:** both for a repository (user's decision: its window has the folder's
+  tree too). The menu extension hides the one that does not apply.
 - **A window for a Visual Studio solution or project** (`--solution=path`: Explorer's context menu and "Open with"
   for .sln, .slnx, .csproj, .vbproj, .fsproj, .vcxproj; File → Open solution or project): Visual Studio's Solution
   Explorer for browsing and editing, **without building** (user's decision). The sidebar's first tab is "Solution"
@@ -977,7 +983,9 @@ diff-friendly mode.
   open), and other comparison programs show where the changes are on the scrollbar. A mark is at the place of the
   track the thumb has when the line is at the top of the view (the line's height in the editor, so wrapped lines and
   grids count), at least 2 px. Drawn as an adorner over the scrollbar that takes no clicks: the scrollbar and its
-  thumb work as before.
+  thumb work as before. The marks are a strip along the left edge, a third of the track's width, as in Visual Studio:
+  over the whole width they hid the thumb where much was changed (user's report). Fainter marks were rejected: a
+  change of one line would hardly be seen.
 - **Next / previous change brings the change itself into view:** the caret goes to the block's first changed character
   (the common beginning of the two lines when a line is too long for the character diff) and the view scrolls
   horizontally to it. With one line per paragraph a change is often far to the right; going to the line's start or only
@@ -1227,7 +1235,20 @@ diff-friendly mode.
   conflict's sides): they act at the hidden editor's caret. **Why:** "Accept incoming" under "Compare sides" resolved a
   conflict the user did not see.
 - `GitService` runs git at below-normal priority, results cached per repository and refreshed after save, on
-  activation and when `.git/index`/`HEAD` change.
+  activation and when `.git/index`/`HEAD` change. On activation also the repository shown in the Git tab without an open file of
+  its own: a file deleted there and brought back outside the editor stayed listed as deleted.
+- **Unstaging a renamed file takes both its names** (`GitEntry.StagedPaths`): with the new one only, the old one stayed staged as
+  a deleted file. In a repository without a commit unstaging is `git reset`, as `git restore --staged` needs HEAD.
+- **A console beside the window is followed at once**: the index, HEAD and its log of the repositories shown are watched
+  (`GitService.StateFiles`). Refreshed only on activation, the lists showed what was staged before, and the first click acted on it.
+  The comparison shown is read again too, after staging, unstaging and discarding in the lists as well.
+- **Staging a file with unsaved changes saves it first or stages nothing**, as staging a part of it does: git takes the text from
+  the disk, and what was typed stayed out of the commit without a word.
+- **Discard is offered only where the index has a text to bring back** (`GitEntry.CanDiscard`): `git restore` writes an empty file
+  over a new one added with `git add -N`, and refuses all the files chosen when one is in conflict. `DiscardAsync` asks git again
+  before it runs. A file renamed on the disk and added so is a new file and a deleted one, each staged on its own.
+- **Many paths go to git on its standard input**: a Windows command line has at most 32 767 characters, and "Stage all" of a thousand
+  files did nothing.
 
 - **Contents of code and markup** (user's request; `EelDitor.Core/Outline`): the Contents tab also lists the namespaces, types and functions
   of C, C++, C#, Java, JavaScript, TypeScript, Python and Rust files, nested, what an SQL script creates, and the elements of HTML and XML files, at most 4 levels deep (user's decision: deeper ones are the content, not
@@ -1709,6 +1730,8 @@ Developer ID signature and notarization need a Mac and an Apple account. Unteste
   input where behaviour depends on it.
 - Every reported bug gets a regression test that fails without the fix.
 - Table and inline-style edits have randomized tests ("never breaks the table").
+- `StagingScenarioTests.RandomSteps…` (enabled with `EELDITOR_EXPLORE=1`; `EELDITOR_EXPLORE_SEED`, `EELDITOR_EXPLORE_COUNT` steps)
+  mixes steps in the Git tab with commands of a console on the same files, and compares the lists with git after each.
 - `RandomEditingExplorer` (enabled with `EELDITOR_EXPLORE=1`) types random keys into Markdown documents and reports
   states where visible markers or broken tables appear.
 - Tests must not touch the user's settings: `SettingsStore.UseDirectory(TestDirs.New())`.

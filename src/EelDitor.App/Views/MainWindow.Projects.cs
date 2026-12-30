@@ -22,8 +22,11 @@ public partial class MainWindow
 
     internal string? SolutionPath => _solutionPath;
 
-    /// <summary>The tab that lists the files: the solution's in a solution window, the open files otherwise.</summary>
-    private TabItem FilesListTab => _solutionPath is null ? FilesTab : SolutionTab;
+    /// <summary>What the tree in place of the open files shows: the solution, project or folder, or a git window's repository.</summary>
+    private string? _treePath;
+
+    /// <summary>The tab that lists the files: the tree in the window of a solution, a folder or a repository, the open files otherwise.</summary>
+    private TabItem FilesListTab => _solutionPanel is null ? FilesTab : SolutionTab;
 
     /// <summary>The solution or project of a start's arguments (<c>--solution=path</c>), or null.</summary>
     internal static string? RequestedSolution(IEnumerable<string> args)
@@ -43,30 +46,48 @@ public partial class MainWindow
         _solutionPath = path;
         _sessionDirectory = Path.Combine(SettingsStore.Directory, "solutions",
             SingleInstance.StableHash(path.ToLowerInvariant()).ToString("X16"));
+        ShowFilesTree(path);
+        SideTabs.SelectedItem = SolutionTab;
+    }
+
+    /// <summary>
+    /// The tree of a solution, project or folder in place of the open files; of a repository's folder in a git window (user's
+    /// decision: its list of open files was empty at the start). Another path takes the place of the one shown.
+    /// </summary>
+    private void ShowFilesTree(string path)
+    {
+        if (_treePath == path) return;
+        _treePath = path;
+        SolutionTab.Header = Loc.T(Directory.Exists(path) ? "Side.Folder" : SolutionReader.IsSolution(path) ? "Side.Solution" : "Side.Project");
+        ToolTip.SetTip(SolutionTab, path);
+        if (_solutionPanel is null) SetupTreePanel();
+        LoadSolutionAsync().Watch();
+    }
+
+    private void SetupTreePanel()
+    {
         var panel = _solutionPanel = new SolutionPanel();
         panel.OpenRequested += file => OpenFileByUserAsync(file).Watch();
         SolutionHost.Child = panel;
-        SolutionTab.Header = Loc.T(Directory.Exists(path) ? "Side.Folder" : SolutionReader.IsSolution(path) ? "Side.Solution" : "Side.Project");
-        ToolTip.SetTip(SolutionTab, path);
         SolutionTab.IsVisible = true;
         FilesTab.IsVisible = false;
-        SideTabs.SelectedItem = SolutionTab;
         void Mark() => panel.SetOpenFiles(_files.Documents.Select(d => d.FilePath).OfType<string>(), _active?.FilePath);
         _files.GroupsRebuilt += (_, _) => Mark();
         _files.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(OpenFilesModel.Active)) Mark(); };
-        LoadSolutionAsync().Watch();
     }
 
     internal async Task LoadSolutionAsync()
     {
-        if (_solutionPath is not { } path || _solutionPanel is not { } panel) return;
+        if (_treePath is not { } path || _solutionPanel is not { } panel) return;
         panel.ShowLoading(Path.GetFileName(path));
         try
         {
             if (Directory.Exists(path))
             {
                 var files = await FolderFiles.ListAsync(path, limit: MaxTreeFiles + 1);
-                panel.Show(await Task.Run(() => SolutionReader.Folder(path, files.Take(MaxTreeFiles))));
+                var tree = await Task.Run(() => SolutionReader.Folder(path, files.Take(MaxTreeFiles)));
+                if (_treePath != path) return; // another repository was chosen meanwhile
+                panel.Show(tree);
                 if (files.Count == 0) panel.ShowMessage(Loc.T("Folder.Empty", Path.GetFileName(path)));
                 if (files.Count > MaxTreeFiles) panel.ShowMessage(Loc.T("Folder.TreeCut", MaxTreeFiles.ToString("N0")));
             }

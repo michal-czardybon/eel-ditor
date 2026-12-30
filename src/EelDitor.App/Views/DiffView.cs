@@ -227,7 +227,7 @@ public sealed partial class DiffView : Grid
     internal event Action? SelectionChanged;
 
     /// <summary>The name of the left version (the same text can be of the index and of HEAD).</summary>
-    internal string LeftTitle { set => _leftTitle.Text = value + "  " + Loc.T("Diff.ReadOnly"); }
+    internal string LeftTitle { get => _leftTitle.Text ?? ""; set => _leftTitle.Text = value + "  " + Loc.T("Diff.ReadOnly"); }
 
     internal TextEditor ActiveEditor => _wordMode ? _words : _leftActive ? _left : _right;
     internal string ActiveEditorTitle => _wordMode ? Loc.T("Diff.WordMode") : (_leftActive ? _leftTitle.Text : _rightTitle.Text) ?? "";

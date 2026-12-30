@@ -337,7 +337,7 @@ public partial class MainWindow
     /// <summary>Why a file could not be written, in the user's language where the program knows the reason.</summary>
     private static string SaveErrorText(Exception ex) => ex is ReadOnlyFileException ? Loc.T("Error.ReadOnly") : ex.Message;
 
-    private async Task<bool> SaveAsync(EditorDocument doc, bool saveAs = false)
+    internal async Task<bool> SaveAsync(EditorDocument doc, bool saveAs = false)
     {
         string? path = doc.FilePath;
         if (path is null || saveAs)
@@ -533,10 +533,16 @@ public partial class MainWindow
             if (!status.Entries.Any(e => gone.Contains(e.FullPath))) continue;
             var files = new Dictionary<string, string>(status.Files, RepositoryComparer);
             var entries = new List<GitEntry>();
+            foreach (var e in status.Entries.Where(e => e.IsUntracked && gone.Contains(e.FullPath))) files.Remove(e.FullPath);
             foreach (var e in status.Entries)
             {
                 if (!gone.Contains(e.FullPath) || e.IsConflict) entries.Add(e);
-                else if (e.IsUntracked) files.Remove(e.FullPath);
+                else if (e.IsUntracked) continue;
+                else if (e.Index == 'D' && !status.IsSvn) // taken out of git before, the file kept: a deletion of it is staged already
+                {
+                    entries.Add(e);
+                    files[e.FullPath] = "D";
+                }
                 else
                 {
                     entries.Add(e with { WorkTree = 'D', IsMissing = status.IsSvn });
@@ -723,6 +729,7 @@ public partial class MainWindow
         var doc = _files.FindByPath(path);
         if (doc is null) return;
         CheckDiskStateAsync(doc).Watch();
+        RequestGitRefresh(doc); // also when it is not reloaded: deleted, or edited here too
     }
 
     private void PollFilesOnDisk()

@@ -59,11 +59,11 @@ public partial class MainWindow
         panel.RepositorySelected += root =>
         {
             _selectedGitRoot = root;
-            if (_gitWindow) { _launchedGitRoot = root; UpdateRepositoryMode(); }
+            if (_gitWindow) { _launchedGitRoot = root; UpdateRepositoryMode(); ShowFilesTree(root); }
             UpdateGitPanel(rescan: true);
         };
-        panel.StageRequested += rows => (panel.Root is { } root && Repositories.IsSvn(root) ? SvnOnFilesAsync(rows, SvnService.AddAsync) : GitOnRowsAsync(rows, GitService.StageAsync)).Watch();
-        panel.UnstageRequested += rows => GitOnRowsAsync(rows, GitService.UnstageAsync).Watch();
+        panel.StageRequested += rows => (panel.Root is { } root && Repositories.IsSvn(root) ? SvnOnFilesAsync(rows, SvnService.AddAsync) : StageRowsAsync(rows)).Watch();
+        panel.UnstageRequested += rows => GitOnRowsAsync(rows, GitService.UnstageAsync, row => row.Entry.StagedPaths).Watch();
         panel.DiscardRequested += rows => DiscardRowsAsync(rows).Watch();
         panel.DeleteRequested += rows => DeleteFilesAsync(rows.Select(r => r.Entry.FullPath).ToList()).Watch();
         panel.ShowChangesRequested += row => ShowGitChangesAsync(row).Watch();
@@ -84,7 +84,8 @@ public partial class MainWindow
         Action<GitService.Command> finished = c => Dispatcher.UIThread.Post(() => OnGitCommand(c, finished: true));
         GitService.CommandStarted += started;
         GitService.CommandFinished += finished;
-        Closed += (_, _) => { GitService.CommandStarted -= started; GitService.CommandFinished -= finished; _gitConsole?.Close(); };
+        _gitStateMonitor.Changed += file => Dispatcher.UIThread.Post(() => OnGitStateChanged(file));
+        Closed += (_, _) => { _gitStateMonitor.Dispose(); GitService.CommandStarted -= started; GitService.CommandFinished -= finished; _gitConsole?.Close(); };
         SetupSvn(panel);
         GitHost.Child = panel;
         // SelectionChanged bubbles: a click in a list inside a tab (e.g. the Git panel) must not count as a tab change.
@@ -143,7 +144,7 @@ public partial class MainWindow
         if (_gitScans[root] != version) return;
         _gitScans[root] = 0;
         if (status is null) _gitStatus.Remove(root);
-        else _gitStatus[root] = status;
+        else { _gitStatus[root] = status; WatchGitState(root); }
         ApplyGitStatus();
     }
 
@@ -215,11 +216,59 @@ public partial class MainWindow
 
     // ---------------------------------------------------------------- operations
 
-    private async Task GitOnRowsAsync(IReadOnlyList<GitRow> rows, Func<string, IEnumerable<string>, Task<GitService.Result>> op)
+    private async Task GitOnRowsAsync(IReadOnlyList<GitRow> rows, Func<string, IEnumerable<string>, Task<GitService.Result>> op,
+        Func<GitRow, IEnumerable<string>>? paths = null)
     {
         if (rows.Count == 0 || _gitPanel?.Root is not { } root) return;
-        await op(root, rows.Select(x => x.Entry.RelativePath)); // a failure opens the git console
-        await RefreshGitAsync(root);
+        await op(root, rows.SelectMany(paths ?? (row => [row.Entry.RelativePath]))); // a failure opens the git console
+        await RefreshAfterStagingAsync(root);
+    }
+
+    /// <summary>The lists, and the comparison shown: its side of the index is another one now.</summary>
+    private Task RefreshAfterStagingAsync(string root) => Task.WhenAll(RefreshGitAsync(root), RefreshHeadDiffAsync(root));
+
+    private async Task StageRowsAsync(IReadOnlyList<GitRow> rows)
+    {
+        if (await SavedForStagingAsync(rows.Select(r => r.Entry.FullPath))) await GitOnRowsAsync(rows, GitService.StageAsync);
+    }
+
+    /// <summary>
+    /// Git takes a file's text from the disk: unsaved changes would stay out of what is staged without a word. They are saved
+    /// first, or nothing is staged (as with a part of a file). A file that is gone is staged as deleted: saving would make it again.
+    /// </summary>
+    private async Task<bool> SavedForStagingAsync(IEnumerable<string> paths)
+    {
+        foreach (var doc in paths.Where(File.Exists).Select(_files.FindByPath).OfType<EditorDocument>().Where(d => d.IsDirty).ToList())
+        {
+            if (await Dialogs.Ask(this, "git", Loc.T("Git.PartUnsaved", doc.FileName), Loc.T("Git.PartSave"), Loc.T("Button.Cancel")) != 0) return false;
+            if (!await SaveAsync(doc) || doc.IsDirty) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// The files in which git writes what is staged and committed (see <see cref="GitService.StateFiles"/>), of the repositories
+    /// shown: a command typed in a console beside the window is seen at once, not when the user comes back to the window and
+    /// perhaps clicks a list that is no longer true.
+    /// </summary>
+    private readonly FileMonitor _gitStateMonitor = new();
+    private readonly Dictionary<string, string> _gitStateFiles = new(FileMonitor.PathComparer);
+
+    private void WatchGitState(string root)
+    {
+        if (Repositories.IsSvn(root)) return;
+        foreach (string file in GitService.StateFiles(root))
+        {
+            _gitStateFiles[file] = root;
+            _gitStateMonitor.Watch(file);
+        }
+    }
+
+    private void OnGitStateChanged(string file)
+    {
+        if (!_gitStateFiles.TryGetValue(file, out var root)) return;
+        RequestGitRefresh(root);
+        RefreshHeadDiffAsync(root).Watch();
     }
 
     private async Task DiscardRowsAsync(IReadOnlyList<GitRow> rows)
@@ -230,7 +279,7 @@ public partial class MainWindow
         if (await Dialogs.Ask(this, svn ? "svn revert" : "git", Loc.T("Git.ConfirmDiscard", names), Loc.T("Git.Discard"), Loc.T("Button.Cancel")) != 0) return;
         if (svn) await SvnService.RevertAsync(root, rows.SelectMany(row => new[] { row.Entry.RelativePath, row.Entry.OriginalPath }).OfType<string>().ToList());
         else await GitService.DiscardAsync(root, rows.Select(row => row.Entry.RelativePath));
-        await RefreshGitAsync(root);
+        await RefreshAfterStagingAsync(root);
         PollFilesOnDisk(); // reload open files that git just changed
     }
 
@@ -787,6 +836,7 @@ public partial class MainWindow
             var shown = _files.FindByPath(e.FullPath) ?? await OpenToCompareAsync(e.FullPath);
             if (!Current()) return;
             if (shown is not null) Activate(shown);
+            else SetActiveDocumentAside(); // deleted: no other file is the active one under its comparison
             if (shown is { IsHex: true }) { CloseDiff(); SetStatusMessage(Loc.T("Hex.NoCompare")); return; }
             OpenDiff($"HEAD: {rel}", DiffView.ReadOnlyDocument(head), false, $"{Loc.T("Git.Index")}: {rel}", DiffView.ReadOnlyDocument(index), false, e.FullPath);
             _headComparison = new(root, rel, null, e.OriginalPath);
@@ -901,10 +951,11 @@ public partial class MainWindow
         MenuItem M(string key, Func<Task> action, bool enabled = true)
         {
             var mi = new MenuItem { Header = Loc.T(key), IsEnabled = enabled };
-            mi.Click += async (_, _) => { await action(); await RefreshGitAsync(root); };
+            mi.Click += async (_, _) => { await action(); await RefreshAfterStagingAsync(root); };
             return mi;
         }
         static async Task Run(Task<GitService.Result> op) => await op; // a failure opens the git console
+        async Task Stage() { if (await SavedForStagingAsync([path])) await Run(GitService.StageAsync(root, [rel])); }
         var entry = _gitStatus.GetValueOrDefault(root)?.Entries.FirstOrDefault(e => string.Equals(e.FullPath, path, StringComparison.OrdinalIgnoreCase));
         bool untracked = letter == "?";
         bool tracked = !untracked;
@@ -913,16 +964,16 @@ public partial class MainWindow
         menu.Items.Add(M("Menu.Compare.WithHead", () => CompareWithHeadAsync(doc), tracked));
         AddLogAndBlame(menu, doc, root, tracked);
         menu.Items.Add(new Separator());
-        if (untracked) menu.Items.Add(M("Git.Add", () => Run(GitService.StageAsync(root, [rel]))));
-        else menu.Items.Add(M("Git.Stage", () => Run(GitService.StageAsync(root, [rel])), entry?.HasUnstaged == true));
-        menu.Items.Add(M("Git.Unstage", () => Run(GitService.UnstageAsync(root, [rel])), entry?.HasStaged == true));
+        if (untracked) menu.Items.Add(M("Git.Add", Stage));
+        else menu.Items.Add(M("Git.Stage", Stage, entry?.HasUnstaged == true));
+        menu.Items.Add(M("Git.Unstage", () => Run(GitService.UnstageAsync(root, entry?.StagedPaths ?? [rel])), entry?.HasStaged == true));
         menu.Items.Add(M("Git.Revert", async () =>
         {
             if (doc.IsDirty && await Dialogs.Ask(this, "git", Loc.T("Git.RevertDiscardsEditor"), Loc.T("Git.Revert"), Loc.T("Button.Cancel")) != 0) return;
             if (await Dialogs.Ask(this, "git", Loc.T("Git.ConfirmDiscard", rel), Loc.T("Git.Revert"), Loc.T("Button.Cancel")) != 0) return;
             await Run(GitService.DiscardAsync(root, [rel]));
             await ReloadAsync(doc, doc.Encoding);
-        }, tracked && entry?.WorkTree is not null and not ' '));
+        }, tracked && entry?.CanDiscard == true));
         menu.Items.Add(new Separator());
         menu.Items.Add(M("Git.Untrack", async () =>
         {

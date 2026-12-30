@@ -32,6 +32,8 @@ public static partial class GitService
     public static async Task<PartialOutcome> StagePartAsync(string root, string path, string indexText, string fileText,
         IReadOnlyList<PartialEdit> edits, TextEncoding? encoding = null)
     {
+        // Deleted meanwhile, its text still in the editor: that would stage a deletion, not the part.
+        if (!File.Exists(Path.Combine(root, path))) return PartialOutcome.Changed;
         if (await IndexEntryAsync(root, path, null) is not { } entry) return PartialOutcome.Unsupported;
         byte[]? target = entry.Hash is null ? [] : await BlobAsync(root, entry.Hash);
         if (await AsAddedAsync(root, path) is not { } added || await BlobAsync(root, added.Hash!) is not { } file || target is null)

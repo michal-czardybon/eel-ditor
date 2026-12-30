@@ -686,8 +686,9 @@ public sealed partial class GitPanel : DockPanel
             }
             else if (rows[0].Staged) menu.Items.Add(M("Git.Unstage", () => UnstageRequested?.Invoke(rows)));
             else menu.Items.Add(M(rows.All(r => r.Entry.IsUntracked) ? "Git.Add" : "Git.Stage", () => StageRequested?.Invoke(rows)));
-            if (!rows[0].Staged && rows.Any(r => !r.Entry.IsUntracked))
-                menu.Items.Add(M("Git.Discard", () => DiscardRequested?.Invoke(rows.Where(r => !r.Entry.IsUntracked).ToList())));
+            // Of several rows, those it can bring back: one in conflict made git refuse them all.
+            var discarded = rows.Where(r => !r.Staged && (_svn ? !r.Entry.IsUntracked : r.Entry.CanDiscard)).ToList();
+            if (discarded.Count > 0) menu.Items.Add(M("Git.Discard", () => DiscardRequested?.Invoke(discarded)));
             if (menu.Items.Count > 0) menu.Items.Add(new Separator());
             menu.Items.Add(M("Git.ShowChanges", () => ShowChangesRequested?.Invoke(rows[0])));
             // "Preview" is for a look (as a click shows a file); "Open" makes it one of the open files (user's naming:

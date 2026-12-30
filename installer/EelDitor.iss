@@ -6,6 +6,7 @@
 #define AppExe "EelDitor.exe"
 #define SourceExe "..\publish\win-x64\" + AppExe
 #define GitMenuClsid "{{97A08EF1-70ED-467C-A525-681927453C90}"
+#define FolderMenuClsid "{{3D5A6F0E-8C21-4B7E-9F14-2B6EC0D751A8}"
 #define FileVersion GetFileVersion(SourceExe)
 #if FileVersion == ""
   #error Publish the application first (publish\win-x64\EelDitor.exe is missing).
@@ -57,14 +58,16 @@ Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
-polish.TaskContextMenu=Dodaj polecenia Eel-ditor do menu kontekstowego plików i repozytoriów Git
-english.TaskContextMenu=Add Eel-ditor commands to the context menus of files and Git repositories
+polish.TaskContextMenu=Dodaj polecenia Eel-ditor do menu kontekstowego plików, katalogów i repozytoriów Git
+english.TaskContextMenu=Add Eel-ditor commands to the context menus of files, folders and Git repositories
 polish.TaskOpenWith=Dodaj Eel-ditor do listy „Otwórz za pomocą” dla plików tekstowych
 english.TaskOpenWith=Add Eel-ditor to "Open with" for text files
 polish.OpenWithVerb=Otwórz w Eel-ditor
 english.OpenWithVerb=Open with Eel-ditor
 polish.OpenGitVerb=Otwórz w Eel-ditor (Git)
 english.OpenGitVerb=Open in Eel-ditor (Git)
+polish.OpenFolderVerb=Otwórz w Eel-ditor
+english.OpenFolderVerb=Open in Eel-ditor
 polish.TaskSolutions=Otwieraj solucje i projekty Visual Studio w Eel-ditor (przeglądanie, bez budowania)
 english.TaskSolutions=Open Visual Studio solutions and projects in Eel-ditor (browsing, no building)
 polish.OpenSolutionVerb=Otwórz w Eel-ditor (solucja)
@@ -99,7 +102,18 @@ Root: HKA; Subkey: "Software\Classes\*\shell\EelDitor"; ValueType: string; Value
 Root: HKA; Subkey: "Software\Classes\*\shell\EelDitor"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExe}"",0"; Tasks: contextmenu
 Root: HKA; Subkey: "Software\Classes\*\shell\EelDitor\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: contextmenu
 
-; Explorer consults the native state handler before offering the static folder verb.
+; Context menu of a folder that is not a repository: its tree in a window of its own, as File > Open folder (a repository has
+; the Git command below instead). "\." keeps the backslash at the end of a drive's root (C:\) from escaping the closing quote.
+Root: HKA; Subkey: "Software\Classes\CLSID\{#FolderMenuClsid}"; ValueType: string; ValueName: ""; ValueData: "Eel-ditor folder menu"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\CLSID\{#FolderMenuClsid}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "{app}\{#GitMenuDll}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\CLSID\{#FolderMenuClsid}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\EelDitorFolder"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenFolderVerb}"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\EelDitorFolder"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExe}"",0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\EelDitorFolder"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Single"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\EelDitorFolder"; ValueType: string; ValueName: "CommandStateHandler"; ValueData: "{#FolderMenuClsid}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\EelDitorFolder\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""--solution=%1\."""; Tasks: contextmenu
+
+; Explorer consults the native state handler before offering the static verb of a repository.
 Root: HKA; Subkey: "Software\Classes\CLSID\{#GitMenuClsid}"; ValueType: string; ValueName: ""; ValueData: "Eel-ditor Git folder menu"; Flags: uninsdeletekey; Tasks: contextmenu
 Root: HKA; Subkey: "Software\Classes\CLSID\{#GitMenuClsid}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "{app}\{#GitMenuDll}"; Tasks: contextmenu
 Root: HKA; Subkey: "Software\Classes\CLSID\{#GitMenuClsid}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Tasks: contextmenu

@@ -13,7 +13,8 @@ namespace EelDitor.App.Editor;
 /// The changed lines of a comparison marked on an editor's vertical scrollbar, as other comparison programs do: where
 /// the changes are in the whole file is seen without the Map (which is often not shown, the Git tab being open).
 /// Drawn over the scrollbar (an adorner that takes no clicks, so the scrollbar works as before), in the Map's colours,
-/// at the place of the track the thumb has when the line is at the top of the view.
+/// at the place of the track the thumb has when the line is at the top of the view. The marks are a strip along the
+/// left edge, as in Visual Studio: over the whole width they hid the thumb where much was changed.
 /// </summary>
 internal sealed class ScrollBarMarks : Control
 {
@@ -24,6 +25,9 @@ internal sealed class ScrollBarMarks : Control
 
     /// <summary>The smallest mark: a change of one line in a long file is still seen.</summary>
     private const double MinHeight_ = 2;
+
+    /// <summary>The marks' part of the track's width; the rest is left to the thumb.</summary>
+    private const double WidthPart = 1.0 / 3;
 
     private ScrollBarMarks(TextEditor editor, Func<IEnumerable<(int Line, int Count, DiffKind Kind)>> changes, Func<EditorPalette> palette)
     {
@@ -80,7 +84,7 @@ internal sealed class ScrollBarMarks : Control
         double extent = Math.Max(_bar.Maximum + _bar.ViewportSize, textView.DocumentHeight);
         if (area.Height <= 0 || area.Width <= 0 || extent <= 0) return result;
         double Y(int line) => area.Top + area.Height * (line >= doc.LineCount ? textView.DocumentHeight : textView.GetVisualTopByDocumentLine(line + 1)) / extent;
-        double left = area.Left + 2, width = Math.Max(1, area.Width - 4);
+        double left = area.Left, width = Math.Max(1, Math.Round(area.Width * WidthPart));
         foreach (var (line, count, kind) in _changes())
         {
             if (line < 0) continue;

@@ -20,6 +20,31 @@ public class InstallerScriptTests
     }
 
     /// <summary>
+    /// Every folder has one command: a repository the Git one, any other the folder's ("%1\." : a drive's root ends with a
+    /// backslash). The menu extension hides the other one, so both need a state handler that the extension knows.
+    /// </summary>
+    [Theory]
+    [InlineData("EelDitorFolder", "OpenFolderVerb", "--solution=", "FolderMenuClsid", "FolderMenuClass")]
+    [InlineData("EelDitorGit", "OpenGitVerb", "--git=", "GitMenuClsid", "GitMenuClass")]
+    public void Script_AddsOneCommand_ToEachFoldersMenu(string key, string verb, string argument, string clsid, string nativeClass)
+    {
+        string[] script = File.ReadAllLines(Script());
+        string[] lines = script.Where(l => l.Contains($@"Directory\shell\{key}""") || l.Contains($@"Directory\shell\{key}\command""")).ToArray();
+        Assert.All(lines, l => Assert.EndsWith("Tasks: contextmenu", l));
+        Assert.Contains(lines, l => l.Contains($"{{cm:{verb}}}") && l.Contains("uninsdeletekey"));
+        Assert.Contains(lines, l => l.Contains(@"\command""") && l.Contains($@"""""{argument}%1\."""""));
+        Assert.Contains(lines, l => l.Contains("\"CommandStateHandler\"") && l.Contains($"{{#{clsid}}}"));
+        Assert.Contains(script, l => l.Contains($@"CLSID\{{#{clsid}}}\InprocServer32") && l.Contains("{#GitMenuDll}"));
+
+        // The same class in the script and in the extension.
+        string defined = script.Single(l => l.StartsWith($"#define {clsid} ")).Split('"')[1].Trim('{', '}');
+        string source = File.ReadAllLines(Path.Combine(Path.GetDirectoryName(Script())!, "windows", "GitContextMenu.cpp")).Single(l => l.Contains($"CLSID {nativeClass} ="));
+        var parts = System.Text.RegularExpressions.Regex.Matches(source, "0x([0-9a-f]+)").Select(m => Convert.ToUInt32(m.Groups[1].Value, 16)).ToArray();
+        Assert.Equal(new Guid(defined), new Guid(parts[0], (ushort)parts[1], (ushort)parts[2], (byte)parts[3], (byte)parts[4],
+            (byte)parts[5], (byte)parts[6], (byte)parts[7], (byte)parts[8], (byte)parts[9], (byte)parts[10]));
+    }
+
+    /// <summary>
     /// Explorer keeps the Git menu extension loaded: replacing it under the same name made every update ask for a
     /// restart of the computer. Each build of it has a file name of its own, and nothing waits for a restart.
     /// </summary>

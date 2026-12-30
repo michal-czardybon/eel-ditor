@@ -207,6 +207,45 @@ public class GitTabTests
         w.Close();
     }
 
+    // The old name of the file stayed among the staged ones, as a deleted file (user's report).
+    [AvaloniaFact]
+    public async Task ARenamedStagedFile_DeletedAndUnstaged_LeavesNothingStaged()
+    {
+        if (!GitService.IsAvailable) return;
+        string root = await Repository();
+        await Git(root, "checkout", "-q", "--", ".");
+        await Git(root, "mv", "a.txt", "renamed.txt");
+        File.Delete(Path.Combine(root, "renamed.txt"));
+        var w = Open(new AppSettings(), Path.Combine(root, "b.txt"));
+        var panel = Panel(w);
+        var staged = panel.GetVisualDescendants().OfType<ListBox>().ElementAt(1);
+        Until(() => GitPanel.AllRows(staged).SingleOrDefault() is { Name: "renamed.txt", State: 'R' });
+        panel.SelectRows(staged: true, _ => true);
+        Pump();
+        panel.UnstageButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Until(() => !GitPanel.AllRows(staged).Any());
+        Until(() => GitPanel.AllRows(Unstaged(w)).SingleOrDefault() is { Name: "a.txt", State: 'D' });
+        w.Close();
+    }
+
+    // Deleting a file in the tab closes it: with no open file of the repository its status was never read again.
+    [AvaloniaFact]
+    public async Task AFileBroughtBackOutsideTheEditor_IsNoLongerListedAsDeleted_AfterTheWindowIsActivated()
+    {
+        if (!GitService.IsAvailable) return;
+        string root = await Repository();
+        string a = Path.Combine(root, "a.txt");
+        await Git(root, "checkout", "-q", "--", ".");
+        File.Delete(a);
+        var w = Open(new AppSettings(), SingleInstance.GitArgumentPrefix + root);
+        Until(() => GitPanel.AllRows(Unstaged(w)).SingleOrDefault() is { Name: "a.txt", State: 'D' });
+        Assert.Empty(Files(w).Documents);
+        await Git(root, "checkout", "-q", "--", ".");
+        typeof(WindowBase).GetMethod("HandleActivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(w, null);
+        Until(() => !GitPanel.AllRows(Unstaged(w)).Any());
+        w.Close();
+    }
+
     [AvaloniaFact]
     public async Task TheGitLists_ByFolder_AreATreeThatFolds_ByNameAndByDate_FlatLists()
     {

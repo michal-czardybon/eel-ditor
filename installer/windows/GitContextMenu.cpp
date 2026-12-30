@@ -7,8 +7,9 @@
 
 namespace
 {
-    // Matches the CommandStateHandler registered by EelDitor.iss.
+    // Match the CommandStateHandlers registered by EelDitor.iss: the command of a repository, and of any other folder.
     constexpr CLSID GitMenuClass = {0x97a08ef1, 0x70ed, 0x467c, {0xa5, 0x25, 0x68, 0x19, 0x27, 0x45, 0x3c, 0x90}};
+    constexpr CLSID FolderMenuClass = {0x3d5a6f0e, 0x8c21, 0x4b7e, {0x9f, 0x14, 0x2b, 0x6e, 0xc0, 0xd7, 0x51, 0xa8}};
     long moduleReferences = 0;
 
     template<typename Interface>
@@ -41,7 +42,9 @@ namespace
         long references = 1;
     };
 
-    class GitMenuState final : public ComObject<IExplorerCommandState>
+    // Each folder gets one command: the repository's shows its folder tree too, so the two never stand side by side.
+    template<bool ForRepository>
+    class MenuState final : public ComObject<IExplorerCommandState>
     {
     public:
         HRESULT STDMETHODCALLTYPE GetState(IShellItemArray* items, BOOL allowSlow, EXPCMDSTATE* state) override
@@ -67,7 +70,8 @@ namespace
                 if (marker.back() != L'\\') marker += L'\\';
                 marker += L".git";
                 // A linked worktree has a .git file in place of a .git directory.
-                if (GetFileAttributesW(marker.c_str()) != INVALID_FILE_ATTRIBUTES) *state = ECS_ENABLED;
+                bool repository = GetFileAttributesW(marker.c_str()) != INVALID_FILE_ATTRIBUTES;
+                if (repository == ForRepository) *state = ECS_ENABLED;
                 return S_OK;
             }
             catch (const std::bad_alloc&)
@@ -87,14 +91,15 @@ namespace
         return status;
     }
 
-    class GitMenuFactory final : public ComObject<IClassFactory>
+    template<bool ForRepository>
+    class MenuFactory final : public ComObject<IClassFactory>
     {
     public:
         HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer, REFIID iid, void** result) override
         {
             if (!result) return E_POINTER;
             *result = nullptr;
-            return outer ? CLASS_E_NOAGGREGATION : CreateObject<GitMenuState>(iid, result);
+            return outer ? CLASS_E_NOAGGREGATION : CreateObject<MenuState<ForRepository>>(iid, result);
         }
 
         HRESULT STDMETHODCALLTYPE LockServer(BOOL lock) override
@@ -110,7 +115,9 @@ STDAPI DllGetClassObject(REFCLSID clsid, REFIID iid, void** result)
 {
     if (!result) return E_POINTER;
     *result = nullptr;
-    return clsid == GitMenuClass ? CreateObject<GitMenuFactory>(iid, result) : CLASS_E_CLASSNOTAVAILABLE;
+    if (clsid == GitMenuClass) return CreateObject<MenuFactory<true>>(iid, result);
+    if (clsid == FolderMenuClass) return CreateObject<MenuFactory<false>>(iid, result);
+    return CLASS_E_CLASSNOTAVAILABLE;
 }
 
 STDAPI DllCanUnloadNow()

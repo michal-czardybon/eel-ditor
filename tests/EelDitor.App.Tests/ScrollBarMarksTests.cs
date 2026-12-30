@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
@@ -23,6 +24,11 @@ public class ScrollBarMarksTests
         now[499] = "changed 500";      // about 5/6 down
         now.RemoveAt(299);              // line 300 removed: halfway
         now.Insert(100, "new line");    // after line 100: about 1/6 down
+        return Compare(old, now);
+    }
+
+    private static (Window Window, DiffView View) Compare(IReadOnlyList<string> old, IReadOnlyList<string> now)
+    {
         var view = new DiffView("l", DiffView.ReadOnlyDocument(Lines(old)), false, "r", new TextDocument(Lines(now)), true, EditorPalette.Dark,
             new FontFamily("Consolas"), 13, ".txt", TextMateSharp.Grammars.ThemeName.DarkPlus);
         var w = new Window { Content = view, Width = 900, Height = 500 };
@@ -60,6 +66,23 @@ public class ScrollBarMarksTests
         Assert.Same(marks, AdornerLayer.GetAdorner(bar));
         Assert.False(marks.IsHitTestVisible);
         Assert.Equal(bar.Bounds.Height, marks.Bounds.Height, 1);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void WhereEverythingIsChanged_TheThumbIsStillSeen_BesideTheMarks()
+    {
+        var (w, view) = Compare(Enumerable.Range(1, 600).Select(i => "line " + i).ToList(), Enumerable.Range(1, 600).Select(i => "other " + i).ToList());
+        var bar = view.RightEditor.GetVisualDescendants().OfType<ScrollBar>().First(b => b.Orientation == Avalonia.Layout.Orientation.Vertical);
+        var thumb = bar.GetVisualDescendants().OfType<Thumb>().First();
+        var at = thumb.TranslatePoint(default, bar)!.Value;
+        var marks = view.ScrollMarks[1].Marks();
+        Assert.Contains(marks, m => m.Rect.Top <= at.Y + 1 && m.Rect.Bottom >= at.Y + thumb.Bounds.Height - 1); // the marks run along the whole thumb
+        Assert.All(marks, m =>
+        {
+            Assert.True(m.Rect.Width >= 3, "the marks are wide enough to be seen");
+            Assert.True(m.Rect.Right <= at.X + thumb.Bounds.Width / 2, "more than half of the thumb's width is free");
+        });
         w.Close();
     }
 

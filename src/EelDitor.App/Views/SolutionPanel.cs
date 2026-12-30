@@ -71,6 +71,12 @@ public sealed class SolutionPanel : DockPanel
         Children.Add(_message);
         Children.Add(_tree);
         _filter.TextChanged += (_, _) => ApplyFilter();
+        // The root starts unfolded. Its row is made when the tree is first seen: in a git window, which starts on the Git tab,
+        // long after the files were read.
+        _tree.ContainerPrepared += (_, e) =>
+        {
+            if (e.Container is TreeViewItem row && _root is not null && ReferenceEquals(_tree.Items[e.Index], _root)) row.IsExpanded = true;
+        };
         _tree.AddHandler(TappedEvent, (_, e) =>
         {
             if (e.Source is Visual v && ItemAt(v) is { } item) Open(item);
@@ -156,8 +162,6 @@ public sealed class SolutionPanel : DockPanel
         if (text.Length == 0)
         {
             _tree.ItemsSource = new[] { _root };
-            if (_tree.ContainerFromIndex(0) is TreeViewItem rootRow) rootRow.IsExpanded = true;
-            else Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (_tree.ContainerFromIndex(0) is TreeViewItem row) row.IsExpanded = true; });
             return;
         }
         string? baseDir = _root.Node.Path is { } p ? _root.Node.Kind == SolutionNodeKind.Folder ? p : System.IO.Path.GetDirectoryName(p) : null;
