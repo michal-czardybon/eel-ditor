@@ -408,11 +408,13 @@ public sealed partial class DiffView : Grid
     internal Task RefreshSnapshotsAsync(string leftText, string? rightText)
     {
         if (_left.Document.Text == leftText && (rightText is null || _right.Document.Text == rightText))
-            return Task.CompletedTask;
+            return _comparingSnapshots; // the texts are there already, but maybe not compared yet
         ReplaceDifference(_left.Document, leftText);
         if (rightText is not null) ReplaceDifference(_right.Document, rightText);
-        return RecomputeAsync();
+        return _comparingSnapshots = RecomputeAsync();
     }
+
+    private Task _comparingSnapshots = Task.CompletedTask;
 
     /// <summary>Gives a document another text by replacing only what differs, so the caret and the scrolling stay.</summary>
     private static void ReplaceDifference(TextDocument doc, string text)
@@ -866,6 +868,7 @@ public sealed partial class DiffView : Grid
         e.Options.HighlightCurrentLine = false;
         e.Options.AllowScrollBelowDocument = false;
         EditorScroll.KeepOnText(e);
+        LineNumbers.Use(e);
         LongLineCut.Attach(e);
         e.AttachedToVisualTree += (_, _) => MainWindow.ApplyLineNumberFont(e);
         HiddenSelection.Refuse(e);

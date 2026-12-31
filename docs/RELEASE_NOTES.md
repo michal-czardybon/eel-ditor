@@ -1,5 +1,14 @@
 # Release notes
 
+## 1.6.2
+
+- **IMPROVED:** The program starts faster, and the first file is there with the window, no longer a moment after it.
+- **IMPROVED:** Typing in long Markdown documents and in big files takes much less work: only what the change concerns is read and drawn again.
+- **IMPROVED:** Going back to a file that is already open shows it at once, large tables too.
+- **IMPROVED:** Large Markdown tables and CSV files open faster, and the window stands still much shorter while they do.
+- **IMPROVED:** Scrolling is lighter, by the wheel, the scrollbar and the arrows.
+- **FIXED:** After staging one change of a file, the next one was sometimes not chosen, and the button to stage it was off.
+
 ## 1.6.1
 
 - **NEW:** The interface in Neolatino, the common language of the Romance family (Settings → Preferences).

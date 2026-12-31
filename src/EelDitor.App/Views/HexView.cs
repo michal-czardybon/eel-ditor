@@ -412,8 +412,20 @@ internal sealed class HexView : DockPanel
 
     // ---------------------------------------------------------------- drawing
 
-    private FormattedText Format(string text, IBrush brush) =>
-        new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(_font), _fontSize, brush);
+    private readonly Dictionary<(string Text, IBrush Brush), ShapedLine> _shaped = [];
+    private (FontFamily Font, double Size) _shapedIn;
+
+    /// <summary>Each text laid out once: a step of the caret or the wheel changes few of the 150 in view.</summary>
+    private ShapedLine Format(string text, IBrush brush)
+    {
+        if (_shapedIn != (_font, _fontSize) || _shaped.Count > 3000)
+        {
+            _shaped.Clear();
+            _shapedIn = (_font, _fontSize);
+        }
+        return _shaped.TryGetValue((text, brush), out var known) ? known
+            : _shaped[(text, brush)] = new ShapedLine(text, new Typeface(_font), _fontSize, brush, CultureInfo.InvariantCulture);
+    }
 
     private static int HexX(int index) => HexColumn + index * 3 + (index >= BytesPerRow / 2 ? 1 : 0);
 
@@ -426,7 +438,7 @@ internal sealed class HexView : DockPanel
 
         var header = new StringBuilder("Offset(h) ");
         for (int i = 0; i < BytesPerRow; i++) header.Append(i == BytesPerRow / 2 ? " " : "").Append(i.ToString("X2")).Append(' ');
-        context.DrawText(Format(header.ToString(), _palette.Accent), new Point(cw * 0.5, 1));
+        Format(header.ToString(), _palette.Accent).Draw(context, new Point(cw * 0.5, 1));
 
         int selStart = SelectionStart, selEnd = selStart + SelectionLength;
         var caretPen = new Pen(_palette.Accent, 1);
@@ -457,10 +469,10 @@ internal sealed class HexView : DockPanel
                 hex.Append(value.ToString("X2")).Append(' ');
                 text.Append(_characters[value]);
             }
-            context.DrawText(Format(start.ToString("X8"), _palette.LineNumbers), new Point(cw * 0.5, y + 1));
+            Format(start.ToString("X8"), _palette.LineNumbers).Draw(context, new Point(cw * 0.5, y + 1));
             if (count <= 0) { DrawCaret(context, caretPen, row, y); continue; }
-            context.DrawText(Format(hex.ToString(), _palette.Foreground), new Point(cw * (HexColumn + 0.5), y + 1));
-            context.DrawText(Format(text.ToString(), _palette.Foreground), new Point(cw * (TextColumn + 0.5), y + 1));
+            Format(hex.ToString(), _palette.Foreground).Draw(context, new Point(cw * (HexColumn + 0.5), y + 1));
+            Format(text.ToString(), _palette.Foreground).Draw(context, new Point(cw * (TextColumn + 0.5), y + 1));
             DrawCaret(context, caretPen, row, y);
         }
     }

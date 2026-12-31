@@ -91,6 +91,35 @@ public class PartialStagingUiTests
 
     private static string Index(string root) => Wait(Git(root, "show", ":a.txt"));
 
+    /// <summary>The index is watched: its change refreshes the comparison while the button's own refresh is under way.</summary>
+    [AvaloniaFact]
+    public async Task TheNextChangeIsCurrent_AlsoWhenAnotherRefreshOvertakesTheButtons()
+    {
+        if (!GitService.IsAvailable) return;
+        const System.Reflection.BindingFlags own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        string root = await Repository(Old, New);
+        var (w, view) = Compare(root);
+        var (taking, version) = (typeof(MainWindow).GetField("_takingPart", own)!, typeof(MainWindow).GetField("_headRefreshVersion", own)!);
+        var refresh = typeof(MainWindow).GetMethod("RefreshHeadDiffAsync", own)!;
+        int before = (int)version.GetValue(w)!, more = 0;
+        Click(w, view);
+        Until(() =>
+        {
+            if ((bool)taking.GetValue(w)! && (int)version.GetValue(w)! > before && more < 15)
+            {
+                more++;
+                _ = refresh.Invoke(w, [root]);
+            }
+            return !(bool)taking.GetValue(w)!;
+        }, "staged");
+        Assert.True(more > 0);
+        for (int i = 0; i < 60; i++) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }
+        Assert.Equal(1, view.ChangeCount);
+        Assert.True(view.HasCurrentChange, "the next change is current");
+        Assert.True(view.PartButtonShown.IsEffectivelyEnabled);
+        w.Close();
+    }
+
     [AvaloniaFact]
     public async Task TheButton_StagesTheOutlinedChange_ThenTheNext_AndUnstagesInTheOtherList()
     {

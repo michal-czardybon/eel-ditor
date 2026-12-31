@@ -22,6 +22,7 @@ internal static class Program
         Services.Warmup.Start();
         Services.Loc.Load(Services.SettingsStore.Load().Language);
         Services.NativeSplash.SetSubtitle(Services.Loc.T("About.Slogan"));
+        Services.Warmup.PrepareFile(args, Services.SettingsStore.Load().WordWrap);
         Services.StartupTrace.Mark("language");
         StartupArgs = args;
         Services.StartupTrace.Mark("Avalonia start");

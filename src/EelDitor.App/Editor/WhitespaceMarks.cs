@@ -58,6 +58,9 @@ public sealed class WhitespaceMarks : Control
     /// <summary>Marks of spaces and tabs in the last frame (tests).</summary>
     internal int SpacesDrawn { get; private set; }
 
+    private readonly Dictionary<string, ShapedLine> _glyphs = [];
+    private (Typeface Face, double Size, IBrush? Brush) _look;
+
     public override void Render(DrawingContext drawingContext)
     {
         SpacesDrawn = 0;
@@ -66,8 +69,10 @@ public sealed class WhitespaceMarks : Control
         var typeface = new Typeface(_editor.FontFamily);
         double size = _editor.FontSize;
         var culture = System.Globalization.CultureInfo.CurrentCulture;
-        FormattedText Glyph(string text) => new(text, culture, FlowDirection.LeftToRight, typeface, size, Brush);
-        FormattedText? dot = null, arrow = null, cellBreak = null;
+        var look = (typeface, size, Brush);
+        if (look != _look) { _glyphs.Clear(); _look = look; }
+        ShapedLine Glyph(string text) => _glyphs.TryGetValue(text, out var known) ? known : _glyphs[text] = new(text, typeface, size, Brush, culture);
+        ShapedLine? dot = null, arrow = null, cellBreak = null;
         double viewTop = textView.ScrollOffset.Y, viewBottom = viewTop + textView.Bounds.Height;
 
         foreach (var visual in textView.VisualLines)
@@ -86,7 +91,7 @@ public sealed class WhitespaceMarks : Control
                         '\t' => arrow ??= Glyph("→"),
                         _ => cellBreak ??= Glyph("␊"),
                     };
-                    drawingContext.DrawText(glyph, new Point(origin.X + column * width + (width - glyph.Width) / 2,
+                    glyph.Draw(drawingContext, new Point(origin.X + column * width + (width - glyph.Width) / 2,
                         top + (height - glyph.Height) / 2));
                 }
                 continue;
@@ -117,7 +122,7 @@ public sealed class WhitespaceMarks : Control
                         var glyph = c == ' ' ? dot ??= Glyph("·") : arrow ??= Glyph("→");
                         double x = c == ' ' ? left.X + (width - glyph.Width) / 2 : left.X + Math.Max(0, Math.Min(width, textView.WideSpaceWidth * 2) - glyph.Width) / 2;
                         SpacesDrawn++;
-                        drawingContext.DrawText(glyph, new Point(x, (left.Y + bottom.Y - glyph.Height) / 2));
+                        glyph.Draw(drawingContext, new Point(x, (left.Y + bottom.Y - glyph.Height) / 2));
                     }
                 }
             }
@@ -131,7 +136,7 @@ public sealed class WhitespaceMarks : Control
                 var end = visual.GetVisualPosition(visual.VisualLength, VisualYPosition.TextTop) - textView.ScrollOffset;
                 var bottom = visual.GetVisualPosition(visual.VisualLength, VisualYPosition.TextBottom) - textView.ScrollOffset;
                 // Centred on the text row, whatever the height of the font the glyphs come from.
-                drawingContext.DrawText(mark, new Point(end.X + 1, (end.Y + bottom.Y - mark.Height) / 2));
+                mark.Draw(drawingContext, new Point(end.X + 1, (end.Y + bottom.Y - mark.Height) / 2));
             }
         }
     }

@@ -19,8 +19,9 @@ namespace EelDitor.App.Editor;
 /// <item>The lines being drawn are tokenized before they are drawn, within <see cref="Patience"/>; only what takes longer
 /// is shown plain first. The rest of the file is still done beside the window's thread.</item>
 /// <item>A line is drawn again only when its colours differ from those it was drawn with.</item>
-/// <item>A document shown again in the middle does not wait for all the lines above: the state of the tokenizer at the
-/// line that was first in view is remembered.</item>
+/// <item>A document shown again is drawn at once: the tokens of the lines that were in view are remembered, with the state
+/// of the tokenizer at each, so it does not wait for the lines above either.</item>
+/// <item>What the worker finds out about lines out of view costs the window's thread nothing.</item>
 /// <item>The grammars are common to all editors (<see cref="Grammars"/>).</item>
 /// </list>
 /// </summary>
@@ -32,7 +33,8 @@ internal sealed class SyntaxColouring : IDisposable
     /// <summary>Lines tokenized at once, from the first one drawn without its tokens.</summary>
     private const int Screenful = 60;
 
-    private sealed record Place(ITextSourceVersion Version, string Scope, int Line, TMState State);
+    /// <summary>What was known of the lines in view, from <paramref name="Line"/> (from 0) on.</summary>
+    private sealed record Place(ITextSourceVersion Version, string Scope, int Line, List<(TMState State, List<TMToken>? Tokens)> Known);
 
     private static readonly ConditionalWeakTable<TextDocument, Place> Places = [];
 
@@ -77,15 +79,31 @@ internal sealed class SyntaxColouring : IDisposable
         var view = _editor.TextArea.TextView;
         if (_scope is null || _editor.Document is not { } document || _colours.Model is not { } model) return;
         if (!view.VisualLinesValid || view.VisualLines.Count == 0) return;
-        int line = view.VisualLines[0].FirstDocumentLine.LineNumber - 1;
-        if (line > 0 && model.GetLines().Get(line)?.State is { } state) Places.AddOrUpdate(document, new(document.Version, _scope, line, state));
+        int first = view.VisualLines[0].FirstDocumentLine.LineNumber - 1, last = view.VisualLines[^1].LastDocumentLine.LineNumber - 1;
+        var lines = model.GetLines();
+        var known = new List<(TMState, List<TMToken>?)>();
+        for (int i = first; i <= last + 1 && lines.Get(i) is { State: { } state } line; i++)
+        {
+            known.Add((state, line.IsInvalid ? null : line.Tokens));
+            if (line.IsInvalid || line.Tokens is null) break;
+        }
+        if (known.Count > 0) Places.AddOrUpdate(document, new(document.Version, _scope, first, known));
         else Places.Remove(document);
     }
 
     private void ReturnToPlace(string scope)
     {
         if (_editor.Document is not { } document || !Places.TryGetValue(document, out var place)) return;
-        if (place.Version == document.Version && place.Scope == scope) StartAt(place.Line, place.State);
+        if (place.Version != document.Version || place.Scope != scope || _colours.Model is not { } model) return;
+        var lines = model.GetLines();
+        // All but the last with their tokens; the worker goes on from the last one.
+        for (int k = 0; k < place.Known.Count - 1; k++)
+        {
+            if (lines.Get(place.Line + k) is not { Tokens: null } line) continue;
+            (line.State, line.Tokens) = (place.Known[k].State, place.Known[k].Tokens);
+            line.IsInvalid = false;
+        }
+        StartAt(place.Line + place.Known.Count - 1, place.Known[^1].State);
     }
 
     /// <summary>
@@ -117,17 +135,37 @@ internal sealed class SyntaxColouring : IDisposable
         private TMModel? _drawnOf;
         private bool _tokenizing;
         private long _pausedUntil;
-        private int _posted;
+
+        /// <summary>The lines (from 1) the worker did since the last look, and how many lines the text had then.</summary>
+        private (int First, int Last, int Count)? _done;
+        private readonly Lock _doneGate = new();
 
         protected override void TransformLine(DocumentLine line, ITextRunConstructionContext context)
         {
             if (line.Length > LongLines.LineColouringLimit || Model is not { } model || model.GetGrammar() is null) return;
-            if (!ReferenceEquals(model, _drawnOf)) (_drawnOf, _pausedUntil, _drawn) = (model, 0, []);
+            if (!ReferenceEquals(model, _drawnOf))
+            {
+                (_drawnOf, _pausedUntil, _drawn) = (model, 0, []);
+                LeaveScrollingAlone(model);
+            }
             int index = line.LineNumber - 1;
             if (model.GetLineTokens(index) is null) TokenizeNow(model, index);
             _drawn[line] = model.GetLineTokens(index);
             base.TransformLine(line, context);
         }
+
+        /// <summary>
+        /// The model tokenized the lines in view again at each step of scrolling, waiting for its worker each time (a third of the
+        /// work of dragging the thumb). Here they are tokenized as they are drawn.
+        /// </summary>
+        private void LeaveScrollingAlone(TMModel model)
+        {
+            if (model.GetLines() is TextEditorModel lines && OnScroll is { } method)
+                view.ScrollOffsetChanged -= method.CreateDelegate<EventHandler>(lines);
+        }
+
+        private static readonly System.Reflection.MethodInfo? OnScroll = typeof(TextEditorModel).GetMethod("TextView_ScrollOffsetChanged",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
 
         /// <summary>The lines from <paramref name="index"/> on, and before them those above that the tokenizer has not reached.</summary>
         private void TokenizeNow(TMModel model, int index)
@@ -175,15 +213,30 @@ internal sealed class SyntaxColouring : IDisposable
         void IModelTokensChangedListener.ModelTokensChanged(ModelTokensChangedEvent e)
         {
             if (_tokenizing && Dispatcher.UIThread.CheckAccess()) return;
-            if (Interlocked.Exchange(ref _posted, 1) == 0) Dispatcher.UIThread.Post(DrawChanged);
+            if (e.Ranges.Count == 0) return;
+            int first = e.Ranges.Min(r => r.FromLineNumber), last = e.Ranges.Max(r => r.ToLineNumber);
+            int count = Model?.GetLines().GetNumberOfLines() ?? 0;
+            lock (_doneGate)
+            {
+                bool posted = _done is not null;
+                // Lines added or removed meanwhile: the numbers say nothing, so all lines in view are looked at.
+                _done = _done is not { } done ? (first, last, count)
+                    : (Math.Min(first, done.First), Math.Max(last, done.Last), done.Count == count ? count : -1);
+                if (posted) return;
+            }
+            Dispatcher.UIThread.Post(DrawChanged);
         }
 
         private void DrawChanged()
         {
-            Interlocked.Exchange(ref _posted, 0);
+            (int First, int Last, int Count) done;
+            lock (_doneGate) (done, _done) = (_done ?? (0, int.MaxValue, -1), null);
             if (Model is not { } model) return;
             // Not laid out (hidden, or about to be): the lines it still holds may be of the old colours.
             if (!view.VisualLinesValid || !ReferenceEquals(model, _drawnOf)) { view.Redraw(); return; }
+            // Nothing in view: asking for the tokens would wait for the worker, about 3 ms at each key.
+            if (view.VisualLines.Count > 0 && done.Count == view.Document?.LineCount
+                && (done.Last < view.VisualLines[0].FirstDocumentLine.LineNumber || done.First > view.VisualLines[^1].LastDocumentLine.LineNumber)) return;
             var drawn = new Dictionary<DocumentLine, List<TMToken>?>();
             var changed = new List<DocumentLine>();
             foreach (var visual in view.VisualLines)

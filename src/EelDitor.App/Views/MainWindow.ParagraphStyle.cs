@@ -133,14 +133,23 @@ public partial class MainWindow
         if (combo.IsVisible && combo.DesiredSize.Width > 0) _wrapComboWidth = combo.DesiredSize.Width;
         double others = Toolbar.Children.Where(c => c.IsVisible && c != combo && c != label && c != button).Sum(c => c.DesiredSize.Width);
         double room = ToolbarHost.Bounds.Width - ToolbarHost.Padding.Left - ToolbarHost.Padding.Right;
-        double With(string text) => others + _wrapComboWidth + label.Margin.Left + label.Margin.Right + Math.Ceiling(new FormattedText(text,
-            System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(label.FontFamily), label.FontSize, null).Width);
+        double With(string text) => others + _wrapComboWidth + label.Margin.Left + label.Margin.Right + Math.Ceiling(LabelWidth(text, label));
         string full = WrapLabelFull, brief = Loc.T("Wrap.ComboLabel");
         label.Text = With(full) <= room ? full : brief;
         bool narrow = With(brief) > room;
         if (narrow == _wrapToolsNarrow) return;
         _wrapToolsNarrow = narrow;
         ShowParagraphTools(true);
+    }
+
+    private readonly Dictionary<(string Text, FontFamily Font, double Size), double> _labelWidths = [];
+
+    /// <summary>Measured once: the toolbar is looked at after every layout of the window, so at each key.</summary>
+    private double LabelWidth(string text, TextBlock label)
+    {
+        var key = (text, label.FontFamily, label.FontSize);
+        return _labelWidths.TryGetValue(key, out double width) ? width : _labelWidths[key] = new FormattedText(text,
+            System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(label.FontFamily), label.FontSize, null).Width;
     }
 
     private void ShowParagraphTools(bool prose)

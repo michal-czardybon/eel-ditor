@@ -245,7 +245,25 @@ public partial class MainWindow
         if (bytes is null) SetStatusMessage(Loc.T("Git.NotInHead", rel));
     }
 
-    private async Task RefreshHeadDiffAsync(string root)
+    private Task _headRefresh = Task.CompletedTask;
+
+    private Task RefreshHeadDiffAsync(string root)
+    {
+        var refresh = RefreshHeadDiffCoreAsync(root);
+        if (!refresh.IsCompleted) _headRefresh = refresh;
+        return refresh;
+    }
+
+    /// <summary>
+    /// Until the comparison shows what git has now. A refresh overtaken by a newer one (the index is watched) ends at once,
+    /// with the old texts still shown; the newer one puts the new texts in.
+    /// </summary>
+    private async Task HeadDiffRefreshedAsync()
+    {
+        while (_headRefresh is { IsCompleted: false } running) await running;
+    }
+
+    private async Task RefreshHeadDiffCoreAsync(string root)
     {
         if (_diffView is not { } view || _headComparison is not { } comparison
             || !RepositoryComparer.Equals(comparison.Root, root)) return;

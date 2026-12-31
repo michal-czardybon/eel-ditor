@@ -1630,7 +1630,29 @@ each match mapped every cell of its row: in a table of 3 000 columns a frame too
 
 - Single-file executable (self-contained publish) + native splash shown before Avalonia starts; `Warmup` prepares
   non-UI objects (code pages, TextMate registry) on a background thread.
-- Files load and decode in the background.
+- Files load and decode in the background (`FileReading`), with the model of a Markdown or CSV file: a table of 40 000 rows held
+  the window for 0.8 s.
+- **The first file is read ahead** (`Warmup.PrepareFile`): the launched file, or the last session's active one, with the rules of its
+  language, from the start of the program, beside the window being made. Read when the window was open, it waited for the picture of
+  the empty window; now the first picture has the text (1.06 s to 0.82 s from the start of the process to the text of a C# file).
+- **An edit costs what it changes, not what the file holds** (user's request of 2026-12-30: a light program; all measured with the real
+  window and Skia, from a key to the end of the layout):
+  - **Markdown** is read again from the blank line before the change to the first blank line after it where no block is open
+    (`MarkdownDocument.Reparse`), and only the lines that look different are laid out again (`RedrawChanged`). A key in this
+    document took 27 ms, now 9; in one ten times longer 45, now 10. The result must be the same as reading all of it: `ReparseTests` compares
+    them after random changes, `EditingCostTests` compares what is shown with a full redraw.
+  - **CSV**: only the changed rows are read again (`CsvDocument.Reparse`), and the paddings of a row are made when it is shown. A change of
+    the number of fields, of the header or of a column's alignment still reads the whole file.
+  - **A file shown again is not read again**: the models of the last four documents are kept (`ModelMemory`), the measured columns of tables
+    with their tables (`TableTexts`), and the colours of the lines that were in view (`SyntaxColouring.Place`). **Why four:** a model takes
+    several times the memory of its text.
+  - **Colouring**: what the tokenizer's thread finds out about lines out of view does not reach the window's thread, which waited for its locks.
+- **Text drawn many times is laid out once** (`ShapedLine`). A kept `FormattedText` keeps nothing: Avalonia lays it out again at each
+  drawing and each question about its size. The line numbers alone took 7 ms of each frame, the rows of a table most of it.
+- **The daily build** (`build-and-run.bat`) is a release build compiled ahead of time, in `bin/daily`: it starts in 1.2 s, a Debug build in
+  2.2 s, for 2 s more of building after a change.
+- **Rejected:** `TieredPGO=0`, other tiering settings (no difference at start); making the slanted emoji fonts after the window has opened
+  (60 ms less, but the program ended in SkiaSharp once in 18 starts, probably as the render thread was using the same font).
 - **The first picture of a view is the finished one** (user's report: a file without colours for a moment, "something disappears before
   something else comes, and for a second I wonder what happened"). What takes no more than a moment is waited for, with the old view in
   place; no empty or partial view is put in between:
@@ -1686,6 +1708,10 @@ Developer ID signature and notarization need a Mac and an Apple account. Unteste
 | Line heights are known only after drawing | `LineHeightPrimer` |
 | `TextView.Bounds` holds the old width while a resized view builds its lines | grids take the wrap width from the private `_lastAvailableSize` (`WrapWidth`), set before any line is built; with Bounds every resize showed the previous width's columns and rows built at other times differed (a jagged table) |
 | "Show all characters" marks (ShowSpaces/ShowTabs/ShowEndOfLine) are elements in the line: ␍ ␊ are missing from Consolas, so a fallback font with a taller line changed line heights; a space mark is a normal-size space, so headings got narrower | `WhitespaceMarks` draws ·, → and ␍␊ beside the text, outside the layout; AvaloniaEdit's options stay off |
+| The text area's template binds its watermark to the whole `Document.Text`: each key put all of the text together (18 MB in a log of 9 MB) | Our template of `TextArea` in `Styles.axaml`, without the watermark |
+| `LineNumberMargin` lays out each number twice at each drawing | `LineNumbers` takes its place in every editor |
+| TextMate's `TextEditorModel` tokenizes the lines in view again at each step of scrolling | `SyntaxColouring.LeaveScrollingAlone` takes its handler off by reflection; check it when AvaloniaEdit is updated |
+| Avalonia slants a font by itself from a copy of its file; doing it after the window had opened ended the program in `SkiaSharp.SKStream.Read` once in 18 starts | `SymbolText.WarmUp` makes them before the first picture |
 | Table rows are repainted often (scrolling, caret, height primer) | `TableRowRun` shapes its text once and keeps it until the row is rebuilt |
 | `Application.FindResource` cannot see theme dictionaries | `Themed` binds code-built controls to theme resources |
 | When the text gets shorter (a wider window: table rows wrap less), the ScrollViewer moves its offset back to the end but the TextView keeps the old one, showing up to a whole empty screen past the last line; setting the ScrollViewer then does nothing | `EditorScroll.KeepOnText` sets the TextView's own offset (`ILogicalScrollable`) after layout |

@@ -57,16 +57,27 @@ internal static class Grammars
 
     private static int _first;
 
+    /// <summary>
+    /// On the window's thread while it goes first. Not asked of the dispatcher: a language is prepared before Avalonia starts, and
+    /// the first to ask for the dispatcher makes it.
+    /// </summary>
+    [ThreadStatic] private static int _goesFirst;
+
     /// <summary>The window's thread tokenizes what it is about to draw: the workers let it go first.</summary>
     public static IDisposable First()
     {
         Interlocked.Increment(ref _first);
+        _goesFirst++;
         return new Turn();
     }
 
     private sealed class Turn : IDisposable
     {
-        public void Dispose() => Interlocked.Decrement(ref _first);
+        public void Dispose()
+        {
+            _goesFirst--;
+            Interlocked.Decrement(ref _first);
+        }
     }
 
     /// <summary>
@@ -90,7 +101,7 @@ internal static class Grammars
 
         private T Alone<T>(Func<T> use)
         {
-            if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+            if (_goesFirst == 0)
                 while (Volatile.Read(ref _first) > 0) Thread.Sleep(1);
             lock (_gate) return use();
         }

@@ -35,6 +35,11 @@ internal static class SymbolText
     /// emoji of the session was bold (a bold line in raw mode, a header), every later emoji was drawn from that
     /// emboldened, white face. With the normal ones made first, normal text always gets them.
     /// </summary>
+    /// <remarks>
+    /// The slanted ones too, and all before the first picture, though they take 60 ms of the start: Avalonia slants a font by
+    /// itself from a copy of its file, and when this was left for after the window had opened, copying it ended the program
+    /// once in 18 starts (0xC0000005 in SkiaSharp.SKStream.Read), probably as the render thread was drawing with the same font.
+    /// </remarks>
     public static void WarmUp(Avalonia.Media.FontFamily editorFont)
     {
         var fonts = Avalonia.Media.FontManager.Current;

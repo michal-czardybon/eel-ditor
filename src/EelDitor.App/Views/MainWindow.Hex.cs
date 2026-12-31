@@ -15,7 +15,7 @@ namespace EelDitor.App.Views;
 public partial class MainWindow
 {
     /// <summary>The whole file is held in memory; larger ones are not shown in hex.</summary>
-    private const long HexSizeLimit = 256L * 1024 * 1024;
+    internal const long HexSizeLimit = 256L * 1024 * 1024;
 
     private HexView? _hex;
     private string? _hexSearch;

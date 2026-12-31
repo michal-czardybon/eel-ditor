@@ -219,60 +219,143 @@ public static class CsvDocument
         var table = new MarkdownTable { FirstLine = 0, Syntax = TableSyntax.Csv, Delimiter = delimiter };
         table.Rows.Capacity = last + 1;
         int columns = 0;
+        for (int i = 0; i <= last; i++) columns = Math.Max(columns, split[i]!.Count);
+        int[] widths = new int[columns], widest = new int[columns];
         // Columns of numbers are aligned to the right (display only): a column is one while every value in it is a
-        // number, and it has one.
-        var hasValue = new List<bool>();
-        var allNumbers = new List<bool>();
+        // number, and it has one. The first row with a value, and the first with one that is no number; -1: none.
+        var valueAt = new List<int>();
+        var textAt = new List<int>();
         for (int i = 0; i <= last; i++)
         {
             string text = texts[i];
             var kind = i == 0 && hasHeader ? MdLineKind.TableHeader : MdLineKind.TableBody;
-            var row = new TableRow { LineIndex = i, Kind = kind, HasLeadingPipe = false };
-            row.Cells.Capacity = split[i]!.Count;
-            var render = new LineRender { Kind = kind, TableIndex = 0 };
-            for (int c = 0; c < split[i]!.Count; c++)
+            var (row, render) = Row(i, text, split[i]!, kind, widths, table.Alignments);
+            Widen(row, text, render, widths, widest);
+            for (int c = 0; kind == MdLineKind.TableBody && c < split[i]!.Count; c++)
             {
-                var f = split[i]![c];
-                if (kind == MdLineKind.TableBody)
-                {
-                    while (allNumbers.Count <= c) { allNumbers.Add(true); hasValue.Add(false); }
-                    if (allNumbers[c])
-                    {
-                        // A plain number (most cells of a number column) is known without making its value.
-                        var raw = text.AsSpan(f.Start, f.End - f.Start).Trim();
-                        if (!f.Quoted && IsPlainNumber(raw)) hasValue[c] = true;
-                        else if (Value(text[f.Start..f.End]) is { } value && value.Trim().Length > 0)
-                        {
-                            hasValue[c] = true;
-                            if (!IsNumber(value)) allNumbers[c] = false;
-                        }
-                    }
-                }
-                int closing = f.End < text.Length ? f.End : -1;
-                row.Cells.Add(new TableCell(f.Start, f.End, closing) { Literal = true });
-                if (f.Quoted)
-                {
-                    render.Hidden.Add(new HiddenRange(f.Start, 1));
-                    for (int k = f.Start + 1; k < f.End - 2; k++)
-                        if (text[k] == '"' && text[k + 1] == '"') { render.Hidden.Add(new HiddenRange(k, 1)); k++; }
-                    render.Hidden.Add(new HiddenRange(f.End - 1, 1));
-                }
-                // A header cell is bold as a whole, as in a Markdown table.
-                if (kind == MdLineKind.TableHeader && f.End > f.Start) render.Styles.Add(new StyledRange(f.Start, f.End, MdStyle.Bold));
+                if (textAt.Count <= c) { textAt.Add(-1); valueAt.Add(-1); }
+                if (textAt[c] >= 0) continue;
+                var (hasValue, number) = ValueKind(text, split[i]![c]);
+                if (hasValue && valueAt[c] < 0) valueAt[c] = i;
+                if (hasValue && !number) textAt[c] = i;
             }
-            columns = Math.Max(columns, row.Cells.Count);
             table.Rows.Add(row);
             lines[i] = render;
         }
-        for (int i = last + 1; i < n; i++) lines[i] = new LineRender { Kind = MdLineKind.Normal };
+        for (int i = last + 1; i < n; i++) lines[i] = LineRender.Plain;
 
         for (int c = 0; c < columns; c++)
-            table.Alignments.Add(c < allNumbers.Count && hasValue[c] && allNumbers[c] ? ColumnAlignment.Right : ColumnAlignment.None);
-        // A space after each delimiter, so the columns do not touch (display only). Not after a delimiter that ends
-        // the line ("a;b;"): a padding at the line's end lies outside a grid row, which then was no longer one element
-        // (a double click there selected the whole row as a word).
-        TableLayout.ComputePaddings(table, new ArrayLineSource(texts), lines, gapAfterDelimiter: 1);
-        return new MarkdownDocument(lines, [table]);
+            table.Alignments.Add(c < textAt.Count && valueAt[c] >= 0 && textAt[c] < 0 ? ColumnAlignment.Right : ColumnAlignment.None);
+        // The names of the columns tell a header by themselves when each has one (LooksLikeHeader).
+        bool headerKnown = header is not null || last > 0 && split[0]!.All(f => Value(texts[0][f.Start..f.End]).Trim().Length > 0);
+        return new MarkdownDocument(lines, [table]) { Csv = new CsvColumns(widths, widest, [.. valueAt], [.. textAt], headerKnown, texts) };
+    }
+
+    /// <summary>
+    /// What is known of the columns of a table: their widths, how many cells are that wide, the first row with a value and the
+    /// first with a value that is no number (-1: none), whether the rows below the first say nothing about the header, and the lines.
+    /// </summary>
+    internal sealed record CsvColumns(int[] Widths, int[] Widest, int[] ValueAt, int[] TextAt, bool HeaderKnown, string[] Texts);
+
+    /// <summary>
+    /// The model after a change of some rows that leaves the others as they are, but maybe with other widths of the columns (0.4 s
+    /// at each change of a file of 1.8 MB when read whole). Null: the file is to be read whole, as the number of fields or the
+    /// alignment of a column changed. <paramref name="before"/> and <paramref name="after"/> are the numbers of lines at the start
+    /// and at the end that did not change. The result is the same as <see cref="Parse(ILineSource, char, bool?, out bool)"/>'s.
+    /// </summary>
+    public static MarkdownDocument? Reparse(ILineSource source, MarkdownDocument old, int before, int after)
+    {
+        int n = source.LineCount;
+        if (old.Csv is not { HeaderKnown: true } known || old.Tables is not [var table] || n != old.LineCount) return null;
+        before = Math.Clamp(before, 0, n);
+        int end = Math.Max(before, n - Math.Max(0, after));
+        // Many rows changed at once: as quick to read whole. The last row decides where the table ends, the first is the header.
+        if (end - before > 1000 || end >= table.Rows.Count || before == 0) return null;
+
+        int[] widths = [.. known.Widths], widest = [.. known.Widest];
+        string[] texts = [.. known.Texts];
+        var rows = new List<TableRow>(table.Rows);
+        var changed = new LineRender[end - before];
+        for (int i = before; i < end; i++)
+        {
+            string text = source.GetLine(i);
+            var was = table.Rows[i];
+            if (SplitLine(text, table.Delimiter) is not { } fields || fields.Count != was.Cells.Count) return null;
+            var (row, render) = Row(i, text, fields, was.Kind, widths, table.Alignments);
+            for (int c = 0; c < fields.Count; c++)
+            {
+                var (hasValue, number) = ValueKind(text, fields[c]);
+                bool isText = hasValue && !number;
+                if (known.TextAt[c] == i && !isText) return null; // maybe a column of numbers now
+                if (known.TextAt[c] < 0 && (isText || hasValue && known.ValueAt[c] < 0 || !hasValue && known.ValueAt[c] == i)) return null;
+                if (was.Cells[c].HasClosingPipe && TableLayout.CellWidth(texts[i], was.Cells[c], old.GetLine(i).Hidden) == known.Widths[c]) widest[c]--;
+            }
+            (rows[i], texts[i]) = (row, text);
+            changed[i - before] = render;
+        }
+        for (int i = before; i < end; i++) Widen(rows[i], texts[i], changed[i - before], widths, widest);
+        var lines = old.LinesWith(before, changed);
+        // The widest cell of a column got narrower: another one is the widest now.
+        for (int c = 0; c < widest.Length; c++)
+        {
+            if (widest[c] > 0 || known.Widest[c] == 0) continue;
+            widths[c] = 0;
+            foreach (var row in rows)
+                if (c < row.Cells.Count) Widen(row, texts[row.LineIndex], lines[row.LineIndex], widths, widest, c, c + 1);
+        }
+
+        var now = new MarkdownTable { FirstLine = 0, Syntax = TableSyntax.Csv, Delimiter = table.Delimiter, Rows = rows, Alignments = table.Alignments };
+        var columns = known with { Widths = widths, Widest = widest, Texts = texts };
+        if (widths.AsSpan().SequenceEqual(known.Widths)) return MarkdownDocument.OfCsv(lines, now, columns, (before, end));
+        for (int i = 0; i < rows.Count; i++)
+            if (i < before || i >= end) lines[i] = lines[i].PaddedAs(new LazyPaddings(rows[i], texts[i], widths, table.Alignments));
+        return MarkdownDocument.OfCsv(lines, now, columns, null);
+    }
+
+    /// <summary>Counts the cells of a row, from column <paramref name="from"/> to before <paramref name="to"/>, in the widths of the columns.</summary>
+    private static void Widen(TableRow row, string text, LineRender render, int[] widths, int[] widest, int from = 0, int to = int.MaxValue)
+    {
+        for (int c = from; c < row.Cells.Count && c < to; c++)
+        {
+            // A row's last field has no delimiter after it: it is not aligned.
+            if (!row.Cells[c].HasClosingPipe) continue;
+            int width = TableLayout.CellWidth(text, row.Cells[c], render.Hidden);
+            if (width > widths[c]) (widths[c], widest[c]) = (width, 1);
+            else if (width == widths[c]) widest[c]++;
+        }
+    }
+
+    /// <summary>Whether a field has a value, and whether it is a number.</summary>
+    private static (bool HasValue, bool Number) ValueKind(string text, CsvField f)
+    {
+        // A plain number (most cells of a number column) is known without making its value.
+        var raw = text.AsSpan(f.Start, f.End - f.Start).Trim();
+        if (!f.Quoted && IsPlainNumber(raw)) return (true, true);
+        string value = Value(text[f.Start..f.End]);
+        return value.Trim().Length == 0 ? (false, false) : (true, IsNumber(value));
+    }
+
+    private static (TableRow Row, LineRender Render) Row(int index, string text, List<CsvField> fields, MdLineKind kind,
+        int[] widths, List<ColumnAlignment> alignments)
+    {
+        var row = new TableRow { LineIndex = index, Kind = kind, HasLeadingPipe = false };
+        row.Cells.Capacity = fields.Count;
+        var render = new LineRender { Kind = kind, TableIndex = 0, CsvPaddings = new LazyPaddings(row, text, widths, alignments) };
+        foreach (var f in fields)
+        {
+            int closing = f.End < text.Length ? f.End : -1;
+            row.Cells.Add(new TableCell(f.Start, f.End, closing) { Literal = true });
+            if (f.Quoted)
+            {
+                render.Hidden.Add(new HiddenRange(f.Start, 1));
+                for (int k = f.Start + 1; k < f.End - 2; k++)
+                    if (text[k] == '"' && text[k + 1] == '"') { render.Hidden.Add(new HiddenRange(k, 1)); k++; }
+                render.Hidden.Add(new HiddenRange(f.End - 1, 1));
+            }
+            // A header cell is bold as a whole, as in a Markdown table.
+            if (kind == MdLineKind.TableHeader && f.End > f.Start) render.Styles.Add(new StyledRange(f.Start, f.End, MdStyle.Bold));
+        }
+        return (row, render);
     }
 
     /// <summary>The values of the rows, each row's made when it is first asked for.</summary>

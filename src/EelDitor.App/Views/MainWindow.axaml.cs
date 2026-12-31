@@ -74,13 +74,16 @@ public partial class MainWindow : Window
         StartupTrace.Mark("  textmate");
 
         ConfigureEditor();
+        StartupTrace.Mark("  editor");
         InitNavigation();
         InitConfidential();
         BuildCommands();
+        StartupTrace.Mark("  commands");
         BuildMenu();
         if (Shortcuts.IsMac) UseMacMenu();
+        StartupTrace.Mark("  menu");
         BuildToolbar();
-        StartupTrace.Mark("  menus, toolbar");
+        StartupTrace.Mark("  toolbar");
         SetupSidebar();
         if (RequestedSolution(args) is { } solution) SetupSolutionMode(solution);
         if (_gitWindow && (_launchedGitRoot = RequestedGitRoot(args)) is { } repository) ShowFilesTree(repository);
@@ -164,6 +167,7 @@ public partial class MainWindow : Window
             _sessionRestored = true;
             UpdateNavigationButtons();
             StartupTrace.Mark("session restored");
+            FileReading.ForgetAhead();
             if (GreetsNewUsers) WelcomeOnce();
             ScheduleSessionSave();
         };
@@ -368,6 +372,7 @@ public partial class MainWindow : Window
     {
         Editor.Document = _emptyDocument;
         EditorScroll.KeepOnText(Editor);
+        LineNumbers.Use(Editor);
         SymbolWeight.Install(Editor.TextArea.TextView);
         Editor.FontFamily = new FontFamily(_settings.FontFamily);
         SymbolWidths.Use(Editor.FontFamily);
@@ -479,6 +484,7 @@ public partial class MainWindow : Window
     internal void Activate(EditorDocument? doc)
     {
         if (ReferenceEquals(doc, _active)) return;
+        StartupTrace.Mark("  file: show");
         UpdateTabRow();
         if (!_navigating && doc is not null) _history.Visit(_active, doc);
         CloseCellEditor();
@@ -546,6 +552,7 @@ public partial class MainWindow : Window
             if (anchor != caret) Editor.TextArea.Selection = AvaloniaEdit.Editing.Selection.Create(Editor.TextArea, anchor, caret);
         }
 
+        StartupTrace.Mark("  file: in the editor");
         SyncTreeSelection();
         UpdateTitle();
         UpdateStatus();

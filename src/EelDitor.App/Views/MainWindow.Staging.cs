@@ -45,6 +45,8 @@ public partial class MainWindow
             _headComparison = comparison with { Base = ":" };
 
         await Task.WhenAll(RefreshGitAsync(root), RefreshHeadDiffAsync(root));
+        // Without this the next change was looked for in the old comparison: none was current then, and the button was off.
+        await HeadDiffRefreshedAsync();
         if (!ReferenceEquals(view, _diffView)) return;
         if (outcome == PartialOutcome.Done) view.GoOnAfterPart();
         SetStatusMessage(outcome switch

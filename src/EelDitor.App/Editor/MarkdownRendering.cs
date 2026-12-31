@@ -81,7 +81,7 @@ public sealed class MarkdownView : IDisposable
         _plain = plain;
         BaseDirectory = baseDirectory;
         Source = new DocumentLineSource(document);
-        Model = ParseModel();
+        Model = _plain || _cellContent || ModelMemory.Of(document, csv) is not { } known ? ParseModel() : Take(known);
         _padding = new PaddingGenerator(this);
         _hidden = new HiddenMarkupGenerator(this);
         _colorizer = new MarkdownColorizer(this, palette);
@@ -823,12 +823,26 @@ public sealed class MarkdownView : IDisposable
             if (_modelStale)
             {
                 _modelStale = false;
-                _model = ParseModel();
+                // Only the part of the document around the change is read again.
+                bool part = !_plain && !_cellContent && _keptBefore >= 0;
+                _model = !part ? ParseModel()
+                    : _csv is null ? MarkdownDocument.Reparse(Source, _model, _keptBefore, _keptAfter)
+                    : CsvDocument.Reparse(Source, _model, _keptBefore, _keptAfter) ?? ParseModel();
+                _keptBefore = _keptAfter = -1;
+                // Read twice for one update of the display: which lines changed is not known.
+                _redrawAll |= _readAgain;
+                _readAgain = true;
             }
             return _model;
         }
         private set { _model = value; _modelStale = false; }
     }
+
+    /// <summary>The lines at the start and at the end of the document that did not change since the model was read; -1: all.</summary>
+    private int _keptBefore = -1, _keptAfter = -1;
+
+    /// <summary>The model was read again since the display was last brought up to date; and more than once.</summary>
+    private bool _readAgain, _redrawAll;
 
     private MarkdownDocument ParseModel()
     {
@@ -838,14 +852,13 @@ public sealed class MarkdownView : IDisposable
             for (int i = 0; i < plainLines.Length; i++) plainLines[i] = new LineRender { Kind = MdLineKind.Normal };
             return MarkdownDocument.Plain(plainLines);
         }
-        if (_csv is { } csv)
-        {
-            var model = CsvDocument.Parse(Source, csv.Delimiter, csv.Header, out bool multiLine, out var tooWide);
-            CsvMultiLine = multiLine;
-            CsvTooWide = tooWide;
-            return model;
-        }
-        return _cellContent ? MarkdownDocument.ParseCell(Source) : MarkdownDocument.Parse(Source);
+        return _cellContent ? MarkdownDocument.ParseCell(Source) : Take(ReadModel.Of(Source, _csv));
+    }
+
+    private MarkdownDocument Take(ReadModel read)
+    {
+        (CsvMultiLine, CsvTooWide) = (read.MultiLine, read.TooWide);
+        return read.Model;
     }
 
     /// <summary>
@@ -909,6 +922,10 @@ public sealed class MarkdownView : IDisposable
             && e.InsertedText.Text.AsSpan().IndexOfAny('\r', '\n') < 0
             && KeepsLineModel(first, e);
         _changesAreLocalText = local && (_changedFrom < 0 || _changesAreLocalText);
+        // Counted from both ends, so that a later change does not move them.
+        int after = _document.LineCount - last;
+        (_keptBefore, _keptAfter) = !local && !_modelStale || _keptBefore < 0 ? (first - 1, after)
+            : (Math.Min(_keptBefore, first - 1), Math.Min(_keptAfter, after));
         if (!local) _modelStale = true;
         _changedFrom = _changedFrom < 0 ? first : Math.Min(_changedFrom, first);
         _changedTo = Math.Max(_changedTo, last);
@@ -953,10 +970,11 @@ public sealed class MarkdownView : IDisposable
         {
             var view = _editor.TextArea.TextView;
             for (int n = from; n <= to; n++) view.Redraw(_document.GetLineByNumber(n));
+            _readAgain = _redrawAll = false;
             return;
         }
         ModelChanged?.Invoke(this, EventArgs.Empty);
-        _editor.TextArea.TextView.Redraw();
+        RedrawChanged(from, to);
         // An edited table can change the column widths, and so the height of rows out of view.
         if (!TablesAsGrid || from < 1) return;
         var measured = new HashSet<int>();
@@ -966,6 +984,31 @@ public sealed class MarkdownView : IDisposable
                 _primer.Lines(table.FirstLine + 1, table.LastLine + 1);
                 n = table.LastLine + 1;
             }
+    }
+
+    /// <summary>
+    /// Draws again the changed lines (<paramref name="from"/> to <paramref name="to"/>) and those the change made look different.
+    /// All the lines in view were laid out again at each key: most of the work of typing.
+    /// </summary>
+    private void RedrawChanged(int from, int to)
+    {
+        var view = _editor.TextArea.TextView;
+        var model = Model;
+        var (first, end) = model.ReadLines;
+        bool all = _redrawAll || !_readAgain || _plain || IsCsv && TablesAsGrid || _cellContent || end - first > 2000;
+        _readAgain = _redrawAll = false;
+        if (all) { view.Redraw(); return; }
+        for (int n = from; n <= to; n++) RedrawLine(n);
+        for (int n = first + 1; n <= end; n++)
+            if ((n < from || n > to) && !model.ShownAsBefore(n - 1)) RedrawLine(n);
+
+        void RedrawLine(int number)
+        {
+            var line = _document.GetLineByNumber(number);
+            // From its second character: at its start the text view takes the line above for changed too.
+            if (line.Length > 0) view.Redraw(line.Offset + 1, line.Length - 1);
+            else view.Redraw(line);
+        }
     }
 
     /// <summary>
@@ -1029,6 +1072,8 @@ public sealed class MarkdownView : IDisposable
 
     public void Dispose()
     {
+        if (!_disposed && !_modelStale && !_plain && !_cellContent)
+            ModelMemory.Keep(_document, new(_model, _csv, CsvMultiLine, CsvTooWide));
         _disposed = true;
         _document.Changed -= OnDocumentChanged;
         _document.UpdateFinished -= OnUpdateFinished;
@@ -1635,8 +1680,9 @@ internal sealed record TableGridLayout(int[] Widths, int Available)
 /// </summary>
 internal sealed class TableGridGenerator(MarkdownView view) : VisualLineElementGenerator
 {
-    private readonly Dictionary<int, TableGridLayout> _layouts = [];
-    private readonly Dictionary<int, TableWrap.ColumnText[]> _texts = [];
+    // By the table's content: a table that did not change keeps its columns while the text around it is edited.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, TableGridLayout> _layouts = [];
+    private readonly HashSet<object> _whileEditing = [];
     private MarkdownDocument? _model;
     private int _available;
     private int _lineOffset = -1, _lineLength;
@@ -1644,7 +1690,7 @@ internal sealed class TableGridGenerator(MarkdownView view) : VisualLineElementG
     private TableRow? _row;
     private DocumentLine? _line;
 
-    public void ForgetLayout(MarkdownTable table) => _layouts.Remove(table.FirstLine);
+    public void ForgetLayout(MarkdownTable table) => _layouts.Remove(table.Content);
 
     public TableGridLayout Layout(MarkdownTable table)
     {
@@ -1652,8 +1698,9 @@ internal sealed class TableGridGenerator(MarkdownView view) : VisualLineElementG
         int available = view.FitTablesToWindow ? Math.Max(20, (int)((WrapWidth.Of(tv) - 12) / Math.Max(1, tv.WideSpaceWidth))) : 100_000;
         if (!ReferenceEquals(_model, view.Model))
         {
-            _layouts.Clear();
-            _texts.Clear();
+            // Widths held for a cell being edited are worked out again at each change.
+            foreach (var content in _whileEditing) _layouts.Remove(content);
+            _whileEditing.Clear();
             _model = view.Model;
         }
         if (available != _available)
@@ -1661,18 +1708,18 @@ internal sealed class TableGridGenerator(MarkdownView view) : VisualLineElementG
             _layouts.Clear();
             _available = available;
         }
-        if (!_layouts.TryGetValue(table.FirstLine, out var layout))
+        if (!_layouts.TryGetValue(table.Content, out var layout))
         {
             // The text of the columns depends on the model only: kept while the width changes (the window opening
             // or being resized, a scrollbar appearing), as reading every cell of a large file took about a second.
-            if (!_texts.TryGetValue(table.FirstLine, out var texts))
-                _texts[table.FirstLine] = texts = TableWrap.ColumnTexts(table, view.Source, view.Model.GetLine);
+            var texts = TableTexts.Of(table, view.Source, view.Model);
             var columns = (TableWrap.ColumnText[])texts.Clone();
             if (view.DraftCellWidth is { } draft && table.RowAtLine(draft.Line - 1) is not null && draft.Cell < columns.Length)
                 columns[draft.Cell] = columns[draft.Cell].WithNatural(Math.Max(columns[draft.Cell].Natural, draft.Width));
             (int, int)? keep = view.KeptCellWidth is { } kept && table.RowAtLine(kept.Line - 1) is not null ? (kept.Cell, kept.Width) : null;
-            _layouts[table.FirstLine] = layout = new TableGridLayout(TableWrap.ColumnWidths(columns, available, keep,
-                mayOverflow: view.Csv is not null), available);
+            layout = new TableGridLayout(TableWrap.ColumnWidths(columns, available, keep, mayOverflow: view.Csv is not null), available);
+            _layouts.AddOrUpdate(table.Content, layout);
+            if (view.DraftCellWidth is not null || keep is not null) _whileEditing.Add(table.Content);
         }
         return layout;
     }
@@ -1932,7 +1979,7 @@ internal sealed class TableRowRun(TextRunProperties properties, double charWidth
     /// The shaped text, built on the first draw and kept: a row is repainted many times (scrolling, the caret, the
     /// height primer moving the view) but its text changes only when the row is built again.
     /// </summary>
-    private (List<(IBrush Brush, Rect Rect)> Fills, List<(FormattedText Text, Point At, double Scale)> Texts)? _shaped;
+    private (List<(IBrush Brush, Rect Rect)> Fills, List<(ShapedLine Text, Point At, double Scale)> Texts)? _shaped;
 
     public override void Draw(DrawingContext context, Point origin)
     {
@@ -1941,10 +1988,10 @@ internal sealed class TableRowRun(TextRunProperties properties, double charWidth
         foreach (var (brush, rect) in fills) context.FillRectangle(brush, rect.Translate(offset));
         foreach (var (text, at, scale) in texts)
         {
-            if (scale == 1) { context.DrawText(text, at + offset); continue; }
+            if (scale == 1) { text.Draw(context, at + offset); continue; }
             var p = at + offset;
             using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(p.X, p.Y)))
-                context.DrawText(text, default);
+                text.Draw(context, default);
         }
     }
 
@@ -1955,8 +2002,7 @@ internal sealed class TableRowRun(TextRunProperties properties, double charWidth
     {
         if (Advances.TryGetValue((text, face, size), out double width)) return width;
         if (Advances.Count > 20_000) Advances.Clear();
-        width = new FormattedText(text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, null)
-            .WidthIncludingTrailingWhitespace;
+        width = new ShapedLine(text, face, size, null, System.Globalization.CultureInfo.InvariantCulture).WidthIncludingTrailingWhitespace;
         return Advances[(text, face, size)] = width;
     }
 
@@ -1995,17 +2041,17 @@ internal sealed class TableRowRun(TextRunProperties properties, double charWidth
     /// The frame lines (borders) as shaped: the same few for every row of a table, and long ones, so shaping them again
     /// for each row scrolled into view was a good part of the work of scrolling a large table.
     /// </summary>
-    private static readonly Dictionary<(string Text, Typeface Face, double Size, IBrush Brush, System.Globalization.CultureInfo Culture), FormattedText> Frames = [];
+    private static readonly Dictionary<(string Text, Typeface Face, double Size, IBrush Brush, System.Globalization.CultureInfo Culture), ShapedLine> Frames = [];
 
-    private static FormattedText Frame(string text, Typeface face, double size, IBrush brush, System.Globalization.CultureInfo culture)
+    private static ShapedLine Frame(string text, Typeface face, double size, IBrush brush, System.Globalization.CultureInfo culture)
     {
         if (Frames.TryGetValue((text, face, size, brush, culture), out var shaped)) return shaped;
         if (Frames.Count > 500) Frames.Clear();
-        return Frames[(text, face, size, brush, culture)] = new FormattedText(text, culture, FlowDirection.LeftToRight, face, size, brush);
+        return Frames[(text, face, size, brush, culture)] = new ShapedLine(text, face, size, brush, culture);
     }
 
     /// <summary>Shapes the row once: the frame lines and every styled run, at positions relative to the run's origin.</summary>
-    private (List<(IBrush Brush, Rect Rect)> Fills, List<(FormattedText Text, Point At, double Scale)> Texts) Build()
+    private (List<(IBrush Brush, Rect Rect)> Fills, List<(ShapedLine Text, Point At, double Scale)> Texts) Build()
     {
         var tf = Properties.Typeface;
         double size = Properties.FontRenderingEmSize;
@@ -2013,7 +2059,7 @@ internal sealed class TableRowRun(TextRunProperties properties, double charWidth
         // Not the run's brush: the Markdown colorizer dims the pipes, which are part of this element.
         var textBrush = kind == MdLineKind.TableHeader ? palette.Accent : palette.Foreground;
         var fills = new List<(IBrush, Rect)>();
-        var texts = new List<(FormattedText, Point, double)>();
+        var texts = new List<(ShapedLine, Point, double)>();
         var faces = new Dictionary<(FontStyle, FontWeight), Typeface>();
         Typeface Face(FontStyle style, FontWeight weight) =>
             faces.TryGetValue((style, weight), out var f) ? f : faces[(style, weight)] = new Typeface(tf.FontFamily, style, weight, tf.Stretch);
@@ -2063,14 +2109,12 @@ internal sealed class TableRowRun(TextRunProperties properties, double charWidth
                     // Sub- and superscripts: smaller and shifted, but in their own cells, so the grid stays aligned.
                     bool sub = style.HasFlag(MdStyle.Subscript), sup = style.HasFlag(MdStyle.Superscript);
                     double shift = sup ? -lineHeight * 0.12 : sub ? lineHeight * 0.22 : 0;
-                    FormattedText Shape(string s, double em)
+                    ShapedLine Shape(string s, double em)
                     {
                         // Symbols and emoji never bold (see SymbolText).
                         var pieceFace = face.Weight != FontWeight.Normal && SymbolText.HasSymbol(s) ? Face(face.Style, FontWeight.Normal) : face;
-                        var ft = new FormattedText(s, culture, FlowDirection.LeftToRight, pieceFace, em, brush);
-                        if (style.HasFlag(MdStyle.Strike)) ft.SetTextDecorations(TextDecorations.Strikethrough);
-                        else if (style.HasFlag(MdStyle.Link)) ft.SetTextDecorations(TextDecorations.Underline);
-                        return ft;
+                        return new ShapedLine(s, pieceFace, em, brush, culture,
+                            style.HasFlag(MdStyle.Strike) ? TextDecorations.Strikethrough : style.HasFlag(MdStyle.Link) ? TextDecorations.Underline : null);
                     }
                     if (sub || sup) texts.Add((Shape(run, size * 0.75), new Point(rect.X, y + dy + shift), 1));
                     else

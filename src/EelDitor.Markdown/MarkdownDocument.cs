@@ -10,6 +10,9 @@ public sealed partial class MarkdownDocument
 {
     private readonly LineRender[] _lines;
 
+    /// <summary>The last line of the front matter, or -1.</summary>
+    private int _frontMatter = -1;
+
     public IReadOnlyList<MarkdownTable> Tables { get; }
 
     /// <summary>A document of the given lines, with no tables (plain text).</summary>
@@ -81,18 +84,30 @@ public sealed partial class MarkdownDocument
 
     public static MarkdownDocument Parse(ILineSource source)
     {
-        int n = source.LineCount;
-        var lines = new LineRender[n];
+        var lines = new LineRender[source.LineCount];
         var tables = new List<MarkdownTable>();
-        string? fence = null;
-        bool inComment = false, inMath = false;
-
         // YAML front matter (--- … --- or ...): data, shown as it is.
         int frontMatter = FrontMatterEnd(source);
         for (int k = 0; k <= frontMatter; k++) lines[k] = LineRender.Plain;
+        ParseBlocks(source, lines, tables, frontMatter + 1, frontMatter + 1);
+        return new MarkdownDocument(lines, tables) { _frontMatter = frontMatter };
+    }
 
-        for (int i = frontMatter + 1; i < n; i++)
+    /// <summary>
+    /// Parses the lines from <paramref name="parseFrom"/> on, where no block is open (the start, or after a blank line), into
+    /// <paramref name="lines"/> and <paramref name="tables"/>. Returns the line it stopped at: the end, or the first line
+    /// with no block open for which <paramref name="settled"/> is true.
+    /// </summary>
+    private static int ParseBlocks(ILineSource source, LineRender[] lines, List<MarkdownTable> tables, int parseFrom, int firstLine,
+        Func<int, bool>? settled = null)
+    {
+        int n = lines.Length;
+        string? fence = null;
+        bool inComment = false, inMath = false;
+
+        for (int i = parseFrom; i < n; i++)
         {
+            if (settled is not null && fence is null && !inComment && !inMath && settled(i)) return i;
             string line = source.GetLine(i);
 
             if (fence is not null)
@@ -169,7 +184,7 @@ public sealed partial class MarkdownDocument
 
             // "===" or "---" right under a paragraph: a setext heading. The paragraph's lines are the heading (level 1
             // or 2), the underline is drawn as a line under it.
-            if (SetextRegex().IsMatch(line) && SetextParagraph(source, lines, i, frontMatter + 1) is int first)
+            if (SetextRegex().IsMatch(line) && SetextParagraph(source, lines, i, firstLine) is int first)
             {
                 int level = line.TrimStart()[0] == '=' ? 1 : 2;
                 for (int k = first; k < i; k++)
@@ -239,9 +254,97 @@ public sealed partial class MarkdownDocument
             lines[i] = r.Hidden.Count == 0 && r.Styles.Count == 0 && r.Entities.Count == 0 && footnote is null ? LineRender.Plain : r;
             if (r.CommentContinues) inComment = true;
         }
-
-        return new MarkdownDocument(lines, tables);
+        return n;
     }
+
+    private static bool IsBlank(ILineSource source, LineRender[] lines, int index, int line) =>
+        // A blank line of a fenced block, a comment or a math block has their kind: there a block is open.
+        lines[index].Kind == MdLineKind.Normal && source.GetLine(line).AsSpan().Trim().Length == 0;
+
+    /// <summary>
+    /// The document after a change, read again only around it: from the blank line before the change to the first blank line after
+    /// it where nothing is open, now and before. <paramref name="before"/> and <paramref name="after"/> are the numbers of lines at
+    /// the start and at the end that did not change. The rest, all of a long document but a paragraph or two, is taken over from
+    /// <paramref name="old"/> (reading all of it took 20 ms at each key in a document of 180 KB, 200 ms in one of 1.8 MB). The
+    /// result is the same as <see cref="Parse(ILineSource)"/>'s (a test compares them after random changes).
+    /// </summary>
+    public static MarkdownDocument Reparse(ILineSource source, MarkdownDocument old, int before, int after)
+    {
+        int n = source.LineCount, oldCount = old._lines.Length, delta = n - oldCount;
+        before = Math.Clamp(before, 0, Math.Min(n, oldCount));
+        after = Math.Clamp(after, 0, Math.Min(n, oldCount) - before);
+        int frontMatter = FrontMatterEnd(source);
+        if (frontMatter != old._frontMatter) return Parse(source);
+
+        int from = Math.Min(Math.Max(before, frontMatter + 1), n);
+        while (from > frontMatter + 1 && !IsBlank(source, old._lines, from - 1, from - 1)) from--;
+
+        var lines = new LineRender[n];
+        Array.Copy(old._lines, lines, from);
+        // Tables end at blank lines, so none crosses either edge.
+        int kept = 0;
+        while (kept < old.Tables.Count && old.Tables[kept].FirstLine < from) kept++;
+        var tables = new List<MarkdownTable>(old.Tables.Count + 1);
+        for (int t = 0; t < kept; t++) tables.Add(old.Tables[t]);
+
+        int to = ParseBlocks(source, lines, tables, from, frontMatter + 1, i =>
+            i - 1 >= n - after && i - 1 - delta > frontMatter && i > from
+            && IsBlank(source, lines, i - 1, i - 1) && old._lines[i - 1 - delta].Kind == MdLineKind.Normal);
+
+        // The lines read again that look as before keep their object: what is known about it stays.
+        var same = new bool[to - from];
+        for (int i = from; i < to; i++)
+        {
+            int was = i < before ? i : i >= n - after ? i - delta : -1;
+            if (was < 0 || lines[i].TableIndex >= 0 || !LineRender.LooksSame(lines[i], old._lines[was])) continue;
+            lines[i] = old._lines[was];
+            same[i - from] = true;
+        }
+
+        Array.Copy(old._lines, to - delta, lines, to, n - to);
+        int next = kept;
+        while (next < old.Tables.Count && old.Tables[next].FirstLine < to - delta) next++;
+        int renumbered = tables.Count - next;
+        for (int t = next; t < old.Tables.Count; t++)
+        {
+            var table = old.Tables[t].MovedBy(delta);
+            tables.Add(table);
+            if (renumbered == 0) continue;
+            for (int line = table.FirstLine; line <= table.LastLine; line++) lines[line] = lines[line].InTable(t + renumbered);
+        }
+        return new MarkdownDocument(lines, tables) { _frontMatter = frontMatter, _readFrom = from, _readTo = to, _readSame = same };
+    }
+
+    /// <summary>A CSV file's columns (<see cref="CsvDocument.Reparse"/>).</summary>
+    internal CsvDocument.CsvColumns? Csv { get; init; }
+
+    /// <summary>The lines, those from <paramref name="from"/> on replaced.</summary>
+    internal LineRender[] LinesWith(int from, LineRender[] changed)
+    {
+        LineRender[] lines = [.. _lines];
+        changed.CopyTo(lines, from);
+        return lines;
+    }
+
+    /// <summary>A CSV file of which only the rows <paramref name="changed"/> are shown differently than before (null: all).</summary>
+    internal static MarkdownDocument OfCsv(LineRender[] lines, MarkdownTable table, CsvDocument.CsvColumns columns, (int From, int To)? changed) =>
+        new(lines, [table])
+        {
+            Csv = columns, _readFrom = changed?.From ?? 0, _readTo = changed?.To ?? -1,
+            _readSame = changed is var (from, to) ? new bool[to - from] : null,
+        };
+
+    private int _readFrom, _readTo = -1;
+    private bool[]? _readSame;
+
+    /// <summary>After <see cref="Reparse"/>: the lines read again, from the first to before the second; else all.</summary>
+    public (int From, int To) ReadLines => _readSame is null ? (0, _lines.Length) : (_readFrom, _readTo);
+
+    /// <summary>
+    /// After <see cref="Reparse"/>: whether a line whose text did not change is shown as before the change. A row of a table is
+    /// not when anything in its table changed (its columns can have other widths). False after a full parse.
+    /// </summary>
+    public bool ShownAsBefore(int line) => _readSame is { } same && (line < _readFrom || line >= _readTo || same[line - _readFrom]);
 
     private static bool HasInlineCandidates(string line) =>
         line.AsSpan().IndexOfAny("*_~`[=\\<^&$") >= 0

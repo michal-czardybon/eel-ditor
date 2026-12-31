@@ -149,6 +149,7 @@ public partial class MainWindow
             return null;
         }
 
+        StartupTrace.Mark("  file: read");
         long size = new FileInfo(full).Length;
         bool large = size > (long)_settings.LargeFileThresholdMb * 1024 * 1024;
         if (large)
@@ -161,20 +162,13 @@ public partial class MainWindow
         LoadedText loaded;
         string hash;
         byte[]? binary;
+        TextDocument textDocument;
         using var busy = Busy();
         try
         {
-            // Read and decode off the UI thread so large files never freeze the window.
-            (loaded, hash, binary) = await Task.Run(async () =>
-            {
-                var bytes = await File.ReadAllBytesAsync(full);
-                // A binary file is shown as its bytes: there is no text to decode.
-                bool asBytes = encoding is null && bytes.LongLength <= HexSizeLimit && TextFile.LooksBinary(bytes);
-                var decoded = asBytes
-                    ? new LoadedText { Text = "", Encoding = TextEncoding.Utf8, Eol = EolStats.Analyze(""), LooksBinary = true, FileSize = bytes.LongLength }
-                    : TextFile.Decode(bytes, encoding);
-                return (decoded, Convert.ToHexString(SHA1.HashData(bytes)), asBytes ? bytes : null);
-            });
+            // Read, decoded and built off the UI thread so large files never freeze the window; it owns the document from here on.
+            bool wrap = _settings.WordWrap;
+            (loaded, hash, binary, textDocument) = await (FileReading.TakeAhead(full, encoding) ?? Task.Run(() => FileReading.Read(full, encoding, wrap, HexSizeLimit)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -184,13 +178,7 @@ public partial class MainWindow
             return null;
         }
 
-        // Building the rope also happens off-thread; the document is handed to the UI thread afterwards.
-        var textDocument = await Task.Run(() =>
-        {
-            var d = new TextDocument(loaded.Text);
-            d.SetOwnerThread(null);
-            return d;
-        });
+        StartupTrace.Mark("  file: text ready");
         textDocument.SetOwnerThread(Thread.CurrentThread);
         textDocument.UndoStack.ClearAll();
         textDocument.FileName = full;
@@ -216,6 +204,7 @@ public partial class MainWindow
             await Syntax.Grammars.Prepare(scope, loaded.Text); // so that the file is shown with its colours
         else if (binary is null && doc.IsMarkdown && !large)
             Syntax.Grammars.PrepareLaterAsync(MarkdownScope, loaded.Text).Watch();
+        StartupTrace.Mark("  file: language ready");
         doc.PropertyChanged += OnDocumentPropertyChanged;
         WatchDirtyState(doc);
         _files.Add(doc);

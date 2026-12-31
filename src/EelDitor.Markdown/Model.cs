@@ -91,19 +91,35 @@ public sealed class LineRender
 
     public MdLineKind Kind { get; init; }
     public int HeadingLevel { get; init; }
-    public List<HiddenRange> Hidden { get; } = [];
-    public List<StyledRange> Styles { get; } = [];
-    public List<Padding> Paddings { get; } = [];
-    public List<ImageRef> Images { get; } = [];
+    public List<HiddenRange> Hidden { get; private init; } = [];
+    public List<StyledRange> Styles { get; private init; } = [];
+
+    /// <summary>In a CSV file worked out when first asked for: only the lines in view need them.</summary>
+    public List<Padding> Paddings
+    {
+        get => _paddings ??= CsvPaddings is { } ask ? ask.Make(Hidden) : [];
+        private init => _paddings = value;
+    }
+
+    private List<Padding>? _paddings;
+
+    internal LazyPaddings? CsvPaddings { get; init; }
+
+    /// <summary>The same line of a CSV file whose columns have other widths.</summary>
+    internal LineRender PaddedAs(LazyPaddings paddings) => new()
+    {
+        Kind = Kind, TableIndex = TableIndex, Hidden = Hidden, Styles = Styles, CsvPaddings = paddings,
+    };
+    public List<ImageRef> Images { get; private init; } = [];
 
     /// <summary>HTML character references, shown as the characters they stand for (outside tables).</summary>
-    public List<Entity> Entities { get; } = [];
+    public List<Entity> Entities { get; private init; } = [];
 
     /// <summary>An HTML comment opens on this line and is not closed on it: it goes on on the next lines.</summary>
     public bool CommentContinues { get; set; }
 
     /// <summary>HTML line breaks <c>&lt;br&gt;</c> (also <c>&lt;br/&gt;</c>, <c>&lt;br /&gt;</c>): a new line inside a table cell.</summary>
-    public List<HiddenRange> Breaks { get; } = [];
+    public List<HiddenRange> Breaks { get; private init; } = [];
 
     /// <summary>The line break tag starting at <paramref name="column"/>, if any.</summary>
     public HiddenRange? BreakAt(int column)
@@ -195,6 +211,23 @@ public sealed class LineRender
     public int TableIndex { get; init; } = -1;
 
     public bool IsTableRow => Kind is MdLineKind.TableHeader or MdLineKind.TableSeparator or MdLineKind.TableBody;
+
+    /// <summary>The same line when its table has another place in the list of tables.</summary>
+    internal LineRender InTable(int index) => new()
+    {
+        Kind = Kind, HeadingLevel = HeadingLevel, TaskColumn = TaskColumn, TaskStart = TaskStart, TaskChecked = TaskChecked,
+        FootnoteDefinition = FootnoteDefinition, CommentContinues = CommentContinues, TableIndex = index,
+        Hidden = Hidden, Styles = Styles, Paddings = Paddings, Images = Images, Entities = Entities, Breaks = Breaks,
+    };
+
+    /// <summary>Two lines of the same text are shown the same.</summary>
+    internal static bool LooksSame(LineRender a, LineRender b) =>
+        ReferenceEquals(a, b)
+        || a.Kind == b.Kind && a.HeadingLevel == b.HeadingLevel && a.TaskColumn == b.TaskColumn && a.TaskStart == b.TaskStart
+            && a.TaskChecked == b.TaskChecked && a.TableIndex == b.TableIndex && a.CommentContinues == b.CommentContinues
+            && a.FootnoteDefinition == b.FootnoteDefinition
+            && a.Hidden.SequenceEqual(b.Hidden) && a.Styles.SequenceEqual(b.Styles) && a.Paddings.SequenceEqual(b.Paddings)
+            && a.Images.SequenceEqual(b.Images) && a.Entities.SequenceEqual(b.Entities) && a.Breaks.SequenceEqual(b.Breaks);
 
     /// <summary>The string the user sees: hidden ranges removed and paddings inserted. Used by tests.</summary>
     public string Display(string line)
@@ -295,14 +328,31 @@ public sealed class TableRow
     /// <summary>Offset of the leading pipe (or -1).</summary>
     public int LeadingPipe { get; init; } = -1;
 
-    public List<TableCell> Cells { get; } = [];
+    public List<TableCell> Cells { get; private init; } = [];
+
+    internal TableRow MovedBy(int lines) => new()
+    {
+        LineIndex = LineIndex + lines, Kind = Kind, HasLeadingPipe = HasLeadingPipe, LeadingPipe = LeadingPipe, Cells = Cells,
+    };
 }
 
 public sealed class MarkdownTable
 {
     public required int FirstLine { get; init; }
-    public List<TableRow> Rows { get; } = [];
-    public List<ColumnAlignment> Alignments { get; } = [];
+    public List<TableRow> Rows { get; internal init; } = [];
+    public List<ColumnAlignment> Alignments { get; internal init; } = [];
+
+    /// <summary>
+    /// The same object for a table that only moved, as lines were added or removed above it: what was worked out from its cells
+    /// (the widths of its columns) still holds.
+    /// </summary>
+    public object Content { get; private init; } = new();
+
+    internal MarkdownTable MovedBy(int lines) => lines == 0 ? this : new()
+    {
+        FirstLine = FirstLine + lines, Rows = Rows.ConvertAll(r => r.MovedBy(lines)), Alignments = Alignments, Content = Content,
+        Syntax = Syntax, Delimiter = Delimiter,
+    };
 
     public int LastLine => FirstLine + Rows.Count - 1;
     public int ColumnCount => Alignments.Count;

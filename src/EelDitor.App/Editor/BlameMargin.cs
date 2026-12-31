@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using AvaloniaEdit.Editing;
 using AvaloniaEdit.Rendering;
 using EelDitor.Core.Git;
@@ -68,11 +69,21 @@ public sealed class BlameMargin : AbstractMargin
     public static string Label(BlameLine line, string uncommitted) => line.Uncommitted ? uncommitted
         : $"{(line.ShortHash.Length > 7 ? line.ShortHash[..7] : line.ShortHash)} {line.Date.LocalDateTime:yyyy-MM-dd} {line.Author}";
 
+    // Laid out once, not at each drawing (see ShapedLine).
+    private readonly Dictionary<string, TextLayout> _shaped = [];
+    private (Typeface Typeface, double FontSize, IBrush Foreground, double Width) _look;
+
     public override void Render(DrawingContext context)
     {
         var tv = TextView;
         if (tv is null || !tv.VisualLinesValid || _lines.Count == 0) return;
         double width = Bounds.Width;
+        var look = (Typeface, FontSize, Foreground, width);
+        if (look != _look || _shaped.Count > 1000)
+        {
+            _shaped.Clear();
+            _look = look;
+        }
         string? previous = null;
         foreach (var visual in tv.VisualLines)
         {
@@ -84,14 +95,12 @@ public sealed class BlameMargin : AbstractMargin
             // The first line in view of a block of one commit carries the label; the others are left blank.
             if (At(number - 1)?.Hash == blame.Hash && previous == blame.Hash) continue;
             previous = blame.Hash;
-            var text = new FormattedText(Label(blame, UncommittedText), CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Typeface, FontSize, Foreground)
-            {
-                MaxTextWidth = Math.Max(1, width - 8),
-                MaxLineCount = 1,
-                Trimming = TextTrimming.CharacterEllipsis,
-            };
+            string label = Label(blame, UncommittedText);
+            if (!_shaped.TryGetValue(label, out var text))
+                _shaped[label] = text = new TextLayout(label, look.Typeface, look.FontSize, look.Foreground, textTrimming: TextTrimming.CharacterEllipsis,
+                    maxWidth: Math.Max(1, width - 8), maxLines: 1);
             double y = top + Math.Max(0, (tv.DefaultLineHeight - text.Height) / 2);
-            context.DrawText(text, new Point(4, y));
+            text.Draw(context, new Point(4, y));
         }
     }
 

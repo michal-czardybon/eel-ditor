@@ -23,14 +23,35 @@ internal static class SymbolWidths
         _cell = Width("M");
         _cache = new ConcurrentDictionary<int, int>();
         TextWidth.Measured = Columns;
+        Generation++;
     }
+
+    /// <summary>Grows with each change of the font: widths known from before do not hold.</summary>
+    public static int Generation { get; private set; }
 
     private static double Width(string text) =>
         new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, _face, 40, null).WidthIncludingTrailingWhitespace;
 
+    /// <summary>
+    /// Measures the characters of a text about to be read beside the window's thread, all in one question to that thread:
+    /// asked one at a time, each waited for its turn (50 ms for a document with 29 different ones).
+    /// </summary>
+    public static void Learn(string text)
+    {
+        if (_cell <= 0 || Avalonia.Application.Current is null || Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) return;
+        var cache = _cache;
+        var unknown = new HashSet<int>();
+        foreach (var rune in text.EnumerateRunes())
+            if (rune.Value >= 0x2000 && !cache.ContainsKey(rune.Value) && unknown.Add(rune.Value) && unknown.Count == 200) break; // the window is not held for long
+        if (unknown.Count > 0) Avalonia.Threading.Dispatcher.UIThread.Invoke(() => { foreach (int cp in unknown) Columns(cp); });
+    }
+
     private static int? Columns(int codePoint)
     {
         if (_cell <= 0) return null;
+        // Fonts are asked on the window's thread only; a file being opened is measured beside it.
+        if (!_cache.ContainsKey(codePoint) && Avalonia.Application.Current is not null && !Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+            return Avalonia.Threading.Dispatcher.UIThread.Invoke(() => Columns(codePoint));
         return _cache.GetOrAdd(codePoint, cp =>
         {
             try

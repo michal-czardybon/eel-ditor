@@ -139,16 +139,15 @@ internal sealed class CyrillicWordElement(string text, int documentLength, bool 
     public override Avalonia.Media.TextFormatting.TextRun CreateTextRun(int startVisualColumn, ITextRunConstructionContext context)
     {
         var p = TextRunProperties;
-        var formatted = new Avalonia.Media.FormattedText(text, System.Globalization.CultureInfo.CurrentCulture,
-            Avalonia.Media.FlowDirection.LeftToRight, p.Typeface, p.FontRenderingEmSize, p.ForegroundBrush);
-        if (p.TextDecorations is { } decorations) formatted.SetTextDecorations(decorations);
+        var formatted = new ShapedLine(text, p.Typeface, p.FontRenderingEmSize, p.ForegroundBrush,
+            System.Globalization.CultureInfo.CurrentCulture, p.TextDecorations);
         double width = formatted.WidthIncludingTrailingWhitespace;
         if (keepWidth) width = Math.Max(width, DocumentLength * context.TextView.WideSpaceWidth);
         double height = Math.Max(context.TextView.DefaultLineHeight, formatted.Height);
         return new WordRun(p, formatted, width, height, RunLength(startVisualColumn));
     }
 
-    private sealed class WordRun(Avalonia.Media.TextFormatting.TextRunProperties properties, Avalonia.Media.FormattedText text, double width, double height, int length)
+    private sealed class WordRun(Avalonia.Media.TextFormatting.TextRunProperties properties, ShapedLine text, double width, double height, int length)
         : Avalonia.Media.TextFormatting.DrawableTextRun
     {
         public override int Length { get; } = length;
@@ -156,6 +155,6 @@ internal sealed class CyrillicWordElement(string text, int documentLength, bool 
         public override Avalonia.Size Size => new(width, height);
         public override double Baseline => text.Baseline + (height - text.Height) / 2;
         public override void Draw(Avalonia.Media.DrawingContext context, Avalonia.Point origin) =>
-            context.DrawText(text, new Avalonia.Point(origin.X, origin.Y + (height - text.Height) / 2));
+            text.Draw(context, new Avalonia.Point(origin.X, origin.Y + (height - text.Height) / 2));
     }
 }

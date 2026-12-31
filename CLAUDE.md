@@ -9,10 +9,12 @@ decision is made or changed, add it there with the reason.
 - Do not commit unless asked. Do not push.
 - All UI text goes through `Loc`; add new keys to `src/EelDitor.App/Lang/pl.json`, `en.json`, `isv.json` (use the isv-translator skill), `neolatino.json` (neolatino-translator skill) and `folkspraak.json` (folkspraak-translator skill).
 - Every bug fix gets a regression test.
+- Labels in `docs/RELEASE_NOTES.md`: **NEW**; **CHANGED** only for what works differently than before (it was so, now it is
+  so); **IMPROVED** for the same thing done better, such as faster; **FIXED**.
 
 ## Build and test
-- The user usually has the app running from `bin/EelDitor.App/Debug/net10.0` (output is in `bin/` and `obj/` next to `src`,
-  set in `Directory.Build.props`), which locks it. Never kill it; build tests
+- The user usually has the app running from `bin/daily` (`build-and-run.bat`; before 2026-12-30 from
+  `bin/EelDitor.App/Debug/net10.0`; output is in `bin/` and `obj/` next to `src`, set in `Directory.Build.props`), which locks it. Never kill it; build tests
   into a separate artifacts folder:
   `dotnet test tests/EelDitor.App.Tests --artifacts-path <scratch>/testart` (same for Core and Markdown tests).
 - Headless tests: `using Avalonia.Headless;` for `KeyPress`/`MouseDown`. Closing a window backs up dirty documents

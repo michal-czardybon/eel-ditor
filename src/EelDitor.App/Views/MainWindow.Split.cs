@@ -139,6 +139,7 @@ public partial class MainWindow
                 VerticalScrollBarVisibility = ScrollBarVisibility.Visible,
             };
             EditorScroll.KeepOnText(editor);
+            LineNumbers.Use(editor);
             LongLineCut.Attach(editor);
             SymbolWeight.Install(editor.TextArea.TextView);
             _secondaryMarks = new WhitespaceMarks(editor);
