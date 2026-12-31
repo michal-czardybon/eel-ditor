@@ -30,10 +30,28 @@ public partial class MainWindow
             CsvEdit.Repair(table, view.Source, issues).Count > 0);
     }
 
+    /// <summary>
+    /// The status bar of a CSV file: how it is shown, and as a table its columns (the usual number of fields) and rows of data.
+    /// A file that cannot be a table (see <see cref="CsvNotice"/>) is said to be text, as it is shown.
+    /// </summary>
+    private void UpdateCsvStatus()
+    {
+        var view = _active is { IsCsv: true } && _markdown is { Csv: not null } shown ? shown : null;
+        var table = view?.Model.Tables is [var only] ? only : null;
+        StatusCsvSize.IsVisible = StatusCsvSizeSep.IsVisible = table is not null;
+        if (_active is not { IsCsv: true }) return;
+        StatusMdView.Content = Loc.T(view is null || view.CsvMultiLine || view.CsvTooWide is not null ? "Status.CsvPlain" : "Status.CsvTable");
+        if (table is null || view!.CsvIssues is not { } issues) return;
+        int rows = table.Rows.Count - (table.HasHeader ? 1 : 0) - issues.Blank.Count;
+        StatusCsvSize.Text = Loc.T("Status.CsvSize", issues.Usual.ToString("N0"), rows.ToString("N0"));
+    }
+
     /// <summary>After an edit of the CSV file in view: the bar follows what is left to fix (and goes when nothing is).</summary>
     private void OnCsvModelChanged(MarkdownView view)
     {
-        if (!ReferenceEquals(view, _markdown) || _active is not { CsvNoticeDismissed: false }) return;
+        if (!ReferenceEquals(view, _markdown)) return;
+        UpdateCsvStatus();
+        if (_active is not { CsvNoticeDismissed: false }) return;
         string? text = CsvNotice(view)?.Text;
         if (InfoBar.IsVisible ? InfoBarText.Text != text : text is not null) UpdateInfoBar();
     }

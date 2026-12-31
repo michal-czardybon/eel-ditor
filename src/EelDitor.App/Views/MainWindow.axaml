@@ -41,6 +41,9 @@
           <Border x:Name="StatusMdSep" Classes="statusSep" IsVisible="False" DockPanel.Dock="Left" />
           <TextBlock x:Name="StatusLength" Classes="status" DockPanel.Dock="Left" />
           <Border Classes="statusSep" DockPanel.Dock="Left" />
+          <!-- Columns and rows of a CSV file shown as a table. -->
+          <TextBlock x:Name="StatusCsvSize" Classes="status" IsVisible="False" DockPanel.Dock="Left" ToolTip.Tip="{loc:T Status.CsvSizeTip}" />
+          <Border x:Name="StatusCsvSizeSep" Classes="statusSep" IsVisible="False" DockPanel.Dock="Left" />
           <TextBlock x:Name="StatusLongest" Classes="status" IsVisible="False" DockPanel.Dock="Left" />
           <Border x:Name="StatusLongestSep" Classes="statusSep" IsVisible="False" DockPanel.Dock="Left" />
           <TextBlock x:Name="StatusBusy" Classes="status" IsVisible="False" DockPanel.Dock="Left" Text="{loc:T Git.LogLoading}" />

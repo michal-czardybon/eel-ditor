@@ -9,21 +9,25 @@ using EelDitor.Core.Search;
 
 namespace EelDitor.App.Views;
 
-/// <summary>In the order shown: a folder first, the rest the find bar can do too.</summary>
-public enum FilesScope { Folder, OpenDocuments, CurrentDocument }
+/// <summary>
+/// In the order shown: a solution's files and its current project's (only in the window of one), a folder, and what the find
+/// bar can do too.
+/// </summary>
+public enum FilesScope { Solution, Project, Folder, OpenDocuments, CurrentDocument }
 
 public enum FindAction { FindAll, ReplaceAll, Cancel }
 
 /// <summary>
 /// "Find and replace in files" (Visual Studio style): one form, a "Look in" choice (current document, all open
-/// documents or a folder), results in the bottom panel. Quick find in the current document is the <see cref="FindBar"/>.
+/// documents, a folder, or the solution or project of the window), results in the bottom panel. Quick find in the current document is the <see cref="FindBar"/>.
 /// </summary>
 public sealed class FindWindow : Window
 {
     private readonly AppSettings _settings;
     private readonly AutoCompleteBox _find = new() { FilterMode = AutoCompleteFilterMode.StartsWith, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly AutoCompleteBox _replace = new() { FilterMode = AutoCompleteFilterMode.StartsWith, HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly RadioRow _scope = new("Find.Scope.Folder", "Find.Scope.Open", "Find.Scope.Document");
+    private readonly FilesScope[] _scopes;
+    private readonly RadioRow _scope;
     private readonly TextBox _directory = new();
     private readonly Button _browse = new() { Content = Loc.T("Find.Browse"), Margin = new Thickness(6, 0, 0, 0) };
     private readonly TextBox _include = new();
@@ -36,10 +40,20 @@ public sealed class FindWindow : Window
     private readonly CheckBox _confidential = new() { Content = Loc.T("Find.InConfidential") };
     private readonly CheckBox _binary = new() { Content = Loc.T("Find.InBinary") };
     private readonly SelectableTextBlock _message = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(8, 5) };
-    private readonly List<Control> _folderOnly = [];
+    private readonly List<Control> _folderOnly = [], _filesOnly = [];
 
-    public FindWindow(AppSettings settings)
+    /// <param name="own">The choices of a solution's or project's window, before those of every window.</param>
+    public FindWindow(AppSettings settings, params FilesScope[] own)
     {
+        _scopes = [.. own, FilesScope.Folder, FilesScope.OpenDocuments, FilesScope.CurrentDocument];
+        _scope = new([.. _scopes.Select(s => s switch
+        {
+            FilesScope.Solution => "Find.Scope.Solution",
+            FilesScope.Project => "Find.Scope.Project",
+            FilesScope.Folder => "Find.Scope.Folder",
+            FilesScope.OpenDocuments => "Find.Scope.Open",
+            _ => "Find.Scope.Document",
+        })]);
         _settings = settings;
         Title = Loc.T("Find.InFilesTitle");
         this.Res(BackgroundProperty, "ChromeBrush"); // the window grey, not the theme's near-black
@@ -63,7 +77,7 @@ public sealed class FindWindow : Window
         // Labels in one column, fields stretch; nothing has a fixed width that could clip translated text.
         var form = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto") };
         int row = 0;
-        void Field(string label, Control control, bool folderOnly = false, Control? target = null, char letter = '\0')
+        void Field(string label, Control control, List<Control>? only = null, Control? target = null, char letter = '\0')
         {
             // A field's label takes the keyboard to it (Alt+letter); choices have letters of their own.
             Control l = target is null
@@ -76,7 +90,7 @@ public sealed class FindWindow : Window
             form.Children.Add(l);
             form.Children.Add(control);
             if (target is not null) Letter(letter, l, () => target.Focus());
-            if (folderOnly) { _folderOnly.Add(l); _folderOnly.Add(control); }
+            if (only is not null) { only.Add(l); only.Add(control); }
             row++;
         }
         Field(Loc.T("Find.LookIn"), _scope); // first: it decides what the rest of the window is about
@@ -86,9 +100,10 @@ public sealed class FindWindow : Window
         DockPanel.SetDock(_browse, Avalonia.Controls.Dock.Right);
         dirRow.Children.Add(_browse);
         dirRow.Children.Add(_directory);
-        Field(Loc.T("Find.Directory"), dirRow, folderOnly: true, target: _directory, letter: 'D');
-        Field(Loc.T("Find.Filters"), _include, folderOnly: true, target: _include, letter: 'I');
-        Field(Loc.T("Find.Exclude"), _exclude, folderOnly: true, target: _exclude, letter: 'U');
+        FindBar.TabInOrder(dirRow, _directory, _browse);
+        Field(Loc.T("Find.Directory"), dirRow, only: _folderOnly, target: _directory, letter: 'D');
+        Field(Loc.T("Find.Filters"), _include, only: _filesOnly, target: _include, letter: 'I');
+        Field(Loc.T("Find.Exclude"), _exclude, only: _filesOnly, target: _exclude, letter: 'U');
         Field(Loc.T("Find.Mode"), _mode);
         // Two rows of three: how to match, what of the folder, which files besides.
         var checks = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto") };
@@ -102,6 +117,7 @@ public sealed class FindWindow : Window
         }
         ToolTip.SetTip(_confidential, Loc.T("Find.InConfidentialTip"));
         ToolTip.SetTip(_binary, Loc.T("Find.InBinaryTip"));
+        ToolTip.SetTip(Choice(FilesScope.Folder), Loc.T("Find.Scope.FolderTip"));
         Field("", checks);
         _folderOnly.Add(_recursive);
         _folderOnly.Add(_hidden);
@@ -116,9 +132,11 @@ public sealed class FindWindow : Window
         Letter('M', _mode[0], () => _mode.Selected = 0);
         Letter('X', _mode[1], () => _mode.Selected = _mode.Selected == 1 ? 0 : 1);
         Letter('E', _mode[2], () => _mode.Selected = _mode.Selected == 2 ? 0 : 2);
-        Letter('O', _scope[0], () => _scope.Selected = 0);
-        Letter('L', _scope[1], () => _scope.Selected = 1);
-        Letter('T', _scope[2], () => _scope.Selected = 2);
+        foreach (var scope in _scopes)
+            Letter(scope switch
+            {
+                FilesScope.Solution => 'V', FilesScope.Project => 'J', FilesScope.Folder => 'O', FilesScope.OpenDocuments => 'L', _ => 'T',
+            }, Choice(scope), () => Scope = scope);
         Letter('B', _browse, () => BrowseAsync().Watch());
         SetValue(AccessKeys.NoneProperty, true); // no others
 
@@ -189,9 +207,13 @@ public sealed class FindWindow : Window
 
     public FilesScope Scope
     {
-        get => (FilesScope)_scope.Selected;
-        set => _scope.Selected = (int)value;
+        get => _scopes[_scope.Selected];
+        set { if (Array.IndexOf(_scopes, value) is >= 0 and var i) _scope.Selected = i; }
     }
+
+    internal IReadOnlyList<FilesScope> Scopes => _scopes;
+
+    private RadioButton Choice(FilesScope scope) => _scope[Array.IndexOf(_scopes, scope)];
 
     public string Directory { get => _directory.Text ?? ""; set => _directory.Text = value; }
 
@@ -258,6 +280,7 @@ public sealed class FindWindow : Window
     {
         bool folder = Scope == FilesScope.Folder;
         foreach (var c in _folderOnly) c.IsEnabled = folder;
+        foreach (var c in _filesOnly) c.IsEnabled = folder || Scope is FilesScope.Solution or FilesScope.Project;
         // The current document is searched as it is: the user is looking at it.
         _confidential.IsEnabled = _binary.IsEnabled = Scope != FilesScope.CurrentDocument;
     }

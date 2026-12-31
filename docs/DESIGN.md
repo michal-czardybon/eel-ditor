@@ -417,10 +417,21 @@ test builds away from the running app's folder.
   Explorer for browsing and editing, **without building** (user's decision). The sidebar's first tab is "Solution"
   or "Project" in place of "Open files": solution folders, projects, folders, files; a click opens a file (a
   project: its project file); open files bold, the active one coloured; a filter lists matching files. Ctrl+Tab
-  still switches among the open files. Projects: SDK-style ones take their folder's files as MSBuild's default globs
-  do (without bin, obj, hidden folders and folders of other projects; `Remove` honoured, linked `Include` files
-  added under their relative folder); older ones (.vcxproj, old .csproj) list their items. MSBuild properties are
-  not evaluated (an item with `$(…)` is left out): no MSBuild, no SDK needed. The window is a process of its own
+  still switches among the open files. The tree is what
+  Visual Studio shows (`ProjectFiles`, compared with `dotnet msbuild -getItem`): SDK-style projects take their folder's files
+  as the default globs do (without their own bin and obj, and hidden folders), older ones list their items; Include,
+  Exclude, Remove (in order and by item type), `Link` and `LinkBase`, the project's own properties, `$(SolutionDir)`,
+  Directory.Build.props and .targets, imported files (*.projitems) and the filters of a C++ project are read. Still no MSBuild
+  and no SDK: conditions are not evaluated (what they add is listed, what they remove stays), and an item with a property not
+  known here is left out. A subfolder with another project belongs to that project if the solution has it; otherwise its
+  files would show nowhere.
+- **No "..\" in the tree** (user's request): a file from outside the project's folder stands where its `Link` says, else under
+  the folders below the `**`, else directly in the project, as in Visual Studio, with an arrow for its icon and the full path in the
+  tooltip. **Rejected:** a folder named by the way there ("..\..\Common"), which was so before. The filter names the place in the tree too.
+- **The tree is read again** when the window is activated and when a file is made, saved under a new name or deleted here; what
+  is still there keeps its rows, so folders stay unfolded. **Why:** it was read only at the start, and later files never appeared
+  (user's report). No watching of the disk; a tree slow to read is given at most a tenth of the time.
+- **The window of a solution or project** is a process of its own
   that neither hands its files to the ordinary window nor takes files from other starts (they go to the ordinary
   window), keeps its own session (`solutions/<hash>/session.json` in the settings folder) and names the solution
   first in its title. It starts with no untitled document.
@@ -457,6 +468,9 @@ copying a bold fragment must not produce visible stray stars on paste.
 - Backspace/Delete at a style boundary removes the whole style marker pair, never one star of `**`.
 - Typing right after a styled letter extends that style; adjacent identical spans are merged while typing, so the
   source never ends up as `**Prost****y**`.
+- **A style switched on with nothing to style** (Ctrl+B, words, Ctrl+B) is typed as in a word processor: it goes on over spaces as one
+  span, and the second Ctrl+B ends it (`TypedStyle`). It is over when the caret leaves its end. **Why:** the first space ended it
+  silently, and the second Ctrl+B took the bold off the word just typed. On a word that was there before, the key still takes the style off.
 - Ctrl+B / Ctrl+I / Ctrl+Shift+X / Ctrl+` toggle markers via `InlineStyleEdit`, which is **verified before it is
   applied**: the line must show exactly the same characters afterwards, the whole range must gain/lose the style, and a
   table row must stay the same table row. If verification fails, that range is left unchanged. On a selection over
@@ -789,6 +803,9 @@ there is no separator row), and once scrolled out of view it is **kept at the to
 freezes its first row; clicks there do not reach the lines under it). The current cell is known as soon as the file
 opens (Enter edited nothing until the caret moved). A Markdown table wider than the window is still cut off when
 words wrap: its paragraphs need word wrap, which rules out scrolling sideways.
+The status bar says how a CSV file is shown ("CSV: table" or "CSV: plain text", a click switches; it said "Markdown: formatted")
+and, as a table, its columns (the usual number of fields) and rows without the header and empty lines: the number of lines
+next to it already counts those.
 **Irregular CSV files are told, marked and repaired only on request.** The usual number of fields is the most common
 one (`CsvDocument.Check`); rows with fewer or more fields and empty lines (in a file of more than one column) are
 counted in the info bar, and their missing or extra cells are tinted in the grid. Nothing changes by itself (the file
@@ -1420,6 +1437,11 @@ diff-friendly mode.
   its first choice (user's decision: the others repeat the find bar); it and the mode
   are radio buttons (all choices in sight). The window is as wide as its rows need in the language used. What the search
   says goes into a box of fixed height under the buttons, so the window does not jump; the text can be copied.
+- **"Entire solution" and "Current project"** come first in the window of a solution (only the project in that of a project; user's
+  request). They search the files the tree shows, read again first, and the project files; the filters and exclusions apply, a
+  linked file is searched once. The current project is that of the active file, else the one chosen in the tree. "Folder" is everything
+  under the folder given, in a project or not; in the window of a solution, folder or repository it starts with that folder.
+- **Tab goes through the search forms as they are seen** (`FindBar.TabInOrder`). **Why:** from "Find" it went to "Replace all".
 - **Alt keys of the search forms** (Alt+A Replace all, as in Visual Studio and Notepad++; Alt+Enter Find all; Alt+C / W / E / X
   the options) are the same in the bar and in the files window (`KeyMap.IsAltShortcut`: never AltGr). Replace all with the
   replacement field hidden only shows the field. **Why:** it replaced with the hidden, usually empty text, and "ą" typed
@@ -1432,7 +1454,7 @@ diff-friendly mode.
   skipped; it ended the whole search.
 - **Replace All leaves out what cannot be edited** (a file shown as bytes, whose text is empty; the read-only Cyrillic
   view) and says how many it skipped. The caret stays at its text, not at its old offset.
-- **Find in files says what it left out**: files it could not read, over 256 MB or too slow ("Skipped: n"). Files that another program is writing are read. Filters and exclusions are separated by
+- **Find in files says what it left out**: files it could not read, over 256 MB or too slow ("Skipped: n"). Files that another program is writing are read, as when a file is opened (`TextFile.ReadShared`; one held for a moment by a virus scanner is tried again for a second). Filters and exclusions are separated by
   ";" or ","; "*.*" among several filters means every file.
 - **A search of many files stops at 10,000 matches** (`FileSearch.MaxHits`) and says so. **Why:** "e" in a large folder
   filled the memory with results nobody reads. Replace All in one document has no limit.
@@ -1716,6 +1738,7 @@ Developer ID signature and notarization need a Mac and an Apple account. Unteste
 | `Application.FindResource` cannot see theme dictionaries | `Themed` binds code-built controls to theme resources |
 | When the text gets shorter (a wider window: table rows wrap less), the ScrollViewer moves its offset back to the end but the TextView keeps the old one, showing up to a whole empty screen past the last line; setting the ScrollViewer then does nothing | `EditorScroll.KeepOnText` sets the TextView's own offset (`ILogicalScrollable`) after layout |
 | Avalonia makes an emoji font (Segoe UI Emoji) bold by itself and draws it white; and asked for normal weight it takes the nearest glyph typeface it already has, so when the first emoji of the session was bold (a bold line in raw mode, from the TextMate theme), every emoji was white until a restart (verified, Avalonia 11.3; reproduced in the app) | `SymbolText.WarmUp` loads the normal faces of the symbol fonts at start; symbols and emoji are never bold: `SymbolWeight` (the editor's last line transformer, every mode), the Markdown colorizer, grid rows, the preview |
+| For a character the text font lacks Avalonia takes the first font already loaded that has it: once ␍ was drawn (Segoe UI Symbol), every ✔ ✅ was black and its line taller | `SymbolText.Fonts`: the emoji font, then Segoe UI Symbol, as fallbacks for symbols |
 | While another document is shown, AvaloniaEdit moves the caret before it clears the old selection; a handler reading the selection then used the old document's offsets, threw, and left the switch half done (Ctrl+N with text selected: the old selection drawn over the new document failed every frame, the window stood still) | the status bar skips a selection beyond the document, and caret/selection handlers never throw into AvaloniaEdit (`Safely`, errors go to the log) |
 | A Tab-once container (the sidebar's tabs) and a focus scope remember their last focused element in attached properties, also a row of a file that has been closed: through the row's DataContext the whole closed document stayed in memory (found with a heap dump: 120 MB for a 30 MB file) | `ForgetRemovedFocus` clears a remembered element that is no longer in the window; closing a document over 4 M characters runs one compacting collection, so the memory goes back at once |
 | On a grid row, `GridTextSelection`'s press handler runs before `MarkdownView`'s and marks the press handled | it leaves a Ctrl+click on a link alone, so the link opens |

@@ -131,6 +131,7 @@ public partial class MainWindow : Window
         Activated += (_, _) =>
         {
             PollFilesOnDisk();
+            RefreshFilesTree();
             if (_headComparison is { } comparison) RefreshHeadDiffAsync(comparison.Root).Watch();
         };
         ActualThemeVariantChanged += (_, _) => ApplyThemeToEditor();
@@ -1125,6 +1126,7 @@ public partial class MainWindow : Window
         StatusTextFile.IsVisible = true;
         UpdateCaretStatus();
         UpdateLengthStatus();
+        UpdateCsvStatus();
         if (_active is null)
         {
             StatusType.Content = "";
@@ -1134,7 +1136,7 @@ public partial class MainWindow : Window
         }
         StatusType.Content = _active.SyntaxName;
         StatusMdView.IsVisible = StatusMdSep.IsVisible = _active is { IsMarkdown: true, IsLarge: false } or { IsCsv: true, IsLarge: false };
-        StatusMdView.Content = Loc.T(_settings.MarkdownRaw ? "Status.MdPlain" : "Status.MdFormatted");
+        if (!_active.IsCsv) StatusMdView.Content = Loc.T(_settings.MarkdownRaw ? "Status.MdPlain" : "Status.MdFormatted");
         StatusEol.Content = _active.EolMixed ? $"{Loc.T("Status.Mixed")} ({_active.Eol.ShortName()})" : _active.Eol.DisplayName();
         StatusEncoding.Content = _active.Encoding.DisplayName + (_active.IsLossyDecode ? " ⚠" : "");
         UpdateParagraphTools();

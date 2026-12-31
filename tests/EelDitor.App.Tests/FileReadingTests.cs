@@ -32,16 +32,47 @@ public class FileReadingTests
     }
 
     [Fact]
+    public async Task AFileOpenInAnotherProgram_IsRead_AndOneHeldForAMomentIsWaitedFor()
+    {
+        // A log being written.
+        string log = NewFile("");
+        using (var writer = new FileStream(log, FileMode.Open, FileAccess.Write, FileShare.Read))
+        {
+            writer.Write("line\n"u8);
+            writer.Flush();
+            Assert.Equal("line\n", FileReading.Read(log, null, true, Limit).Loaded.Text);
+        }
+        // Held by a virus scanner, which shares it with nobody.
+        string held = NewFile("text\n");
+        var scanner = new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.None);
+        var reading = Task.Run(() => FileReading.Read(held, null, true, Limit));
+        await Task.Delay(150);
+        Assert.False(reading.IsCompleted);
+        scanner.Dispose();
+        Assert.Equal("text\n", (await reading).Loaded.Text);
+    }
+
+    /// <summary>The file may still be open for reading ahead: tried again until it is not.</summary>
+    private static void WhenRead(Action change)
+    {
+        for (int i = 0; ; i++)
+        {
+            try { change(); return; }
+            catch (IOException) when (i < 200) { Thread.Sleep(10); }
+        }
+    }
+
+    [Fact]
     public void AFileChangedSince_IsReadAgain()
     {
         string path = NewFile("old\n");
         FileReading.ReadAhead(path, null, true, Limit);
-        File.WriteAllText(path, "newer text\n");
+        WhenRead(() => File.WriteAllText(path, "newer text\n"));
         Assert.Null(FileReading.TakeAhead(path, null));
 
         // The same length, another time.
         FileReading.ReadAhead(path, null, true, Limit);
-        File.WriteAllText(path, "other text\n");
+        WhenRead(() => File.WriteAllText(path, "other text\n"));
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
         Assert.Null(FileReading.TakeAhead(path, null));
     }
@@ -54,7 +85,7 @@ public class FileReadingTests
         Assert.Null(FileReading.TakeAhead(NewFile("text\n"), null));
         Assert.Null(FileReading.TakeAhead(path, new TextEncoding(1250, false)));
         FileReading.ReadAhead(path, null, true, Limit);
-        File.Delete(path);
+        WhenRead(() => File.Delete(path));
         Assert.Null(FileReading.TakeAhead(path, null));
         FileReading.ForgetAhead();
     }

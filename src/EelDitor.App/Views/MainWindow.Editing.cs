@@ -70,6 +70,8 @@ public partial class MainWindow
         var doc = Editor.Document;
         var (first, last) = SelectedLineRange();
         if (direction < 0 && first == 1 || direction > 0 && last == doc.LineCount) return;
+        // The last row of a CSV file stays the last: past the end of the file it left an empty row in the table.
+        if (direction > 0 && _active is { IsCsv: true } && last == doc.LineCount - 1 && doc.GetLineByNumber(doc.LineCount).Length == 0) return;
         var area = Editor.TextArea;
         int caretLine = area.Caret.Line, caretCol = area.Caret.Column;
         bool hadSelection = Editor.SelectionLength > 0;
@@ -608,6 +610,7 @@ public partial class MainWindow
         ApplyWordWrap();
         ScheduleSessionSave();
         RefreshCommandStates();
+        UpdateStatus(); // the header is not counted in the rows
     }
 
     private void ToggleMarkdownRaw()

@@ -10,7 +10,6 @@ namespace EelDitor.App.Views;
 /// <summary>Folders dropped onto the window, and the window of a Visual Studio solution or project.</summary>
 public partial class MainWindow
 {
-
     // ---------------------------------------------------------------- the window of a solution or project
 
     /// <summary>The solution or project this window was started on (<c>--solution=path</c>), or null.</summary>
@@ -57,6 +56,8 @@ public partial class MainWindow
     private void ShowFilesTree(string path)
     {
         if (_treePath == path) return;
+        // The folder to search follows the tree, unless another was typed.
+        if (_findWindow is { } find && _treePath is { } before && find.Directory == TreeFolder(before)) find.Directory = TreeFolder(path);
         _treePath = path;
         SolutionTab.Header = Loc.T(Directory.Exists(path) ? "Side.Folder" : SolutionReader.IsSolution(path) ? "Side.Solution" : "Side.Project");
         ToolTip.SetTip(SolutionTab, path);
@@ -71,12 +72,49 @@ public partial class MainWindow
         SolutionHost.Child = panel;
         SolutionTab.IsVisible = true;
         FilesTab.IsVisible = false;
-        void Mark() => panel.SetOpenFiles(_files.Documents.Select(d => d.FilePath).OfType<string>(), _active?.FilePath);
+        HashSet<string> known = new(FolderFiles.PathComparer);
+        void Mark()
+        {
+            var open = _files.Documents.Select(d => d.FilePath).OfType<string>().ToHashSet(FolderFiles.PathComparer);
+            panel.SetOpenFiles(open, _active?.FilePath);
+            // A file made or saved under a new name here, or deleted: the tree is read again.
+            bool made = open.Any(p => !known.Contains(p) && !panel.Has(p)), gone = known.Any(p => !open.Contains(p) && panel.Has(p) && !File.Exists(p));
+            known = open;
+            if (made || gone) RefreshFilesTree(now: true);
+        }
         _files.GroupsRebuilt += (_, _) => Mark();
         _files.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(OpenFilesModel.Active)) Mark(); };
     }
 
+    /// <summary>The folder a tree is of: the folder itself, or the one of the solution or project.</summary>
+    private static string TreeFolder(string path) => Directory.Exists(path) ? path : Path.GetDirectoryName(path) ?? path;
+
+    private Task? _treeRead;
+    private long _treeReadEnded, _treeReadTook;
+
+    /// <summary>
+    /// Reads the tree again when the window is activated (files made in Visual Studio, by git, in a console), or at once after a
+    /// change made here. <b>Why:</b> it was read only at the start, and files made later never appeared (user's report). A tree that is slow to read
+    /// is not read at every return to the window: at most a tenth of the time goes to it.
+    /// </summary>
+    private void RefreshFilesTree(bool now = false)
+    {
+        if (_solutionPanel?.Root is null) return;
+        if (!now && (_treeRead is { IsCompleted: false } || Environment.TickCount64 - _treeReadEnded < 10 * _treeReadTook)) return;
+        LoadSolutionAsync().Watch();
+    }
+
+    /// <summary>Reads the tree, one reading at a time; one asked for during another starts after it, so it sees what is there now.</summary>
     internal async Task LoadSolutionAsync()
+    {
+        while (_treeRead is { IsCompleted: false } running) await running;
+        long began = Environment.TickCount64;
+        await (_treeRead = ReadTreeAsync());
+        _treeReadEnded = Environment.TickCount64;
+        _treeReadTook = _treeReadEnded - began;
+    }
+
+    private async Task ReadTreeAsync()
     {
         if (_treePath is not { } path || _solutionPanel is not { } panel) return;
         panel.ShowLoading(Path.GetFileName(path));

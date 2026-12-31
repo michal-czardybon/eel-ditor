@@ -81,6 +81,7 @@ public sealed class FindBar : Border
         Dock(_replaceRow, replaceAll, Avalonia.Controls.Dock.Right);
         Dock(_replaceRow, replaceOne, Avalonia.Controls.Dock.Right);
         _replaceRow.Children.Add(_replace);
+        TabInOrder(_replaceRow, _replace, replaceOne, replaceAll);
         _replaceRow.Margin = new Thickness(0, 4, 0, 0);
         _replaceRow.IsVisible = false;
 
@@ -300,6 +301,16 @@ public sealed class FindBar : Border
         ToolTip.SetTip(b, $"{Loc.T(tipKey)} ({gesture})");
         b.Click += (_, _) => action();
         return b;
+    }
+
+    /// <summary>
+    /// Tab goes through a row as it is seen. <b>Why:</b> what is docked to the right comes first in the row, so Tab went from "Find" to
+    /// "Replace all", and a space typed there ran it with nothing to replace with.
+    /// </summary>
+    internal static void TabInOrder(Panel row, params Control[] order)
+    {
+        KeyboardNavigation.SetTabNavigation(row, KeyboardNavigationMode.Local);
+        for (int i = 0; i < order.Length; i++) order[i].TabIndex = i;
     }
 
     private static void Dock(DockPanel panel, Control c, Dock dock)

@@ -43,6 +43,50 @@ public class CsvViewTests
     private static int At(EditorDocument d, string s) => d.Document.Text.IndexOf(s, StringComparison.Ordinal);
 
     [AvaloniaFact]
+    public void TheStatusBar_SaysHowACsvFileIsShown_AndItsColumnsAndRows()
+    {
+        var (w, doc) = Open(People, wrap: false);
+        Assert.Equal(Loc.T("Status.CsvTable"), w.StatusMdView.Content);
+        Assert.True(w.StatusCsvSize.IsVisible);
+        Assert.Equal(Loc.T("Status.CsvSize", 3, 2), w.StatusCsvSize.Text);         // without the header
+
+        doc.Document.Insert(doc.Document.TextLength, "Lis,Łódź,5\n\nWilk,Opole,6\n"); // an empty line is no row
+        Settle();
+        Assert.Equal(Loc.T("Status.CsvSize", 3, 4), w.StatusCsvSize.Text);
+        w.RunCommand("csv.header");                                                // the first row is data now
+        Settle();
+        Assert.Equal(Loc.T("Status.CsvSize", 3, 5), w.StatusCsvSize.Text);
+
+        w.RunCommand("md.raw");
+        Settle();
+        Assert.Equal(Loc.T("Status.CsvPlain"), w.StatusMdView.Content);
+        Assert.False(w.StatusCsvSize.IsVisible);
+        w.RunCommand("md.raw");
+        Settle();
+        Assert.True(w.StatusCsvSize.IsVisible);
+
+        doc.Document.Insert(doc.Document.TextLength, "\"open,1,2\n");              // cannot be a table: shown as text
+        Settle();
+        Assert.Equal(Loc.T("Status.CsvPlain"), w.StatusMdView.Content);
+        Assert.False(w.StatusCsvSize.IsVisible);
+
+        w.RunCommand("file.new");
+        Settle();
+        Assert.False(w.StatusCsvSize.IsVisible);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheStatusBar_CountsTheColumnsTheGridHas()
+    {
+        var (w, _) = Open("a;b;\n1;2;\n3;4;\n", wrap: true); // each line ends with the delimiter
+        var view = w.MarkdownViewForTests!;
+        int drawn = view.GridLayout(view.Model.Tables[0])!.Widths.Length;
+        Assert.Equal(Loc.T("Status.CsvSize", drawn, 2), w.StatusCsvSize.Text);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void ACsvFile_IsATable_WithItsQuotesHidden()
     {
         var (w, doc) = Open(People, wrap: false);

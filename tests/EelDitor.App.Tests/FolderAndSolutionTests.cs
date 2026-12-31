@@ -214,6 +214,117 @@ public class FolderAndSolutionTests
             """);
     }
 
+    // The tree was read once: a file made later, here or in Visual Studio, never appeared in it (user's report).
+    [AvaloniaFact]
+    public async Task TheTree_FollowsTheFilesOnTheDisk_AndKeepsItsFoldersUnfolded()
+    {
+        string sln = Solution(out string program, out _);
+        string app = Path.GetDirectoryName(program)!;
+        Write(app, "Views/Main.cs");
+        var w = Open(TestDirs.New(), SingleInstance.SolutionArgumentPrefix + sln);
+        var panel = w.SolutionPanel!;
+        Until(() => panel.Root is not null, () => "solution");
+        List<string> Names() => panel.Root!.All().Select(i => i.Name).ToList();
+        TreeViewItem Row(string name) => panel.Tree.GetVisualDescendants().OfType<TreeViewItem>().Single(i => (i.DataContext as SolutionItem)?.Name == name);
+        Until(() => panel.Tree.ContainerFromIndex(0) is TreeViewItem { IsExpanded: true }, () => "unfolded");
+        Row("App").IsExpanded = true;
+        Until(() => panel.Tree.GetVisualDescendants().OfType<TreeViewItem>().Any(i => (i.DataContext as SolutionItem)?.Name == "Views"), () => "project");
+        Row("Views").IsExpanded = true;
+        var views = Row("Views");
+
+        // Outside the editor: seen when the window is activated.
+        Write(app, "Views/Other.cs");
+        Write(app, "New/One.cs");
+        File.Delete(program);
+        var other = new Window();
+        other.Show();
+        other.Activate();
+        Dispatcher.UIThread.RunJobs();
+        Until(() => { if (!Names().Contains("Other.cs")) { other.Activate(); Dispatcher.UIThread.RunJobs(); w.Activate(); } return Names().Contains("Other.cs"); }, () => string.Join(", ", Names()));
+        other.Close();
+        Assert.Contains("One.cs", Names());
+        Assert.DoesNotContain("Program.cs", Names());
+        Assert.Same(views, Row("Views"));
+        Assert.True(views.IsExpanded);
+        Assert.True(Row("App").IsExpanded);
+
+        // Here: saved under a new name.
+        var doc = await w.OpenFileAsync(Path.Combine(app, "New", "One.cs"));
+        Assert.True(await w.SaveToAsync(doc!, Path.Combine(app, "New", "Two.cs")));
+        Until(() => Names().Contains("Two.cs"), () => string.Join(", ", Names()));
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheFilter_NamesTheProjectAndFolderOfAFile_NotTheWayToItOnTheDisk()
+    {
+        string dir = NewDir();
+        Write(dir, "sln/All.slnx", """<Solution><Project Path="../src/App/App.csproj" /></Solution>""");
+        Write(dir, "src/App/App.csproj", """<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><Compile Include="..\..\Common\**\*.cs" LinkBase="Shared" /></ItemGroup></Project>""");
+        Write(dir, "Common/Text/Words.cs");
+        var w = Open(TestDirs.New(), SingleInstance.SolutionArgumentPrefix + Path.Combine(dir, "sln", "All.slnx"));
+        var panel = w.SolutionPanel!;
+        Until(() => panel.Root is not null, () => "solution");
+        Assert.DoesNotContain(panel.Root!.All(), i => i.Name.Contains(".."));
+        panel.Filter.Text = "words";
+        Dispatcher.UIThread.RunJobs();
+        var shown = Assert.Single(panel.Tree.ItemsSource!.OfType<SolutionItem>());
+        Assert.Equal(Path.Combine("App", "Shared", "Text"), shown.Location);
+        w.Close();
+    }
+
+    // User's request: Ctrl+Shift+F in a solution searches the solution or the current project.
+    [AvaloniaFact]
+    public async Task FindInFiles_InASolutionWindow_SearchesTheSolutionOrTheCurrentProject()
+    {
+        string dir = NewDir();
+        string a = Write(dir, "A/a.cs", "needle\n"), b = Write(dir, "B/b.cs", "needle\n"), shared = Write(dir, "Shared/s.cs", "needle\n");
+        Write(dir, "A/A.csproj", """<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><Compile Include="..\Shared\*.cs" /></ItemGroup></Project>""");
+        Write(dir, "B/B.csproj", """<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><Compile Include="..\Shared\*.cs" /></ItemGroup></Project>""");
+        string alone = Write(dir, "alone.txt", "needle\n");
+        string sln = Write(dir, "All.slnx", """<Solution><Project Path="A/A.csproj" /><Project Path="B/B.csproj" /></Solution>""");
+        var w = Open(TestDirs.New(), SingleInstance.SolutionArgumentPrefix + sln);
+        Until(() => w.SolutionPanel!.Root is not null, () => "solution");
+        w.RunCommand("search.findInFiles");
+        Dispatcher.UIThread.RunJobs();
+        var dlg = w.OwnedWindows.OfType<FindWindow>().Single();
+        Assert.Equal([FilesScope.Solution, FilesScope.Project, FilesScope.Folder, FilesScope.OpenDocuments, FilesScope.CurrentDocument], dlg.Scopes);
+        Assert.Equal(FilesScope.Solution, dlg.Scope);
+        Assert.Equal(dir, dlg.Directory);
+        dlg.FindText = "needle";
+        string Message() => dlg.GetVisualDescendants().OfType<ScrollViewer>().Select(s => s.Content).OfType<SelectableTextBlock>().Single().Text ?? "";
+        async Task<List<string>> Found(FilesScope scope)
+        {
+            dlg.Scope = scope;
+            await w.RunFindForTests(FindAction.FindAll);
+            return w.ResultsControl!.Current!.Headers.Keys.OfType<string>().Order(StringComparer.Ordinal).ToList();
+        }
+        Assert.Equal([a, b, shared], await Found(FilesScope.Solution)); // a shared file once
+        // No project is current: it says so, and searches nothing.
+        dlg.Scope = FilesScope.Project;
+        await w.RunFindForTests(FindAction.FindAll);
+        Assert.Equal(Loc.T("Find.NoProject"), Message());
+        await w.OpenFileAsync(b);
+        Assert.Equal([b, shared], await Found(FilesScope.Project));
+        // A file made a moment ago is searched too.
+        string late = Write(dir, "B/late.cs", "needle\n");
+        Assert.Equal([b, late, shared], await Found(FilesScope.Project));
+        Assert.Equal([a, b, late, shared, alone], await Found(FilesScope.Folder));
+        w.Close();
+
+        // The window of one project has no solution to search; the ordinary window has neither.
+        var one = Open(TestDirs.New(), SingleInstance.SolutionArgumentPrefix + Path.Combine(dir, "A", "A.csproj"));
+        one.RunCommand("search.findInFiles");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(FilesScope.Project, one.OwnedWindows.OfType<FindWindow>().Single().Scopes[0]);
+        one.Close();
+        var plain = Open(TestDirs.New());
+        plain.RunCommand("search.findInFiles");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(FilesScope.Folder, plain.OwnedWindows.OfType<FindWindow>().Single().Scopes[0]);
+        plain.Close();
+    }
+
     [AvaloniaFact]
     public void ASolutionWindow_ListsTheSolution_InPlaceOfTheOpenFiles_AndOpensItsFiles()
     {

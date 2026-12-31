@@ -188,7 +188,7 @@ public partial class MainWindow
         StatusType.Content = _active.SyntaxName;
         StatusMdView.IsVisible = StatusMdSep.IsVisible = false;
         StatusLength.Text = Loc.T("Hex.Size", bytes.Length.ToString("N0"));
-        StatusLongest.IsVisible = StatusLongestSep.IsVisible = false;
+        StatusLongest.IsVisible = StatusLongestSep.IsVisible = StatusCsvSize.IsVisible = StatusCsvSizeSep.IsVisible = false;
         StatusTextFile.IsVisible = false;
         int at = _hex.SelectionStart;
         StatusPosition.Text = Loc.T("Hex.Position", at.ToString("X"), at.ToString("N0"), _hex.SelectionLength.ToString("N0"));

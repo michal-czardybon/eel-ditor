@@ -52,7 +52,11 @@ public partial class MainWindow
         get
         {
             if (_findWindow is not null) return _findWindow;
-            _findWindow = new FindWindow(_settings);
+            _findWindow = _solutionPath is not { } path || Directory.Exists(path) ? new FindWindow(_settings)
+                : SolutionReader.IsSolution(path) ? new FindWindow(_settings, FilesScope.Solution, FilesScope.Project)
+                : new FindWindow(_settings, FilesScope.Project);
+            // In a window about a folder or a solution, not the folder searched last, maybe in another window.
+            if (_treePath is { } tree) _findWindow.Directory = TreeFolder(tree);
             _findWindow.ActionRequested += a => OnFindAction(a).Watch();
             return _findWindow;
         }
@@ -566,6 +570,8 @@ public partial class MainWindow
         Dispatcher.UIThread.Post(() => dlg.FocusFind(replace), DispatcherPriority.Input);
     }
 
+    internal Task RunFindForTests(FindAction action) => OnFindAction(action);
+
     private async Task OnFindAction(FindAction action)
     {
         var dlg = FindDialog;
@@ -594,8 +600,9 @@ public partial class MainWindow
             case (FindAction.FindAll, FilesScope.OpenDocuments):
                 dlg.ShowMessage(ShowHitsInOpenDocuments(options, dlg.InConfidential, dlg.InBinary));
                 break;
-            case (FindAction.FindAll, FilesScope.Folder):
-                await FindInFilesAsync(options, dlg.FileOptions with { LeaveOut = LeftOut(dlg.InConfidential) });
+            case (FindAction.FindAll, _):
+                if (await FilesToSearchAsync(dlg) is { } found)
+                    await FindInFilesAsync(options, found.Options with { LeaveOut = LeftOut(dlg.InConfidential) }, found.Name);
                 break;
             case (FindAction.ReplaceAll, FilesScope.CurrentDocument) when _diffView is null && _active is { CyrillicView: not null }:
                 dlg.ShowMessage(Loc.T("Cyrillic.ViewOn")); // read-only, and why
@@ -606,14 +613,34 @@ public partial class MainWindow
             case (FindAction.ReplaceAll, FilesScope.OpenDocuments):
                 dlg.ShowMessage(await ReplaceAllInOpenDocumentsAsync(dlg, options, dlg.ReplaceText, dlg.InConfidential));
                 break;
-            case (FindAction.ReplaceAll, FilesScope.Folder):
-                await ReplaceInFilesAsync(options, dlg.FileOptions with
+            case (FindAction.ReplaceAll, _):
+                if (await FilesToSearchAsync(dlg) is not { } files) break;
+                await ReplaceInFilesAsync(options, files.Options with
                 {
                     IncludeBinary = false, // never changed by a search
                     LeaveOut = LeftOut(dlg.InConfidential, forReplace: true),
                 }, dlg.ReplaceText);
                 break;
         }
+    }
+
+    /// <summary>
+    /// The files of the chosen folder, solution or current project, and what they are called in the results; null (and why, in
+    /// the window) when there are none. A solution is read again first: a file made a moment ago is searched too.
+    /// </summary>
+    private async Task<(FileSearchOptions Options, string Name)?> FilesToSearchAsync(FindWindow dlg)
+    {
+        var options = dlg.FileOptions;
+        var scope = dlg.Scope;
+        if (scope == FilesScope.Folder) return (options, options.Directory);
+        if (_solutionPanel is not { } panel || _treePath is not { } path) return null;
+        await LoadSolutionAsync();
+        if (panel.Root is null) { dlg.ShowMessage(Loc.T("Solution.Failed", path, "").TrimEnd('\n', ':')); return null; }
+        var node = scope == FilesScope.Solution ? panel.Root.Node : panel.CurrentProject();
+        if (node is null) { dlg.ShowMessage(Loc.T("Find.NoProject")); return null; }
+        // The project files too, as in Visual Studio.
+        var files = node.FilesAndProjects().Distinct(FolderFiles.PathComparer).ToList();
+        return (options with { Files = files, Directory = Path.GetDirectoryName(node.Path) ?? TreeFolder(path) }, node.Name);
     }
 
     // ---------------------------------------------------------------- single document
@@ -759,7 +786,7 @@ public partial class MainWindow
     private Dictionary<string, string> OpenTexts() => _files.Documents.Where(d => d.FilePath is not null && !d.IsHex)
         .ToDictionary(d => d.FilePath!, d => d.Document.Text, FolderFiles.PathComparer);
 
-    private async Task FindInFilesAsync(SearchOptions options, FileSearchOptions fileOptions)
+    private async Task FindInFilesAsync(SearchOptions options, FileSearchOptions fileOptions, string where)
     {
         if (!Directory.Exists(fileOptions.Directory))
         {
@@ -769,7 +796,7 @@ public partial class MainWindow
         _fileSearchCts?.Cancel();
         var cts = _fileSearchCts = new CancellationTokenSource();
         ShowSearchResults();
-        var set = Results.Begin(Loc.T("Results.Header", options.Pattern, fileOptions.Directory), _active);
+        var set = Results.Begin(Loc.T("Results.Header", options.Pattern, where), _active);
         FindDialog.ShowMessage(Loc.T("Find.Searching"));
 
         // Buffer hits from worker threads and push them to the UI in batches.

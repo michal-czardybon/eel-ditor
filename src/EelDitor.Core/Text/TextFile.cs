@@ -41,10 +41,33 @@ public static class TextFile
 {
     private const int DetectionSampleSize = 256 * 1024;
 
+    /// <summary>
+    /// The bytes of a file, also of one another program has open for writing (a log). One held by another program for a moment (a
+    /// virus scanner reading a file just written) is tried again for up to a second. <b>Why:</b> <see cref="File.ReadAllBytes(string)"/>
+    /// takes neither, so such a file could not be opened. Not for the window's thread.
+    /// </summary>
+    public static byte[] ReadShared(string path)
+    {
+        for (int i = 0; ; i++)
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
+                if (stream.Length > Array.MaxLength) return File.ReadAllBytes(path); // says that it is too large
+                // It may grow meanwhile: up to its length now; if it was cut short, what there is.
+                var bytes = new byte[stream.Length];
+                int read = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+                return read == bytes.Length ? bytes : bytes[..read];
+            }
+            catch (IOException ex) when (i < 20 && (ex.HResult & 0xFFFF) is 32 or 33) // sharing, lock violation
+            {
+                Thread.Sleep(50);
+            }
+    }
+
     public static async Task<LoadedText> LoadAsync(string path, TextEncoding? forcedEncoding = null, CancellationToken ct = default)
     {
         var info = new FileInfo(path);
-        byte[] bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+        byte[] bytes = await Task.Run(() => ReadShared(path), ct).ConfigureAwait(false);
         var result = Decode(bytes, forcedEncoding);
         return new LoadedText
         {

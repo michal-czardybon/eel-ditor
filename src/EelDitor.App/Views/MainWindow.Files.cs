@@ -255,7 +255,7 @@ public partial class MainWindow
         {
             try
             {
-                var bytes = await File.ReadAllBytesAsync(doc.FilePath);
+                var bytes = await Task.Run(() => TextFile.ReadShared(doc.FilePath));
                 string bytesHash = Convert.ToHexString(SHA1.HashData(bytes));
                 if (EditedMeanwhile(bytesHash)) return;
                 buffer.Reload(bytes);
@@ -280,9 +280,9 @@ public partial class MainWindow
         string hash;
         try
         {
-            (loaded, hash) = await Task.Run(async () =>
+            (loaded, hash) = await Task.Run(() =>
             {
-                var bytes = await File.ReadAllBytesAsync(doc.FilePath);
+                var bytes = TextFile.ReadShared(doc.FilePath);
                 return (TextFile.Decode(bytes, encoding), Convert.ToHexString(SHA1.HashData(bytes)));
             });
         }
@@ -738,7 +738,7 @@ public partial class MainWindow
     private readonly HashSet<EditorDocument> _checkAgain = [];
 
     /// <summary>Reads a file for the content check (tests hold it to change the file while it runs).</summary>
-    internal Func<string, byte[]> ReadForDiskCheck { get; set; } = File.ReadAllBytes;
+    internal Func<string, byte[]> ReadForDiskCheck { get; set; } = TextFile.ReadShared;
 
     internal async Task CheckDiskStateAsync(EditorDocument doc)
     {

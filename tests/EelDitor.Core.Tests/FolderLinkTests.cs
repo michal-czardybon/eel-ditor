@@ -45,7 +45,7 @@ public sealed class FolderLinkTests : IDisposable
         Assert.True(Junction(Path.Combine(project, "src", "loop"), project));
         Assert.True(Junction(Path.Combine(project, "out"), elsewhere));
 
-        var reading = Task.Run(() => SolutionReader.ReadProject(Path.Combine(project, "p.csproj")));
+        var reading = Task.Run(() => SolutionReader.Read(Path.Combine(project, "p.csproj")));
         Assert.True(await Task.WhenAny(reading, Task.Delay(10_000)) == reading, "reading the project did not end");
         var files = reading.Result.Files().Select(f => Path.GetFileName(f.Path!)).ToList();
         Assert.Contains("a.cs", files);

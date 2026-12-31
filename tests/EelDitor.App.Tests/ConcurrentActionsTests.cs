@@ -229,7 +229,8 @@ public class ConcurrentActionsTests
         var compare = w.CompareWithDiskAsync(b);
         w.RunCommand("file.close"); // closed before the file has been read
         var until = DateTime.UtcNow.AddSeconds(10);
-        while (!compare.IsCompleted && DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+        while (!(compare.IsCompleted && b.IsClosed) && DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+        Dispatcher.UIThread.RunJobs();
 
         Assert.Null(w.CurrentDiffView);
         Assert.Same(a, ((OpenFilesModel)w.DataContext!).Active);

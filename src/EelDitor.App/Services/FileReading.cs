@@ -16,7 +16,7 @@ internal static class FileReading
     /// <param name="wrap">The text is wrapped, so a CSV file is shown as a grid.</param>
     public static FileRead Read(string path, TextEncoding? encoding, bool wrap, long hexSizeLimit)
     {
-        var bytes = File.ReadAllBytes(path);
+        var bytes = TextFile.ReadShared(path);
         // A binary file is shown as its bytes: there is no text to decode.
         bool asBytes = encoding is null && bytes.LongLength <= hexSizeLimit && TextFile.LooksBinary(bytes);
         var loaded = asBytes

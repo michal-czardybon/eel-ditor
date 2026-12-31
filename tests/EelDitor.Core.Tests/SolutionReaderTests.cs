@@ -117,10 +117,9 @@ public class SolutionReaderTests
         var node = SolutionReader.Read(project);
         Assert.Equal("""
             Project App
-              Folder ..\Shared
-                File Common.cs
               Folder Views
                 File Main.cs
+              File Common.cs
               File Program.cs
 
             """.Replace("\r\n", "\n").Replace('\\', Path.DirectorySeparatorChar), Shape(node));
@@ -128,7 +127,7 @@ public class SolutionReaderTests
     }
 
     [Fact]
-    public void FilesOutsideTheProjectsFolder_KeepTheirSubfolders()
+    public void FilesOutsideTheProjectsFolder_KeepTheirSubfolders_WithoutTheWayThere()
     {
         string dir = NewDir();
         string project = Write(dir, "src/App/App.csproj", """
@@ -144,20 +143,224 @@ public class SolutionReaderTests
         Write(dir, "Common/Text/Lines/Breaks.cs");
         Write(dir, "Common/Io/Files.cs");
 
-        // Not "..\..\Common\Text\Lines" and its siblings side by side: one node for the way out, the tree below it.
+        // As Visual Studio: the folders under the "**", no "..\..\Common" (user's report).
         Assert.Equal("""
             Project App
-              Folder ..\..\Common
-                Folder Io
-                  File Files.cs
-                Folder Text
-                  Folder Lines
-                    File Breaks.cs
-                  File Words.cs
-                File Root.cs
+              Folder Io
+                File Files.cs
+              Folder Text
+                Folder Lines
+                  File Breaks.cs
+                File Words.cs
               File Program.cs
+              File Root.cs
 
             """.Replace("\r\n", "\n").Replace('\\', Path.DirectorySeparatorChar), Shape(SolutionReader.Read(project)));
+    }
+
+    [Fact]
+    public void ALinkedFile_StandsWhereItsLinkSays()
+    {
+        string dir = NewDir();
+        string project = Write(dir, "src/App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><Common>..\..\Common</Common></PropertyGroup>
+              <ItemGroup>
+                <Compile Include="..\..\Common\**\*.cs" Exclude="$(Common)\Io\**" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
+                <None Include="..\..\notes.md"><Link>Docs\about.md</Link></None>
+                <Content Include="$(Common)\Io\*.txt" LinkBase="Texts" />
+                <None Include="..\..\up.md" Link="..\..\Up\up.md" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write(dir, "Common/Root.cs");
+        Write(dir, "Common/Text/Words.cs");
+        Write(dir, "Common/Io/Files.cs");
+        Write(dir, "Common/Io/a.txt");
+        string notes = Write(dir, "notes.md");
+        Write(dir, "up.md");
+        Write(dir, "src/App/Docs/own.md");
+
+        var node = SolutionReader.Read(project);
+        Assert.Equal("""
+            Project App
+              Folder Docs
+                File about.md
+                File own.md
+              Folder Shared
+                Folder Text
+                  File Words.cs
+                File Root.cs
+              Folder Texts
+                File a.txt
+              Folder Up
+                File up.md
+
+            """.Replace("\r\n", "\n"), Shape(node));
+        Assert.Equal(notes, node.Files().Single(f => f.Name == "about.md").Path);
+        Assert.Equal(["own.md"], node.Files().Where(f => !f.Linked).Select(f => f.Name));
+    }
+
+    [Fact]
+    public void AProjectsFolders_AreAllShown_WhateverTheirNames()
+    {
+        // "packages", and "bin" below the project's own, were left out (user's report: not all files appear).
+        string dir = NewDir();
+        string project = Write(dir, "App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        Write(dir, "bin/Debug/App.dll");
+        Write(dir, "obj/App.json");
+        Write(dir, "packages/Package.cs");
+        Write(dir, "Tools/bin/run.cs");
+        Assert.Equal(["Package.cs", "run.cs"], SolutionReader.Read(project).Files().Select(f => f.Name));
+    }
+
+    [Fact]
+    public void AFolderWithAProjectTheSolutionDoesNotHave_StaysInTheProjectAroundIt()
+    {
+        string dir = NewDir();
+        Write(dir, "App/App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        Write(dir, "App/Tests/Tests.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        Write(dir, "App/Tests/Test.cs");
+        Write(dir, "App/Samples/Sample.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        Write(dir, "App/Samples/Sample.cs");
+        Write(dir, "App/Samples/obj/made.cs");
+        string sln = Write(dir, "All.slnx", """
+            <Solution>
+              <Project Path="App/App.csproj" />
+              <Project Path="App/Tests/Tests.csproj" />
+            </Solution>
+            """);
+        Assert.Equal("""
+            Solution All
+              Project App
+                Folder Samples
+                  File Sample.cs
+                  File Sample.csproj
+              Project Tests
+                File Test.cs
+
+            """.Replace("\r\n", "\n"), Shape(SolutionReader.Read(sln)));
+    }
+
+    [Fact]
+    public void RemoveAndTheDefaultItems_AreFollowedInTheirOrderAndByType()
+    {
+        string dir = NewDir();
+        string project = Write(dir, "App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><DefaultItemExcludes>$(DefaultItemExcludes);drafts\**</DefaultItemExcludes></PropertyGroup>
+              <ItemGroup>
+                <Compile Remove="Old\**" />
+                <EmbeddedResource Remove="Old\**" />
+                <None Remove="Old\**" />
+                <Compile Include="Old\Kept.cs" />
+                <Content Include="data.json" />
+                <None Remove="data.json" />
+                <Compile Remove="Only.txt" />
+                <Compile Remove="Net48.cs" Condition="'$(TargetFramework)' != 'net48'" />
+                <None Include="secret.txt" Visible="false" />
+              </ItemGroup>
+              <Target Name="AfterBuild"><ItemGroup><Built Include="..\**\*.*" /></ItemGroup></Target>
+            </Project>
+            """);
+        foreach (var file in new[] { "Old/Gone.cs", "Old/deep/Gone.txt", "Old/Kept.cs", "data.json", "Only.txt", "Net48.cs", "secret.txt", "drafts/d.md" })
+            Write(dir, file);
+        Assert.Equal(["Kept.cs", "data.json", "Net48.cs", "Only.txt"], SolutionReader.Read(project).Files().Select(f => f.Name));
+        File.WriteAllText(project, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><EnableDefaultItems>false</EnableDefaultItems></PropertyGroup>
+              <ItemGroup><Compile Include="O*\Kept.cs" /></ItemGroup>
+            </Project>
+            """);
+        Assert.Equal(["Kept.cs"], SolutionReader.Read(project).Files().Select(f => f.Name));
+    }
+
+    [Fact]
+    public void ImportedFiles_BringTheirItems_AndASharedProjectHasItsOwn()
+    {
+        string dir = NewDir();
+        Write(dir, "Directory.Build.props", """
+            <Project>
+              <PropertyGroup><Rules>$(MSBuildThisFileDirectory)rules\</Rules></PropertyGroup>
+              <ItemGroup><AdditionalFiles Include="$(Rules)style.json" Link="Properties\style.json" /></ItemGroup>
+            </Project>
+            """);
+        Write(dir, "rules/style.json");
+        const string shared = """<Import Project="..\Shared\Shared.projitems" Label="Shared" />""";
+        Write(dir, "App/App.csproj", $"""
+            <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+              <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+              {shared}
+              <ItemGroup>
+                <Compile Include="Main%281%29.cs" />
+                <None Include="$(SolutionDir)readme.txt" />
+                <None Include="$(Unknown)other.txt" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write(dir, "App/Main(1).cs");
+        Write(dir, "readme.txt");
+        Write(dir, "other.txt");
+        Write(dir, "Shared/Shared.shproj", """<Project><Import Project="Shared.projitems" Label="Shared" /></Project>""");
+        Write(dir, "Shared/Shared.projitems", """
+            <Project><ItemGroup><Compile Include="$(MSBuildThisFileDirectory)Code\Common.cs" /></ItemGroup></Project>
+            """);
+        Write(dir, "Shared/Code/Common.cs");
+        string sln = Write(dir, "All.slnx", """<Solution><Project Path="App/App.csproj" /><Project Path="Shared/Shared.shproj" /></Solution>""");
+        Assert.Equal("""
+            Solution All
+              Project App
+                Folder Properties
+                  File style.json
+                File Main(1).cs
+                File readme.txt
+              Project Shared
+                Folder Code
+                  File Common.cs
+                Folder Properties
+                  File style.json
+
+            """.Replace("\r\n", "\n"), Shape(SolutionReader.Read(sln)));
+        // Without the shared project in the solution its files are the project's.
+        File.WriteAllText(sln, """<Solution><Project Path="App/App.csproj" /></Solution>""");
+        Assert.Contains(SolutionReader.Read(sln).Files(), f => f.Name == "Common.cs");
+    }
+
+    [Fact]
+    public void ACppProject_IsShownByItsFilters()
+    {
+        string dir = NewDir();
+        string project = Write(dir, "build/vs/Game.vcxproj", """
+            <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+              <ItemGroup>
+                <ClCompile Include="..\..\src\main.cpp" />
+                <ClCompile Include="..\..\src\net\socket.cpp" />
+                <ClInclude Include="..\..\src\main.h" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write(dir, "build/vs/Game.vcxproj.filters", """
+            <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+              <ItemGroup>
+                <Filter Include="Source Files"><UniqueIdentifier>{1}</UniqueIdentifier></Filter>
+                <Filter Include="Source Files\Net"><UniqueIdentifier>{2}</UniqueIdentifier></Filter>
+              </ItemGroup>
+              <ItemGroup>
+                <ClCompile Include="..\..\src\main.cpp"><Filter>Source Files</Filter></ClCompile>
+                <ClCompile Include="..\..\src\net\socket.cpp"><Filter>Source Files\Net</Filter></ClCompile>
+              </ItemGroup>
+            </Project>
+            """);
+        foreach (var file in new[] { "src/main.cpp", "src/net/socket.cpp", "src/main.h" }) Write(dir, file);
+        Assert.Equal("""
+            Project Game
+              Folder Source Files
+                Folder Net
+                  File socket.cpp
+                File main.cpp
+              File main.h
+
+            """.Replace("\r\n", "\n"), Shape(SolutionReader.Read(project)));
     }
 
     [Fact]

@@ -392,6 +392,36 @@ public class SearchLookTests
     }
 
     [AvaloniaFact]
+    public void Tab_GoesFromFindToReplace_ThenToTheButtons()
+    {
+        // Found by a simulated user: Tab went from "Find" to "Replace all".
+        var w = Open();
+        New(w, "cat and cat");
+        w.RunCommand("search.replace");
+        Jobs();
+        var bar = w.GetVisualDescendants().OfType<FindBar>().Single();
+        var boxes = bar.GetVisualDescendants().OfType<TextBox>().Where(b => b.IsEffectivelyVisible).ToList();
+        boxes[0].Focus();
+        object? Focused(TopLevel top) => top.FocusManager!.GetFocusedElement();
+        Press(w, Key.Tab);
+        Assert.Same(boxes[1], Focused(w));
+        Press(w, Key.Tab);
+        Assert.Equal(Loc.T("Find.Replace"), (Focused(w) as Button)?.Content);
+        Press(w, Key.Tab);
+        Assert.Equal(Loc.T("Find.ReplaceAll"), (Focused(w) as Button)?.Content);
+
+        w.RunCommand("search.findInFiles");
+        Jobs();
+        var dlg = w.OwnedWindows.OfType<FindWindow>().Single();
+        dlg.GetVisualDescendants().OfType<TextBox>().ElementAt(1).Focus(); // "Replace with"
+        Press(dlg, Key.Tab);
+        Assert.Equal(dlg.Directory, (Focused(dlg) as TextBox)?.Text);
+        Press(dlg, Key.Tab);
+        Assert.Equal(Loc.T("Find.Browse"), (Focused(dlg) as Button)?.Content);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void TheChoicesOfTheFilesWindow_ExcludeOneAnother_AndGoByArrowKeys()
     {
         var w = Open();
@@ -399,7 +429,7 @@ public class SearchLookTests
         Jobs();
         var dlg = w.OwnedWindows.OfType<FindWindow>().Single();
         Assert.Equal(FilesScope.Folder, dlg.Scope);
-        foreach (var scope in Enum.GetValues<FilesScope>())
+        foreach (var scope in dlg.Scopes)
         {
             dlg.Scope = scope;
             Assert.Equal(scope, dlg.Scope);

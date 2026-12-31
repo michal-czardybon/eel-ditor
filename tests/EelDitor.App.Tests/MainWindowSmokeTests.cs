@@ -246,6 +246,7 @@ public class SessionAndViewTests
         Pump(1600); // open + the 1 s autosave
         Assert.Equal(2, ((EelDitor.App.Documents.OpenFilesModel)w1.DataContext!).Documents.Count(d => d.FilePath is not null));
         string sessionFile = Path.Combine(EelDitor.App.Services.SettingsStore.Directory, "session.json");
+        for (int i = 0; i < 50 && !File.Exists(sessionFile); i++) Pump(100); // a busy computer
         Assert.True(File.Exists(sessionFile), "session not saved: " + sessionFile);
         Assert.Contains("a.txt", File.ReadAllText(sessionFile));
         var w2 = new MainWindow(new AppSettings(), []);

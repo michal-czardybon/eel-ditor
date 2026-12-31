@@ -393,6 +393,12 @@ public sealed record FileSearchOptions(
 {
     /// <summary>Files left out and counted as skipped (confidential documents, ones that cannot be edited).</summary>
     public IReadOnlySet<string>? LeaveOut { get; init; }
+
+    /// <summary>
+    /// These files instead of those of the folder (a solution's or project's): the filters are applied to them, and the
+    /// exclusions to their paths from <see cref="Directory"/>. All of them are searched, hidden ones too: they are listed.
+    /// </summary>
+    public IReadOnlyList<string>? Files { get; init; }
 }
 
 /// <summary>
@@ -412,6 +418,17 @@ public static class FileSearch
         var include = Globs(options.Include);
         var exclude = options.Exclude.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(GlobToRegex).ToList();
+        if (options.Files is { } listed)
+        {
+            foreach (var f in listed)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (include.Count > 0 && !include.Any(r => r.IsMatch(Path.GetFileName(f)))) continue;
+                if (Path.GetRelativePath(options.Directory, f).Split(['\\', '/']).Any(part => exclude.Any(r => r.IsMatch(part)))) continue;
+                yield return f;
+            }
+            yield break;
+        }
         var pending = new Stack<string>();
         pending.Push(options.Directory);
         while (pending.Count > 0)

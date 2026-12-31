@@ -85,6 +85,9 @@ public partial class MainWindow
     {
         if (!CanEditMain || _markdown is not { } markdown || MarkdownCommands.TableAtCaret(Editor, markdown) is not { } caret)
             return false;
+        // CSV has no separator row, and its first row may be data as any other: all but the last one left can be deleted.
+        if (caret.Table.Syntax == TableSyntax.Csv)
+            return (SelectedCellBlock()?.Lines.Count ?? 1) < caret.Table.Rows.Count;
         return SelectedCellBlock() is { } block
             ? block.Lines.Any(line => line > caret.Table.FirstLine + 2)
             : caret.Row >= 2;

@@ -333,7 +333,11 @@ public sealed class MarkdownView : IDisposable
             _document.Remove(start, _editor.SelectionLength);
             _editor.Select(start, 0);
         }
-        if (ApplyPendingStyle(e.Text)) { e.Handled = true; EndLineBreakUndoGroup(); return; }
+        // A space does not end a style switched on: it goes on with the next word.
+        _pendingAfterSpace = _pendingOffset == _editor.CaretOffset && IsSpace(e.Text) ? [.. _pendingMarkers] : null;
+        var typedStyle = TypedStyleEnd(_typedStyle) is null ? null : _typedStyle;
+        _typedStyleAfter = null;
+        if (ApplyPendingStyle(e.Text) || ContinueTypedStyle(e.Text)) { e.Handled = true; EndLineBreakUndoGroup(); return; }
         // Enter inside a table row shown as text: a line break in the cell (<br>, as in the cell editor). A real one
         // split the row, and the table with it.
         if (e.Text is "\n" or "\r\n" or "\r" && LineBreakInRow() is { } br)
@@ -356,6 +360,7 @@ public sealed class MarkdownView : IDisposable
         if (!afterTypedMarker) MarkdownCommands.AdjustCaretForTyping(_editor, this, e.Text);
         MarkdownCommands.EnsureTypingShowsAsTyped(_editor, this, e.Text);
         _typedCheck = MarkdownCommands.TypingCheck(_editor, this, e.Text);
+        _typedStyleAfter = typedStyle; // the caret was moved for the text, not by the user
     }
 
     /// <summary>
@@ -407,6 +412,102 @@ public sealed class MarkdownView : IDisposable
         _pendingOffset = -1;
     }
 
+    // ---------------------------------------------------------------- a style being typed
+
+    /// <summary>
+    /// A style switched on for the text typed now. <b>Why:</b> its span ended silently at the first space, and Ctrl+B at the end of the
+    /// words typed took the bold off them instead of ending it: Ctrl+B, words, Ctrl+B is how it is typed in a word processor.
+    /// It lasts until the caret leaves its end, a new line, or the style is switched off; Backspace keeps it.
+    /// </summary>
+    private sealed class TypedStyle(TextAnchor start, List<string> markers)
+    {
+        /// <summary>Where its opening markers begin.</summary>
+        public TextAnchor Start { get; } = start;
+        public List<string> Markers { get; } = markers;
+        /// <summary>The text as it was when the caret moved last.</summary>
+        public AvaloniaEdit.Document.ITextSourceVersion? Version { get; set; }
+        public string Open => string.Concat(Markers);
+        public string Close => string.Concat(Enumerable.Reverse(Markers));
+    }
+
+    private TypedStyle? _typedStyle, _typedStyleAfter;
+
+    /// <summary>The style just switched off, while nothing else was done: the same key again goes on with it.</summary>
+    private (TypedStyle Style, int Caret, AvaloniaEdit.Document.ITextSourceVersion? Version)? _leftStyle;
+
+    /// <summary>The markers waiting for text when a space was typed first.</summary>
+    private List<string>? _pendingAfterSpace;
+
+    private static bool IsSpace(string typed) => typed.Length > 0 && typed.All(c => c is ' ' or '\u00A0');
+
+    /// <summary>The caret is at the end of the style being typed, or only spaces after it: where its closing markers begin.</summary>
+    private int? TypedStyleEnd(TypedStyle? style)
+    {
+        if (style is null || style.Start.IsDeleted || _editor.SelectionLength > 0) return null;
+        int caret = _editor.CaretOffset, start = style.Start.Offset;
+        var line = _document.GetLineByOffset(caret);
+        if (start < line.Offset || start >= caret) return null;
+        int first = start + style.Open.Length;
+        string text = _document.GetText(start, line.EndOffset - start);
+        if (!text.StartsWith(style.Open, StringComparison.Ordinal)) return null;
+        if (caret > first && string.CompareOrdinal(text, caret - start, style.Close, 0, style.Close.Length) == 0) return caret;
+        string before = text[..(caret - start)].TrimEnd(' ', '\u00A0');
+        int end = start + before.Length - style.Close.Length;
+        return end > first && before.EndsWith(style.Close, StringComparison.Ordinal) ? end : null;
+    }
+
+    /// <summary>
+    /// The key of a style while one is being typed: off (what follows is plain), or another one on or off for what follows.
+    /// False: no style is being typed, the key acts on the word at the caret.
+    /// </summary>
+    internal bool SwitchTypedStyle(string marker)
+    {
+        if (_leftStyle is { } left && left.Caret == _editor.CaretOffset && ReferenceEquals(left.Version, _document.Version)
+            && _pendingOffset < 0 && left.Style.Markers is [var only] && only == marker)
+        {
+            _leftStyle = null;
+            _typedMarkerEnd = -1;
+            _typedStyle = left.Style;
+            return true;
+        }
+        var style = _typedStyle;
+        if (TypedStyleEnd(style) is not { } end) return false;
+        // Out of the markers; the caret may already be after a space.
+        _editor.CaretOffset = Math.Max(_editor.CaretOffset, end + style!.Close.Length);
+        _typedStyle = null;
+        _typedMarkerEnd = _editor.CaretOffset; // the next text goes after the markers (see OnTextEntering)
+        _typedMarkerVersion = _document.Version;
+        _leftStyle = (style, _editor.CaretOffset, _document.Version);
+        var next = style.Markers.ToList();
+        if (!next.Remove(marker)) next.Add(marker);
+        _pendingMarkers.Clear();
+        _pendingMarkers.AddRange(next);
+        _pendingOffset = next.Count > 0 ? _editor.CaretOffset : -1;
+        return true;
+    }
+
+    /// <summary>A word typed after a space goes into the style being typed: "**one** " + "t" is "**one t**".</summary>
+    private bool ContinueTypedStyle(string typed)
+    {
+        var style = _typedStyle;
+        if (string.IsNullOrWhiteSpace(typed) || typed.Contains('\n') || TypedStyleEnd(style) is not { } end) return false;
+        int caret = _editor.CaretOffset, after = end + style!.Close.Length;
+        if (caret <= after) return false; // right at the end: the usual rules extend the style
+        var line = _document.GetLineByOffset(caret);
+        string text = _document.GetText(line);
+        string inside = _document.GetText(after, caret - after) + typed;
+        int from = end - line.Offset;
+        string candidate = text[..from] + inside + style.Close + text[(caret - line.Offset)..];
+        if (InlineStyleEdit.LineParser(candidate) is not { } r
+            || !r.Styles.Any(s => s.Start <= style.Start.Offset - line.Offset + style.Open.Length && s.End >= from + inside.Length))
+            return false;
+        _document.Replace(end, caret - end, inside + style.Close);
+        _editor.CaretOffset = end + inside.Length;
+        _typedStyle = style;
+        style.Version = _document.Version;
+        return true;
+    }
+
     private bool ApplyPendingStyle(string typed)
     {
         if (_pendingOffset < 0) return false;
@@ -426,6 +527,9 @@ public sealed class MarkdownView : IDisposable
             return false;
         _document.Insert(at, open + typed + close);
         _editor.CaretOffset = at + open.Length + typed.Length;
+        var start = _document.CreateAnchor(at);
+        start.MovementType = AnchorMovementType.BeforeInsertion;
+        _typedStyle = new TypedStyle(start, markers) { Version = _document.Version };
         return true;
     }
 
@@ -436,6 +540,12 @@ public sealed class MarkdownView : IDisposable
     private void OnCaretPositionChanged(object? sender, EventArgs e)
     {
         if (_pendingOffset >= 0 && _editor.CaretOffset != _pendingOffset) ClearPendingStyle();
+        if (_typedStyle is { } style)
+        {
+            // Moved, not carried along by a change of the text, and away from the end of what is being typed.
+            if (!ReferenceEquals(style.Version, _document.Version)) style.Version = _document.Version;
+            else if (TypedStyleEnd(style) is null) _typedStyle = null;
+        }
         UpdateGridCaret();
         if (_snapPosted) return;
         _snapPosted = true;
@@ -482,6 +592,18 @@ public sealed class MarkdownView : IDisposable
         bool marker = MarkdownCommands.IsMarkerText(e.Text);
         _typedMarkerEnd = marker ? _editor.CaretOffset : -1;
         _typedMarkerVersion = marker ? _document.Version : null;
+        if (_typedStyleAfter is { } style)
+        {
+            _typedStyleAfter = null;
+            _typedStyle = style;
+            style.Version = _document.Version;
+        }
+        if (_pendingAfterSpace is { } waiting)
+        {
+            _pendingAfterSpace = null;
+            _pendingMarkers.AddRange(waiting);
+            _pendingOffset = _editor.CaretOffset;
+        }
     }
 
     /// <summary>Directory that relative image paths and links are resolved against (the file's folder).</summary>

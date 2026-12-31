@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
@@ -12,11 +13,11 @@ using EelDitor.Core.Files;
 namespace EelDitor.App.Views;
 
 /// <summary>A node of the solution tree, with whether its file is open (and active) in the editor.</summary>
-public sealed class SolutionItem(SolutionNode node, IReadOnlyList<SolutionItem> children) : INotifyPropertyChanged
+public sealed class SolutionItem(SolutionNode node) : INotifyPropertyChanged
 {
-    public SolutionNode Node { get; } = node;
+    public SolutionNode Node { get; private set; } = node;
     public string Name => Node.Name;
-    public IReadOnlyList<SolutionItem> Children { get; } = children;
+    public ObservableCollection<SolutionItem> Children { get; } = [];
 
     /// <summary>The folder within the project, shown after the name in a filtered list.</summary>
     public string? Location { get; init; }
@@ -37,7 +38,32 @@ public sealed class SolutionItem(SolutionNode node, IReadOnlyList<SolutionItem> 
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public static SolutionItem From(SolutionNode node) => new(node, node.Children.Select(From).ToList());
+    public static SolutionItem From(SolutionNode node)
+    {
+        var item = new SolutionItem(node);
+        foreach (var child in node.Children) item.Children.Add(From(child));
+        return item;
+    }
+
+    /// <summary>Makes this the item of a newer reading. What is still there stays the same item, so folders stay unfolded. Whether anything changed.</summary>
+    public bool Update(SolutionNode node)
+    {
+        Node = node;
+        bool changed = false;
+        static (SolutionNodeKind, string, string?) Key(SolutionNode n) => (n.Kind, n.Name, n.Path);
+        var wanted = node.Children.Select(Key).ToHashSet();
+        for (int i = Children.Count - 1; i >= 0; i--)
+            if (!wanted.Contains(Key(Children[i].Node))) { Children.RemoveAt(i); changed = true; }
+        for (int i = 0; i < node.Children.Count; i++)
+        {
+            var child = node.Children[i];
+            // Both are in the same order, so what is not here is new.
+            if (i < Children.Count && Key(Children[i].Node) == Key(child)) changed |= Children[i].Update(child);
+            else { Children.Insert(i, From(child)); changed = true; }
+        }
+        while (Children.Count > node.Children.Count) { Children.RemoveAt(Children.Count - 1); changed = true; }
+        return changed;
+    }
 
     public IEnumerable<SolutionItem> All() => Children.SelectMany(c => c.All()).Prepend(this);
 }
@@ -54,6 +80,7 @@ public sealed class SolutionPanel : DockPanel
     private readonly TextBlock _message = new() { FontSize = 12, Margin = new Thickness(8, 6), TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private SolutionItem? _root;
     private List<SolutionItem> _files = [];
+    private HashSet<string> _paths = new(FolderFiles.PathComparer);
     private HashSet<string> _open = new(FolderFiles.PathComparer);
     private string? _active;
 
@@ -111,6 +138,20 @@ public sealed class SolutionPanel : DockPanel
             OpenRequested?.Invoke(path);
     }
 
+    /// <summary>The project the active file is in, else the one chosen in the tree; or null.</summary>
+    internal SolutionNode? CurrentProject()
+    {
+        if (_root is null) return null;
+        if (_root.Node.Kind == SolutionNodeKind.Project) return _root.Node; // the window of one project
+        var projects = _root.All().Where(i => i.Node.Kind == SolutionNodeKind.Project).ToList();
+        bool Has(SolutionItem project, Func<SolutionItem, bool> item) => project.All().Any(item);
+        var chosen = _tree.SelectedItem as SolutionItem;
+        var ofActive = _active is null ? [] : projects.Where(p => Has(p, i => FolderFiles.PathComparer.Equals(i.Node.Path, _active))).ToList();
+        // A file linked into several projects: the one it is chosen in.
+        return (ofActive.FirstOrDefault(p => chosen is not null && Has(p, i => ReferenceEquals(i, chosen))) ?? ofActive.FirstOrDefault()
+            ?? projects.FirstOrDefault(p => chosen is not null && Has(p, i => ReferenceEquals(i.Node, chosen.Node))))?.Node;
+    }
+
     internal void RequestOpen(SolutionItem item) => Open(item);
 
     internal TreeView Tree => _tree;
@@ -119,6 +160,7 @@ public sealed class SolutionPanel : DockPanel
 
     public void ShowLoading(string name)
     {
+        if (_root is not null) return; // read again: the tree stays as it is meanwhile
         _message.Text = Loc.T("Solution.Loading", name);
         _message.IsVisible = true;
     }
@@ -133,11 +175,19 @@ public sealed class SolutionPanel : DockPanel
     public void Show(SolutionNode root)
     {
         _message.IsVisible = false;
-        _root = SolutionItem.From(root);
+        if (_root is not null && _root.Node.Kind == root.Kind && _root.Node.Path == root.Path)
+        {
+            if (!_root.Update(root)) return;
+        }
+        else _root = SolutionItem.From(root);
         _files = _root.All().Where(i => i.IsFile).ToList();
+        _paths = _root.All().Select(i => i.Node.Path).OfType<string>().ToHashSet(FolderFiles.PathComparer);
         foreach (var item in _root.All()) Mark(item);
         ApplyFilter();
     }
+
+    /// <summary>Whether the tree has this file or project.</summary>
+    internal bool Has(string path) => _paths.Contains(path);
 
     /// <summary>Marks the open files, the active one too.</summary>
     public void SetOpenFiles(IEnumerable<string> open, string? active)
@@ -161,14 +211,22 @@ public sealed class SolutionPanel : DockPanel
         string text = _filter.Text?.Trim() ?? "";
         if (text.Length == 0)
         {
-            _tree.ItemsSource = new[] { _root };
+            if (_tree.ItemsSource is not SolutionItem[] shown || !ReferenceEquals(shown[0], _root)) _tree.ItemsSource = new[] { _root };
             return;
         }
-        string? baseDir = _root.Node.Path is { } p ? _root.Node.Kind == SolutionNodeKind.Folder ? p : System.IO.Path.GetDirectoryName(p) : null;
+        // Where in the tree, not where on the disk: a linked file's way there is "..\..".
+        var places = new Dictionary<SolutionItem, string>();
+        void Place(SolutionItem parent, string place)
+        {
+            foreach (var child in parent.Children)
+                if (child.IsFile) places[child] = place;
+                else Place(child, place.Length == 0 ? child.Name : place + System.IO.Path.DirectorySeparatorChar + child.Name);
+        }
+        Place(_root, "");
         _tree.ItemsSource = _files.Where(f => f.Name.Contains(text, StringComparison.OrdinalIgnoreCase))
             .Select(f =>
             {
-                var item = new SolutionItem(f.Node, []) { Location = baseDir is not null ? System.IO.Path.GetRelativePath(baseDir, System.IO.Path.GetDirectoryName(f.Node.Path!)!) : null };
+                var item = new SolutionItem(f.Node) { Location = places.GetValueOrDefault(f) };
                 item.IsOpen = f.IsOpen;
                 item.IsActive = f.IsActive;
                 return item;
@@ -182,7 +240,7 @@ public sealed class SolutionPanel : DockPanel
             SolutionNodeKind.Solution => ("◆", "IconVioletBrush"),
             SolutionNodeKind.Project => ("▣", "IconBlueBrush"),
             SolutionNodeKind.SolutionFolder or SolutionNodeKind.Folder => ("▤", "IconAmberBrush"),
-            _ => ("·", "DimTextBrush"),
+            _ => (item.Node.Linked ? "↗" : "·", "DimTextBrush"), // as Visual Studio's arrow on a linked file
         };
         var icon = new TextBlock { Text = glyph, Width = 16, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center }
             .Res(TextBlock.ForegroundProperty, brush);
@@ -201,7 +259,7 @@ public sealed class SolutionPanel : DockPanel
         row.AttachedToVisualTree += (_, _) =>
             selection = row.FindAncestorOfType<TreeViewItem>()?.GetObservable(TreeViewItem.IsSelectedProperty).Subscribe(new Avalonia.Reactive.AnonymousObserver<bool>(on => row.Classes.Set("selectedRow", on)));
         row.DetachedFromVisualTree += (_, _) => selection?.Dispose();
-        if (item.Location is { Length: > 0 } location && location != ".")
+        if (item.Location is { Length: > 0 } location)
             row.Children.Add(new TextBlock { Text = location, FontSize = 11, VerticalAlignment = VerticalAlignment.Center }.Res(TextBlock.ForegroundProperty, "DimTextBrush"));
         if (item.Node.Path is { } path) ToolTip.SetTip(row, path);
         return row;

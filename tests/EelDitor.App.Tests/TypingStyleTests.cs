@@ -35,6 +35,42 @@ public class TypingStyleTests
     public void TypingAfterStyledText(string text, int caret, string typed, string expected) =>
         Assert.Equal(expected, Type(text, caret, typed));
 
+    /// <summary>B, I: the key of bold, of italic; &lt;: Backspace; L: the caret left and right again; the rest is typed.</summary>
+    [AvaloniaTheory]
+    [InlineData("a Bbb ccB dd", "a **bb cc** dd")]            // a space does not end it, the key does
+    [InlineData("BbbB.", "**bb**.")]                          // nor does it take the bold off what was typed
+    [InlineData("a B b", "a  **b**")]                         // a space first
+    [InlineData("Bbb B cc", "**bb**  cc")]                    // switched off after a space
+    [InlineData("Bbx<bB.", "**bb**.")]                        // a typing mistake
+    [InlineData("Bbb x< ccB.", "**bb  cc**.")]
+    [InlineData("Bbb Icc dI eB f", "**bb** ***cc d*** **e** f")] // another style for a part
+    [InlineData("BbbBBcB.", "**bbc**.")]                      // off and on again
+    [InlineData("BbbLcc", "**bbcc**")]
+    [InlineData("BbbLB", "bb")]                               // the caret was moved: the key acts on the word, as before
+    [InlineData("Bbb\ncc", "**bb**\ncc")]
+    public void AStyleSwitchedOn_IsTypedUntilItIsSwitchedOff(string keys, string expected)
+    {
+        var (editor, view) = Edit("");
+        foreach (char k in keys)
+        {
+            if (k == 'B') MarkdownCommands.ToggleStyle(editor, view, "**", MdStyle.Bold);
+            else if (k == 'I') MarkdownCommands.ToggleStyle(editor, view, "*", MdStyle.Italic);
+            else if (k == '<')
+            {
+                if (!MarkdownCommands.HandleDelete(editor, view, backwards: true)) AvaloniaEdit.EditingCommands.Backspace.Execute(null, editor.TextArea);
+            }
+            else if (k == 'L') { editor.CaretOffset--; editor.CaretOffset++; }
+            else editor.TextArea.PerformTextInput(k.ToString());
+        }
+        string typed = editor.Document.Text.Replace("\r\n", "\n");
+        Assert.Equal(expected, typed);
+        for (int i = 0; editor.CanUndo && i < 100; i++) editor.Undo();
+        Assert.Equal("", editor.Document.Text);
+        for (int i = 0; editor.CanRedo && i < 100; i++) editor.Redo();
+        Assert.Equal(expected, editor.Document.Text.Replace("\r\n", "\n"));
+        view.Dispose();
+    }
+
     [AvaloniaTheory]
     [InlineData("a **bold** b", 6, "a **bo**\n**ld** b")]        // the style is closed and opened again
     [InlineData("a **bo ld** b", 7, "a **bo**\n**ld** b")]       // the space at the break is dropped

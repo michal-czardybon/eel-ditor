@@ -124,6 +124,7 @@ public static class MarkdownCommands
     /// <summary>No selection: inside a styled span its markers are removed; on a word the word is styled.</summary>
     private static int ToggleAtCaret(TextEditor editor, MarkdownView view, string marker, MdStyle style)
     {
+        if (view.SwitchTypedStyle(marker)) return 0;
         var doc = editor.Document;
         int caret = editor.CaretOffset;
         var line = doc.GetLineByOffset(caret);

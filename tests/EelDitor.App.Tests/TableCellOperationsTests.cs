@@ -21,11 +21,11 @@ namespace EelDitor.App.Tests;
 /// </summary>
 public class TableCellOperationsTests
 {
-    private static (MainWindow W, EditorDocument Doc) Open(string source, bool wrap)
+    private static (MainWindow W, EditorDocument Doc) Open(string source, bool wrap, string name = "t.md")
     {
         string dir = TestDirs.New();
         Directory.CreateDirectory(dir);
-        string path = Path.Combine(dir, "t.md");
+        string path = Path.Combine(dir, name);
         File.WriteAllText(path, source);
         SettingsStore.UseDirectory(TestDirs.New());
         var w = new MainWindow(new AppSettings { WordWrap = wrap, WindowWidth = 900 }, [path]);
@@ -519,6 +519,57 @@ public class TableCellOperationsTests
         Run(w, "edit.undo");
         Assert.Equal(source, doc.Document.Text);
         Assert.Equal([3, 4], grid.CellBlock!.Value.Lines);
+    }
+
+    [AvaloniaFact] // found by a simulated user
+    public void TheLastRowOfACsvFile_IsNotMovedPastTheEndOfTheFile()
+    {
+        var (w, doc) = Open("a,b\n1,2\n3,4\n", wrap: true, name: "a.csv");
+        w.Editor.CaretOffset = doc.Document.GetLineByNumber(3).Offset;
+        Run(w, "edit.moveDown");
+        Assert.Equal("a,b\n1,2\n3,4\n", doc.Document.Text);
+        Run(w, "edit.moveUp");
+        Assert.Equal("a,b\n3,4\n1,2\n", doc.Document.Text);
+        Run(w, "edit.moveDown");
+        Assert.Equal("a,b\n1,2\n3,4\n", doc.Document.Text);
+    }
+
+    [AvaloniaFact]
+    public void SymbolsHaveFontsOfTheirOwn_WhateverWasDrawnBefore()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var fallbacks = SymbolText.Fonts().FontFallbacks!;
+        foreach (int symbol in new[] { 0x2714, 0x2705, 0x260E, 0x2605, 0x1F600 })
+            Assert.Equal("Segoe UI Emoji", fallbacks.First(f => f.UnicodeRange.IsInRange(symbol)).FontFamily.Name);
+        Assert.DoesNotContain(fallbacks, f => f.UnicodeRange.IsInRange('a') || f.UnicodeRange.IsInRange(0x4E00));
+    }
+
+    [AvaloniaTheory] // found by clicking through the app: "Delete row" was off on the first data row of a CSV file
+    [InlineData(1, "1,2\n3,4\n")]
+    [InlineData(2, "a,b\n3,4\n")]
+    [InlineData(3, "a,b\n1,2\n")]
+    public void EveryRowOfACsvFileCanBeDeleted_ButTheLastOneLeft(int line, string expected)
+    {
+        var (w, doc) = Open("a,b\n1,2\n3,4\n", wrap: true, name: "a.csv");
+        w.Editor.CaretOffset = doc.Document.GetLineByNumber(line).Offset;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(w.CommandCanExecute("md.table.delRow"));
+        Run(w, "md.table.delRow");
+        Assert.Equal(expected, doc.Document.Text);
+        Run(w, "edit.undo");
+        Assert.Equal("a,b\n1,2\n3,4\n", doc.Document.Text);
+
+        var grid = View(w).GridSelection;
+        grid.Select(new(1, 0, 0), new(2, 1, 0));
+        Assert.True(w.CommandCanExecute("md.table.delRow"));
+        Run(w, "md.table.delRow");
+        Assert.Equal("3,4\n", doc.Document.Text);
+        w.Editor.CaretOffset = 0;
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(w.CommandCanExecute("md.table.delRow")); // the file is the table: not deleted as a whole
+        Run(w, "edit.undo");
+        grid.Select(new(1, 0, 0), new(3, 1, 0));
+        Assert.False(w.CommandCanExecute("md.table.delRow"));
     }
 
     [AvaloniaFact]

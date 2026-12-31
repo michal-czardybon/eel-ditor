@@ -30,6 +30,23 @@ internal static class SymbolText
     }
 
     /// <summary>
+    /// Symbols and emoji come from the same fonts, whatever was drawn before. <b>Why:</b> for a character the text font lacks Avalonia takes the
+    /// first font it has loaded that has it. "Show all characters" draws ␍ and ␊ from Segoe UI Symbol, and from then on every
+    /// ✔ ✅ ☎ was black instead of coloured and made its line taller, until the program was started again.
+    /// </summary>
+    public static Avalonia.Media.FontManagerOptions Fonts() => OperatingSystem.IsWindows()
+        ? new()
+        {
+            // The second for what the first has not, such as ★.
+            FontFallbacks = [.. new[] { "Segoe UI Emoji", "Segoe UI Symbol" }.Select(name => new Avalonia.Media.FontFallback
+            {
+                FontFamily = new Avalonia.Media.FontFamily(name),
+                UnicodeRange = Avalonia.Media.UnicodeRange.Parse("U+2190-2BFF,U+1F000-1FAFF"),
+            })],
+        }
+        : new();
+
+    /// <summary>
     /// Loads the normal weight of the fonts that draw symbols and emoji before anything is drawn. Avalonia keeps the
     /// glyph typefaces it made and, asked for normal weight later, takes the nearest one it already has: when the first
     /// emoji of the session was bold (a bold line in raw mode, a header), every later emoji was drawn from that
