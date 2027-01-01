@@ -102,6 +102,15 @@ public sealed class AppSettings
     public List<string> ReplaceHistory { get; set; } = [];
     /// <summary>Where the last repository was cloned to (the folder its folder was made in).</summary>
     public string CloneDirectory { get; set; } = "";
+
+    /// <summary>The options last chosen for a comparison of folders (whitespace: of files too).</summary>
+    public bool CompareSkipIgnored { get; set; } = true;
+    public bool CompareSkipBinary { get; set; }
+    public bool CompareIgnoreWhitespace { get; set; }
+
+    /// <summary>The last compared pairs, the newest first, two paths with a line end between them.</summary>
+    public List<string> RecentFilePairs { get; set; } = [];
+    public List<string> RecentFolderPairs { get; set; } = [];
     public string FindInFilesDirectory { get; set; } = "";
     public string FindInFilesFilter { get; set; } = "*.*";
     public string FindInFilesExclude { get; set; } = "bin;obj;.git;node_modules;.vs";

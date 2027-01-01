@@ -50,7 +50,8 @@ public partial class MainWindow : Window
         _waitMode = SingleInstance.IsWaitStart(args);
         _newWindow = args.Contains(SingleInstance.NewWindowSwitch) || _waitMode;
         _gitWindow = SingleInstance.IsGitStart(args);
-        _remembersNothing = _gitWindow || Directory.Exists(RequestedSolution(args));
+        _compareStart = CompareStart.Of(args);
+        _remembersNothing = _gitWindow || _compareStart is not null || Directory.Exists(RequestedSolution(args));
         EelDitor.App.Editor.WidgetGenerator.Scale = settings.ImageScale;
         InitializeComponent();
         StartupTrace.Mark("  xaml loaded");
@@ -87,6 +88,7 @@ public partial class MainWindow : Window
         SetupSidebar();
         if (RequestedSolution(args) is { } solution) SetupSolutionMode(solution);
         if (_gitWindow && (_launchedGitRoot = RequestedGitRoot(args)) is { } repository) ShowFilesTree(repository);
+        if (_compareStart is { Folders: true }) SetupFolderComparison();
         SetupExtraWindow();
         SetupPreview();
         SetupEditorContextMenu();
@@ -160,9 +162,9 @@ public partial class MainWindow : Window
             BringToFront();
             // The files the user is opening come first; the session's other files are read while they are edited.
             if (!_remembersNothing) await RestoreSessionAsync(() => OpenLaunchTargetsAsync(args), LaunchFiles(args));
-            else await OpenLaunchTargetsAsync(args);
+            else if (_compareStart is null) await OpenLaunchTargetsAsync(args);
             if (_waitMode) StartWaiting(args);
-            if (_launchedGitRoot is null && _solutionPath is null && _files.Documents.Count == 0) NewDocument();
+            if (_launchedGitRoot is null && _solutionPath is null && _compareStart is null && _files.Documents.Count == 0) NewDocument();
             if (_files.Documents.Count == 0) Editor.IsReadOnly = true;
             if (_launchedGitRoot is null) Editor.Focus();
             _sessionRestored = true;
@@ -171,6 +173,7 @@ public partial class MainWindow : Window
             FileReading.ForgetAhead();
             if (GreetsNewUsers) WelcomeOnce();
             ScheduleSessionSave();
+            if (_compareStart is { } compared) BeginComparisonAsync(compared).Watch();
         };
         _files.GroupsRebuilt += (_, _) => { ScheduleSessionSave(); UpdateGitPanel(); UpdateNavigationButtons(); };
     }
@@ -493,6 +496,7 @@ public partial class MainWindow : Window
         // for a comparison of no document (SetActiveDocumentAside) does not come back: another one is chosen.
         _documentBeforeDiff = null;
         if (_diffView is not null) CloseDiff();
+        if (doc is not null) HideCompareNote();
         if (_active is not null)
         {
             _active.CaretOffset = Editor.CaretOffset;
@@ -1109,7 +1113,8 @@ public partial class MainWindow : Window
         string name = _active is null ? "" : (_active.FilePath ?? _active.FileName);
         // A window for a folder, a solution or a repository names it instead of the file (which the header above the text
         // names): the windows of the program are told apart.
-        Title = WindowTarget is { } target ? TargetTitle(target)
+        Title = CompareTitle is { } compared ? compared
+            : WindowTarget is { } target ? TargetTitle(target)
             : _active is null ? AppInfo.Name : $"{AppInfo.Name} — {(_active.IsDirty ? "● " : "")}{name}";
         UpdateDocumentHeader();
     }

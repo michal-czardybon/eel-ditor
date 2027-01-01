@@ -7,6 +7,7 @@
 #define SourceExe "..\publish\win-x64\" + AppExe
 #define GitMenuClsid "{{97A08EF1-70ED-467C-A525-681927453C90}"
 #define FolderMenuClsid "{{3D5A6F0E-8C21-4B7E-9F14-2B6EC0D751A8}"
+#define CompareMenuClsid "{{5E0C7B92-1F4D-4A63-B83A-71D90E62F51C}"
 #define FileVersion GetFileVersion(SourceExe)
 #if FileVersion == ""
   #error Publish the application first (publish\win-x64\EelDitor.exe is missing).
@@ -68,6 +69,10 @@ polish.OpenGitVerb=Otwórz w Eel-ditor (Git)
 english.OpenGitVerb=Open in Eel-ditor (Git)
 polish.OpenFolderVerb=Otwórz w Eel-ditor
 english.OpenFolderVerb=Open in Eel-ditor
+polish.CompareVerb=Porównaj w Eel-ditor
+english.CompareVerb=Compare in Eel-ditor
+polish.CompareWithVerb=Porównaj w Eel-ditor z…
+english.CompareWithVerb=Compare in Eel-ditor with…
 polish.TaskSolutions=Otwieraj solucje i projekty Visual Studio w Eel-ditor (przeglądanie, bez budowania)
 english.TaskSolutions=Open Visual Studio solutions and projects in Eel-ditor (browsing, no building)
 polish.OpenSolutionVerb=Otwórz w Eel-ditor (solucja)
@@ -122,6 +127,20 @@ Root: HKA; Subkey: "Software\Classes\Directory\shell\EelDitorGit"; ValueType: st
 Root: HKA; Subkey: "Software\Classes\Directory\shell\EelDitorGit"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Single"; Tasks: contextmenu
 Root: HKA; Subkey: "Software\Classes\Directory\shell\EelDitorGit"; ValueType: string; ValueName: "CommandStateHandler"; ValueData: "{#GitMenuClsid}"; Tasks: contextmenu
 Root: HKA; Subkey: "Software\Classes\Directory\shell\EelDitorGit\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""--git=%1\."""; Tasks: contextmenu
+
+; Two selected folders or files, or one folder with another: the menu extension is the whole command, as a registry command
+; starts once for each selected item.
+Root: HKA; Subkey: "Software\Classes\CLSID\{#CompareMenuClsid}"; ValueType: string; ValueName: ""; ValueData: "Eel-ditor compare menu"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\CLSID\{#CompareMenuClsid}"; ValueType: string; ValueName: "TitleOne"; ValueData: "{cm:CompareWithVerb}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\CLSID\{#CompareMenuClsid}"; ValueType: string; ValueName: "TitleTwo"; ValueData: "{cm:CompareVerb}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\CLSID\{#CompareMenuClsid}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "{app}\{#GitMenuDll}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\CLSID\{#CompareMenuClsid}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\EelDitorCompare"; ValueType: string; ValueName: ""; ValueData: "{cm:CompareVerb}"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\EelDitorCompare"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\EelDitorCompare"; ValueType: string; ValueName: "ExplorerCommandHandler"; ValueData: "{#CompareMenuClsid}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\*\shell\EelDitorCompare"; ValueType: string; ValueName: ""; ValueData: "{cm:CompareVerb}"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\*\shell\EelDitorCompare"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\*\shell\EelDitorCompare"; ValueType: string; ValueName: "ExplorerCommandHandler"; ValueData: "{#CompareMenuClsid}"; Tasks: contextmenu
 
 ; "Open with" list: the application and the text formats it supports.
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "{#AppName}"; Flags: uninsdeletekey; Tasks: openwith

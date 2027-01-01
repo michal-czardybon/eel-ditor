@@ -264,4 +264,18 @@ public class DiffTests
         Assert.Equal(DiffKind.Deleted, block.Kind);
         Assert.Equal((2, 2), (block.OldStart, block.OldCount));  // "b", "" — not "", "b"
     }
+
+    /// <summary>Was: the first blank line of a new file matched the empty text and cut its one change in two.</summary>
+    [Theory]
+    [InlineData("a\n\nb\n\nc\n", false)]
+    [InlineData("a\r\n\r\nb\r\n", true)]
+    [InlineData("\na\n", false)]
+    public void LineDiff_AgainstAnEmptyText_IsOneChange(string text, bool ignoreWhitespace)
+    {
+        int lines = EelDitor.Core.Diff.LineDiff.SplitLines(text).Length - 1;
+        var added = Assert.Single(EelDitor.Core.Diff.LineDiff.Compute("", text, ignoreWhitespace).Blocks);
+        Assert.Equal((0, lines), (added.OldCount, added.NewCount));
+        var removed = Assert.Single(EelDitor.Core.Diff.LineDiff.Compute(text, "", ignoreWhitespace).Blocks);
+        Assert.Equal((lines, 0), (removed.OldCount, removed.NewCount));
+    }
 }

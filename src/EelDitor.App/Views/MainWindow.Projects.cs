@@ -25,7 +25,7 @@ public partial class MainWindow
     private string? _treePath;
 
     /// <summary>The tab that lists the files: the tree in the window of a solution, a folder or a repository, the open files otherwise.</summary>
-    private TabItem FilesListTab => _solutionPanel is null ? FilesTab : SolutionTab;
+    private TabItem FilesListTab => _solutionPanel is null && _comparePanel is null ? FilesTab : SolutionTab;
 
     /// <summary>The solution or project of a start's arguments (<c>--solution=path</c>), or null.</summary>
     internal static string? RequestedSolution(IEnumerable<string> args)
@@ -69,6 +69,7 @@ public partial class MainWindow
     {
         var panel = _solutionPanel = new SolutionPanel();
         panel.OpenRequested += file => OpenFileByUserAsync(file).Watch();
+        panel.CompareRequested += folder => CompareFoldersDialogAsync(folder).Watch();
         SolutionHost.Child = panel;
         SolutionTab.IsVisible = true;
         FilesTab.IsVisible = false;

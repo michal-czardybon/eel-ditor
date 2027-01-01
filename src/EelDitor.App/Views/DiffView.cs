@@ -34,6 +34,8 @@ public sealed partial class DiffView : Grid
     private readonly TextBlock _leftTitle = new() { FontSize = 12, Margin = new Thickness(8, 3), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _rightTitle = new() { FontSize = 12, Margin = new Thickness(8, 3), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _summary = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0) };
+    private readonly TextBlock _leftUnsaved = UnsavedMark(), _rightUnsaved = UnsavedMark();
+    private bool _ignoreWhitespace;
     private readonly DispatcherTimer _recompute;
     private readonly EelRegistryOptions _registry;
     private readonly SyntaxColouring? _leftTm, _rightTm;
@@ -48,8 +50,9 @@ public sealed partial class DiffView : Grid
 
     public DiffView(string leftTitle, TextDocument leftDocument, bool leftEditable,
         string rightTitle, TextDocument rightDocument, bool rightEditable,
-        EditorPalette palette, FontFamily font, double fontSize, string? extension, ThemeName theme)
+        EditorPalette palette, FontFamily font, double fontSize, string? extension, ThemeName theme, bool ignoreWhitespace = false)
     {
+        _ignoreWhitespace = ignoreWhitespace;
         RowDefinitions = new RowDefinitions("Auto,*");
         ColumnDefinitions = new ColumnDefinitions("*,4,*");
         Palette = palette;
@@ -84,7 +87,7 @@ public sealed partial class DiffView : Grid
         }
         ApplyPalette(palette, theme);
 
-        _diff = LineDiff.Compute(leftDocument.Text, rightDocument.Text);
+        _diff = LineDiff.Compute(leftDocument.Text, rightDocument.Text, ignoreWhitespace);
         _left.TextArea.TextView.BackgroundRenderers.Add(new DiffRenderer(this, isLeft: true));
         _right.TextArea.TextView.BackgroundRenderers.Add(new DiffRenderer(this, isLeft: false));
         _scrollMarks =
@@ -121,6 +124,11 @@ public sealed partial class DiffView : Grid
         {
             DockPanel.SetDock(button, Dock.Right);
             header.Children.Insert(header == rightHeader ? 1 : 0, button);
+        }
+        foreach (var (mark, header) in new[] { (_leftUnsaved, leftHeader), (_rightUnsaved, rightHeader) })
+        {
+            DockPanel.SetDock(mark, Dock.Left);
+            header.Children.Insert(0, mark);
         }
         leftHeader.Children.Add(_leftTitle);
         SetupStaging();
@@ -175,6 +183,70 @@ public sealed partial class DiffView : Grid
     public static TextDocument ReadOnlyDocument(string text) => new(text) { UndoStack = { SizeLimit = 0 } };
 
     public event Action? CloseRequested;
+
+    private static TextBlock UnsavedMark() =>
+        new() { Text = "●", FontSize = 12, Margin = new Thickness(8, 3, 0, 3), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+
+    /// <summary>"●" before the name of a side with unsaved changes (when both sides are files being edited).</summary>
+    internal void ShowUnsaved(bool left, bool right)
+    {
+        _leftUnsaved.IsVisible = left;
+        _rightUnsaved.IsVisible = right;
+    }
+
+    internal (bool Left, bool Right) UnsavedShown => (_leftUnsaved.IsVisible, _rightUnsaved.IsVisible);
+
+    /// <summary>The keyboard is (or was last) in the left side; the word view stands for the right one.</summary>
+    internal bool LeftActive => !_wordMode && _leftActive;
+
+    /// <summary>
+    /// Lines that differ only in spaces and tabs count as the same. Never where changes are staged: a part chosen there must
+    /// be all that differs.
+    /// </summary>
+    internal bool IgnoreWhitespace
+    {
+        get => _ignoreWhitespace;
+        set
+        {
+            if (_ignoreWhitespace == value) return;
+            _ignoreWhitespace = value;
+            if (!_closed) RecomputeNow();
+        }
+    }
+
+    /// <summary>
+    /// Two files chosen by the user are being compared: with the same lines but other line endings the summary says so, not
+    /// "identical". (With git it would be said of every file checked out with other line endings.)
+    /// </summary>
+    internal bool TellsLineEndings
+    {
+        get => _tellsLineEndings;
+        set { _tellsLineEndings = value; UpdateSummary(); }
+    }
+
+    private bool _tellsLineEndings;
+
+    /// <summary>What the summary says when no line is marked as changed.</summary>
+    private string IdenticalText()
+    {
+        if (!_ignoreWhitespace && !_tellsLineEndings) return Loc.T("Diff.Identical");
+        string left = _left.Document.Text, right = _right.Document.Text;
+        return left == right ? Loc.T("Diff.Identical")
+            : _ignoreWhitespace && !LineDiff.SplitLines(left).AsSpan().SequenceEqual(LineDiff.SplitLines(right)) ? Loc.T("Diff.OnlyWhitespace")
+            : _tellsLineEndings ? Loc.T("Diff.OnlyLineEndings") : Loc.T("Diff.Identical");
+    }
+
+    /// <summary>Goes to the last change, also when the comparison is only about to be shown (Shift+F7 from the next file).</summary>
+    internal void GoToLastChange()
+    {
+        _opensAtLast = true;
+        if (_closed || !HasChanges) return;
+        if (!_wordMode) { GoToBlock(_diff.Blocks[^1]); return; }
+        _words.CaretOffset = _words.Document.TextLength;
+        if (!GoToChange(-1)) GoToChange(1);
+    }
+
+    private bool _opensAtLast;
 
     /// <summary>Scroll both sides together (aligned through the diff); on by default.</summary>
     public bool SyncScroll
@@ -435,8 +507,8 @@ public sealed partial class DiffView : Grid
         if (_closed) return;
         int version = ++_computeVersion;
         string left = _left.Document.Text, right = _right.Document.Text;
-        bool words = _wordMode;
-        var (diff, wordDiff) = await Task.Run(() => (LineDiff.Compute(left, right), words ? WordDiff.Compute(left, right) : null));
+        bool words = _wordMode, ignore = _ignoreWhitespace;
+        var (diff, wordDiff) = await Task.Run(() => (LineDiff.Compute(left, right, ignore), words ? WordDiff.Compute(left, right) : null));
         if (_closed || version != _computeVersion) return;
         _diff = diff;
         if (wordDiff is not null && _wordMode) ShowWords(wordDiff);
@@ -449,7 +521,7 @@ public sealed partial class DiffView : Grid
     {
         _recompute.Stop();
         _computeVersion++;
-        _diff = LineDiff.Compute(_left.Document.Text, _right.Document.Text);
+        _diff = LineDiff.Compute(_left.Document.Text, _right.Document.Text, _ignoreWhitespace);
         if (_wordMode) ComputeWords();
         InvalidateBlocks();
         UpdateSummary();
@@ -490,11 +562,11 @@ public sealed partial class DiffView : Grid
         if (_wordMode && _wordDiff is { } w)
         {
             _summary.Text = w.Spans.Count > 0 ? Loc.T("Diff.WordSummary", w.Changes.Count, w.DeletedWords, w.InsertedWords)
-                : _diff.Identical ? Loc.T("Diff.Identical") : Loc.T("Diff.LayoutOnly");
+                : _diff.Identical ? IdenticalText() : Loc.T("Diff.LayoutOnly");
             return;
         }
         _summary.Text = _diff.Identical
-            ? Loc.T("Diff.Identical")
+            ? IdenticalText()
             : Loc.T("Diff.Summary", _diff.Blocks.Count,
                 _diff.Blocks.Sum(b => b.NewCount), _diff.Blocks.Sum(b => b.OldCount));
     }
@@ -574,7 +646,8 @@ public sealed partial class DiffView : Grid
     /// </summary>
     private void GoToFirstChange()
     {
-        if (_closed || !HasCurrentChange) GoToChange(1);
+        if (_opensAtLast) GoToLastChange();
+        else if (_closed || !HasCurrentChange) GoToChange(1);
         else if (_wordMode) _words.Focus();
         else GoToBlock(_diff.Blocks[CurrentBlock]);
     }

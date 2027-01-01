@@ -2,9 +2,14 @@
 
 ## 1.6.2
 
+- **NEW:** Compare → **Compare folders…**: two folders with their subfolders, in a window of their own. A tree shows which files differ, are on one side only or are identical; the chosen file is compared beside it, and F7 goes on to the next file. Files ignored by git and binary files can be skipped. The dialog shows which folder is newer and can swap the two.
+- **NEW:** Compare → **Compare files…**: any two files, both editable. Binary files are compared too: identical, or from which byte they differ.
+- **NEW:** In Windows Explorer, select two folders or two files and choose "Compare in Eel-ditor"; for one folder, "Compare in Eel-ditor with…". On the command line: `--compare`.
+- **NEW:** Compare → **Ignore spaces and tabs**.
 - **NEW:** Ctrl+Shift+F in the window of a solution can search the entire solution or the current project.
 - **NEW:** The tree of a solution, folder or repository follows the files on the disk: new, renamed and deleted ones are seen when you come back to the window. It was read only at the start.
 - **NEW:** The status bar of a CSV file shows its number of columns and rows.
+- **CHANGED:** In "Diff vs another file…" the other file can be edited and saved too; it was read-only.
 - **CHANGED:** In a solution, a file from outside its project stands where Visual Studio shows it, with an arrow; there are no more folders named "..\\..".
 - **CHANGED:** Ctrl+B (Ctrl+I…) with nothing to style, then text, then Ctrl+B again works as in a word processor: the style goes on over spaces until it is switched off.
 - **IMPROVED:** The program starts faster, and the first file is there with the window, no longer a moment after it.
@@ -12,6 +17,8 @@
 - **IMPROVED:** Going back to a file that is already open shows it at once, large tables too.
 - **IMPROVED:** Large Markdown tables and CSV files open faster, and the window stands still much shorter while they do.
 - **IMPROVED:** Scrolling is lighter, by the wheel, the scrollbar and the arrows.
+- **FIXED:** Ctrl+S in a comparison of two files saved the file on the right also when the left one was being edited.
+- **FIXED:** A new or a deleted file with blank lines counted as two changes in a comparison.
 - **FIXED:** Files missing from the tree of a solution: those in folders named "packages" or "bin" below the project's own, in projects the solution does not have, from shared projects and Directory.Build.props, and those named with properties such as $(SolutionDir). C++ projects are shown by their filters.
 - **FIXED:** A file that another program is writing (a log) or holds for a moment (a virus scanner) could not be opened.
 - **FIXED:** The status bar said "Markdown: formatted" for a CSV file. It says "CSV: table" or "CSV: plain text" now.

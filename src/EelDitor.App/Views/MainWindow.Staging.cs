@@ -12,6 +12,7 @@ public partial class MainWindow
 
     private void StartPartialStaging(DiffView view, DiffStaging staging)
     {
+        view.IgnoreWhitespace = false;
         view.Staging = staging;
         view.PartRequested += () => TakePartAsync(view).Watch();
     }

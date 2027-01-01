@@ -87,6 +87,26 @@ public sealed class SolutionPanel : DockPanel
     /// <summary>A file (or a project's file) to open.</summary>
     public event Action<string>? OpenRequested;
 
+    /// <summary>A folder to compare with another one.</summary>
+    public event Action<string>? CompareRequested;
+
+    /// <summary>The folder on the disk of a folder in the tree; null for what is none (a file, a folder of a solution).</summary>
+    internal string? FolderOf(SolutionItem item)
+    {
+        string? Find(SolutionItem at, string? folder)
+        {
+            folder = at.Node.Kind switch
+            {
+                SolutionNodeKind.Project => System.IO.Path.GetDirectoryName(at.Node.Path),
+                SolutionNodeKind.Folder => at.Node.Path ?? (folder is null ? null : System.IO.Path.Combine(folder, at.Name)),
+                _ => null,
+            };
+            if (ReferenceEquals(at, item)) return at.Node.Kind == SolutionNodeKind.Folder && Directory.Exists(folder) ? folder : null;
+            return at.Children.Select(c => Find(c, folder)).FirstOrDefault(f => f is not null);
+        }
+        return _root is null ? null : Find(_root, null);
+    }
+
     public SolutionPanel()
     {
         ScrollViewer.SetHorizontalScrollBarVisibility(_tree, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
@@ -108,6 +128,14 @@ public sealed class SolutionPanel : DockPanel
         {
             if (e.Source is Visual v && ItemAt(v) is { } item) Open(item);
         });
+        _tree.ContextRequested += (_, e) =>
+        {
+            if (e.Source is not Visual v || ItemAt(v) is not { } item || FolderOf(item) is not { } folder) return;
+            var compare = new MenuItem { Header = Loc.T("Panel.CompareFolder") };
+            compare.Click += (_, _) => CompareRequested?.Invoke(folder);
+            new ContextMenu { Items = { compare } }.Open(_tree);
+            e.Handled = true;
+        };
         _tree.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter && _tree.SelectedItem is SolutionItem item) { Open(item); e.Handled = true; }

@@ -57,10 +57,10 @@ public partial class MainWindow
     private DiffLinePanel? _diffLinePanel;
 
     /// <summary>
-    /// A comparison's left side read from a file (Compare with disk, with a file not open): Refresh reads it again.
+    /// A comparison's left side read from a file (Compare with disk): Refresh reads it again.
     /// Open documents need nothing: the comparison follows their edits as they are made.
     /// </summary>
-    private (string Path, EditorDocument? DecodeAs)? _diffLeftFile;
+    private (string Path, EditorDocument DecodeAs)? _diffLeftFile;
 
     /// <summary>
     /// F5 while comparing (WinMerge's Refresh): what the comparison was made of is read again (the file on disk, the
@@ -76,25 +76,32 @@ public partial class MainWindow
             try { bytes = await File.ReadAllBytesAsync(source.Path); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { SetStatusMessage(ex.Message); return; }
             if (!ReferenceEquals(view, _diffView)) return;
-            await view.RefreshSnapshotsAsync(source.DecodeAs is { } doc ? DecodeFor(doc, bytes) : TextFile.Decode(bytes).Text, null);
+            await view.RefreshSnapshotsAsync(DecodeFor(source.DecodeAs, bytes), null);
         }
+        // Two files: taken from the disk as when the window is come back to.
+        else if (view.TellsLineEndings)
+            foreach (var side in new[] { view.LeftEditor, view.RightEditor })
+                if (DocumentOf(side.Document) is { FilePath: not null } file) await CheckDiskStateAsync(file);
         if (!ReferenceEquals(view, _diffView)) return;
         await view.RecomputeNowAsync();
         SetStatusMessage(Loc.T("Diff.Refreshed"));
     }
 
-    /// <summary>F7 / Shift+F7: the next or previous change; at the last or first one the status bar says so.</summary>
+    /// <summary>
+    /// F7 / Shift+F7: the next or previous change; at the last or first one the status bar says so, in a comparison of folders
+    /// it goes on to the next (previous) file.
+    /// </summary>
     private void GoToDiffChange(int direction)
     {
-        if (_diffView is not { } view) return;
-        if (!view.GoToChange(direction)) SetStatusMessage(Loc.T(direction > 0 ? "Diff.NoNextChange" : "Diff.NoPreviousChange"));
+        if (_diffView?.GoToChange(direction) == true || GoToComparedFile(direction)) return;
+        if (_diffView is not null || _comparePanel is not null) SetStatusMessage(Loc.T(direction > 0 ? "Diff.NoNextChange" : "Diff.NoPreviousChange"));
     }
 
     /// <summary>Opens a comparison with a read-only left side (HEAD, disk version, commit).</summary>
     internal void OpenDiff(string leftTitle, string leftText, string rightTitle, TextDocument right, bool rightEditable, string? path, bool onDisk = false) =>
         OpenDiff(leftTitle, DiffView.ReadOnlyDocument(leftText), false, rightTitle, right, rightEditable, path, onDisk);
 
-    internal void OpenDiff(string leftTitle, TextDocument left, bool leftEditable, string rightTitle, TextDocument right, bool rightEditable, string? path, bool onDisk = false)
+    internal void OpenDiff(string leftTitle, TextDocument left, bool leftEditable, string rightTitle, TextDocument right, bool rightEditable, string? path, bool onDisk = false, bool ignoreWhitespace = false)
     {
         // Bytes are not compared as text.
         if (path is not null && _files.FindByPath(path) is { IsHex: true }) { SetStatusMessage(Loc.T("Hex.NoCompare")); return; }
@@ -105,7 +112,7 @@ public partial class MainWindow
         if (_findBar?.IsVisible == true) CloseFindBar();
         var view = new DiffView(leftTitle, left, leftEditable, rightTitle, right, rightEditable, Palette, Editor.FontFamily, Editor.FontSize,
             path is null ? null : Path.GetExtension(path),
-            Palette == EelDitor.App.Editor.EditorPalette.Light ? ThemeName.LightPlus : ThemeName.DarkPlus);
+            Palette == EelDitor.App.Editor.EditorPalette.Light ? ThemeName.LightPlus : ThemeName.DarkPlus, ignoreWhitespace);
         view.CloseRequested += CloseDiff;
         _diffBrowsingSince = null;
         view.Browsed += NoteDiffBrowsing;
@@ -130,6 +137,8 @@ public partial class MainWindow
         _diskComparison = onDisk;
         if (onDisk) UpdateInfoBar();    // no "Compare" button while in the comparison
         view.CurrentLineChanged += RefreshToolbarStates;
+        HideCompareNote();
+        ShowUnsavedSides();
         UpdateDocumentHeader();
         SetAsideSelection();
         Editor.IsVisible = false;
@@ -308,22 +317,7 @@ public partial class MainWindow
         if (_active is null) return;
         var result = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = Loc.T("Menu.Compare.WithFile"), AllowMultiple = false });
         if (result.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
-        // A file that is already open is compared live, so changes can be copied into it too.
-        if (_files.FindByPath(path) is { } open && !ReferenceEquals(open, _active))
-        {
-            OpenDiff(path, open.Document, true, _active.FilePath ?? _active.FileName, _active.Document, true, _active.FilePath ?? path);
-            return;
-        }
-        string text = TextFile.Decode(await File.ReadAllBytesAsync(path)).Text;
-        OpenDiff(path, text, _active.FilePath ?? _active.FileName, _active.Document, true, _active.FilePath ?? path);
-        if (_diffView is not null) _diffLeftFile = (path, null);
-    }
-
-    private Task CompareDocumentsAsync(EditorDocument left, EditorDocument right)
-    {
-        Activate(right);
-        OpenDiff(left.FilePath ?? left.FileName, left.Document, true, right.FilePath ?? right.FileName, right.Document, true, right.FilePath);
-        return Task.CompletedTask;
+        await CompareFilesAsync(path, _active);
     }
 
     // ---------------------------------------------------------------- history

@@ -43,6 +43,7 @@ public partial class MainWindow
         // A document opened for a look and then edited is the user's: it is listed (and backed up, saved in the session).
         if (e.PropertyName is nameof(EditorDocument.IsDirty) && sender is EditorDocument { Temporary: true, IsDirty: true } edited)
             KeepDocument(edited);
+        if (e.PropertyName is nameof(EditorDocument.IsDirty)) ShowUnsavedSides();
         if (!ReferenceEquals(sender, _active)) return;
         if (e.PropertyName is nameof(EditorDocument.IsDirty) or nameof(EditorDocument.Title)) UpdateTitle();
         if (e.PropertyName is nameof(EditorDocument.DiskState) or nameof(EditorDocument.EolMixed)) UpdateInfoBar();
@@ -106,7 +107,7 @@ public partial class MainWindow
             _temporaryReleasePosted = false;
             foreach (var doc in _files.Documents.Where(d => d.Temporary).ToList())
             {
-                if (doc.IsDirty || doc.IsClosed || ReferenceEquals(doc, _active) || ReferenceEquals(doc, _documentBeforeDiff)
+                if (doc.IsDirty || doc.IsClosed || _beingCompared.Contains(doc) || ReferenceEquals(doc, _active) || ReferenceEquals(doc, _documentBeforeDiff)
                     || ReferenceEquals(doc, _secondaryDocument)
                     || _diffView is { } diff && (diff.LeftEditor.Document == doc.Document || diff.RightEditor.Document == doc.Document))
                     continue;
@@ -460,6 +461,7 @@ public partial class MainWindow
         if (ReferenceEquals(doc, _active)) { UpdateStatus(); UpdateInfoBar(); UpdateTitle(); RefreshCommandStates(); }
         SetStatusMessage(Loc.T("Status.Saved", doc.FileName));
         RequestGitRefresh(doc);
+        CompareSavedFileAsync(doc.FilePath).Watch();
         return true;
     }
 
@@ -684,7 +686,7 @@ public partial class MainWindow
             Close(); // the waiting program goes on (other unsaved documents are asked about)
             return;
         }
-        if (_files.Documents.Count == 0) NewDocument();
+        if (_files.Documents.Count == 0 && _comparePanel is null) NewDocument();
         if (doc.Document.TextLength > LargeDocumentChars) Dispatcher.UIThread.Post(GiveMemoryBack, DispatcherPriority.Background);
     }
 

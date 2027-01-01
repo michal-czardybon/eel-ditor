@@ -51,6 +51,14 @@ internal static class SingleInstance
     internal static bool IsSolutionStart(IEnumerable<string> args) => args.Any(a => a.StartsWith(SolutionArgumentPrefix, StringComparison.Ordinal));
 
     /// <summary>
+    /// A window of its own that compares two files or two folders: <c>--compare left right</c>. With one path, or with
+    /// <see cref="AskSwitch"/> (Explorer's command), it first asks what to compare and how. It neither hands over nor takes files.
+    /// </summary>
+    internal const string CompareSwitch = "--compare";
+
+    internal const string AskSwitch = "--ask";
+
+    /// <summary>
     /// A window of its own for a program that waits for the editor (git's <c>core.editor</c>): the process ends when its
     /// files are closed. It neither hands over nor takes files, and keeps no session and no backups.
     /// </summary>
@@ -60,11 +68,11 @@ internal static class SingleInstance
 
     /// <summary>
     /// Whether this start is the window later starts hand their files to (and so hands its own files over when one
-    /// runs already): not a <c>--new-window</c>, <c>--wait</c>, solution, folder or git window. A <c>--new-window</c> window listened
+    /// runs already): not a <c>--new-window</c>, <c>--wait</c>, solution, folder, git or comparison window. A <c>--new-window</c> window listened
     /// on the same pipe as the main one and took some of the files meant for it.
     /// </summary>
     internal static bool TakesFilesFromOtherStarts(IEnumerable<string> args) =>
-        !args.Contains(NewWindowSwitch) && !IsWaitStart(args) && !IsSolutionStart(args) && !IsGitStart(args);
+        !args.Contains(NewWindowSwitch) && !IsWaitStart(args) && !IsSolutionStart(args) && !IsGitStart(args) && !args.Contains(CompareSwitch);
 
     /// <summary>A start with only a folder is a start of the folder's window (<c>--solution=folder</c>).</summary>
     internal static string[] FolderAsItsWindow(string[] args) =>

@@ -368,12 +368,14 @@ public partial class MainWindow
         Add("file.checkout", "Menu.File.Checkout", () => SvnCheckoutAsync().Watch(), null, tooltipKey: "Menu.File.CheckoutTip");
         Add("file.init", "Menu.File.Init", () => InitRepositoryAsync().Watch(), null, tooltipKey: "Menu.File.InitTip");
         Add("file.openSolution", "Menu.File.OpenSolution", () => OpenSolutionDialogAsync().Watch(), null, tooltipKey: "Menu.File.OpenSolutionTip");
+        Add("diff.files", "Menu.Compare.Files", () => CompareFilesDialogAsync().Watch(), null, tooltipKey: "Menu.Compare.FilesTip");
+        Add("diff.folders", "Menu.Compare.Folders", () => CompareFoldersDialogAsync().Watch(), null, tooltipKey: "Menu.Compare.FoldersTip");
         // Before "file.reload": the first command that can run takes F5, and while comparing it is this one.
-        Add("diff.refresh", "Menu.Compare.Refresh", () => RefreshDiffAsync().Watch(), ["F5"], () => _diffView is not null, tooltipKey: "Menu.Compare.RefreshTip");
+        Add("diff.refresh", "Menu.Compare.Refresh", () => { RefreshDiffAsync().Watch(); CompareFoldersAgain(); }, ["F5"], () => _diffView is not null || _comparePanel is not null, tooltipKey: "Menu.Compare.RefreshTip");
         Add("file.reload", "Menu.File.Reload", () => { if (_active is not null) ReloadAsync(_active, null).Watch(); }, ["F5"],
             () => _active is { FilePath: not null, DiskState: not DiskState.Deleted });
-        Add("file.save", "Menu.File.Save", () => { _cellEditCheckpoint?.Invoke(); if (_active is not null) SaveAsync(_active).Watch(); }, ["Ctrl+S"], () => _active is not null);
-        Add("file.saveAs", "Menu.File.SaveAs", () => { if (_active is not null) SaveAsync(_active, saveAs: true).Watch(); }, ["F12", "Ctrl+Alt+S"]);
+        Add("file.save", "Menu.File.Save", () => { _cellEditCheckpoint?.Invoke(); if (DocumentToSave is { } doc) SaveAsync(doc).Watch(); }, ["Ctrl+S"], () => DocumentToSave is not null);
+        Add("file.saveAs", "Menu.File.SaveAs", () => { if (DocumentToSave is { } doc) SaveAsync(doc, saveAs: true).Watch(); }, ["F12", "Ctrl+Alt+S"]);
         Add("file.saveAll", "Menu.File.SaveAll", () => { _cellEditCheckpoint?.Invoke(); SaveAllAsync().Watch(); }, ["Ctrl+Shift+S"], () => _files.Documents.Any(doc => doc.IsDirty));
         Add("file.close", "Menu.File.Close", () => { if (_active is not null) CloseByUser(_active); else CloseDiff(); }, ["Ctrl+W", "Ctrl+F4"],
             () => _active is not null || _diffView is not null);
@@ -524,6 +526,8 @@ public partial class MainWindow
         Add("wrap.splitSentences", "Wrap.SplitSentences", () => { if (_active is not null) WrapLongLines(_active, Core.Text.WrapMode.Sentences); }, null, () => CanEditMain);
         Add("wrap.reflow", "Wrap.Reflow", ReflowParagraphs, ["Alt+Q"], () => _active is not null && !Editor.IsReadOnly, tooltipKey: "Wrap.ReflowTip");
         // In the word view too: there the change at the caret goes back (only it, not its whole line).
+        Add("diff.whitespace", "Diff.IgnoreWhitespace", ToggleIgnoreWhitespace, null,
+            () => _diffView is { Staging: DiffStaging.None }, isChecked: () => _diffView?.IgnoreWhitespace == true, tooltipKey: "Diff.IgnoreWhitespaceTip");
         Add("diff.revert", "Diff.RevertChange", () => _diffView?.RevertCurrentChange(), null,
             () => _diffView is { RightEditable: true, HasCurrentChange: true }, tooltipKey: "Diff.RevertChangeTip");
         // Whole-file operations work in the word view too; single blocks only in the side-by-side one.
@@ -534,8 +538,8 @@ public partial class MainWindow
             () => _diffView is { Staging: DiffStaging.Stage, CanTakePart: true }, tooltipKey: "Diff.StageTip");
         Add("git.unstagePart", "Menu.Compare.UnstagePart", () => _diffView?.RequestPart(), ["Ctrl+Shift+Enter"],
             () => _diffView is { Staging: DiffStaging.Unstage, CanTakePart: true }, tooltipKey: "Diff.UnstageTip");
-        Add("diff.next", "Menu.Compare.NextChange", () => GoToDiffChange(1), ["F7", "Alt+Down"], () => _diffView?.HasChanges == true);
-        Add("diff.prev", "Menu.Compare.PrevChange", () => GoToDiffChange(-1), ["Shift+F7", "Alt+Up"], () => _diffView?.HasChanges == true);
+        Add("diff.next", "Menu.Compare.NextChange", () => GoToDiffChange(1), ["F7", "Alt+Down"], () => _diffView?.HasChanges == true || _comparePanel is not null);
+        Add("diff.prev", "Menu.Compare.PrevChange", () => GoToDiffChange(-1), ["Shift+F7", "Alt+Up"], () => _diffView?.HasChanges == true || _comparePanel is not null);
         Add("diff.copyRight", "Menu.Compare.CopyRight", () => { if (_diffView is { WordMode: true } words) words.RevertCurrentChange(); else _diffView?.CopyBlock(toRight: true); },
             ["Alt+Right"], () => _diffView is { RightEditable: true, HasCurrentChange: true });
         Add("diff.copyLeft", "Menu.Compare.CopyLeft", () => _diffView?.CopyBlock(toRight: false), ["Alt+Left"],
@@ -804,8 +808,9 @@ public partial class MainWindow
             Item("md.table.split"), Item("md.table.format"), Sep(), Item("csv.header"), Item("csv.nextRow"), Item("csv.repair")));
 
         MainMenu.Items.Add(Sub("Menu.Compare",
+            Item("diff.files"), Item("diff.folders"), Sep(),
             Item("diff.head"), Item("diff.disk"), Item("diff.file"), Sep(),
-            Item("diff.next"), Item("diff.prev"), Item("diff.words"), Item("diff.refresh"), Sep(),
+            Item("diff.next"), Item("diff.prev"), Item("diff.words"), Item("diff.whitespace"), Item("diff.refresh"), Sep(),
             Item("diff.copyRight"), Item("diff.copyLeft"), Item("diff.copyAllRight"), Item("diff.copyAllLeft"), Sep(),
             Item("git.stagePart"), Item("git.unstagePart"), Sep(),
             Item("diff.close"), Sep(),
@@ -1119,6 +1124,7 @@ public partial class MainWindow
             menu.Items.Add(M("Panel.OpenFolder", () => RevealInFileManager(group.Directory, isDirectory: true), group.Directory.Length > 0));
             menu.Items.Add(M("Panel.CopyFolderPath", () => CopyToClipboardAsync(group.Directory).Watch(), group.Directory.Length > 0));
             menu.Items.Add(M("Menu.File.Console", () => OpenConsole(group.Directory), group.Directory.Length > 0));
+            menu.Items.Add(M("Panel.CompareFolder", () => CompareFoldersDialogAsync(group.Directory).Watch(), group.Directory.Length > 0));
             menu.Items.Add(M("Panel.FindInFolder", () => ShowFilesDialog(FilesScope.Folder, directory: group.Directory), group.Directory.Length > 0));
             if (group.Directory.Length > 0 && Repositories.FindRoot(group.Directory) is { } root)
                 menu.Items.Add(M("Git.FolderLog", () => ShowLog(root, RepositoryComparer.Equals(root, group.Directory) ? null : GitService.RelativePath(root, group.Directory))));

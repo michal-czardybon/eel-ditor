@@ -36,12 +36,45 @@ public class InstallerScriptTests
         Assert.Contains(lines, l => l.Contains("\"CommandStateHandler\"") && l.Contains($"{{#{clsid}}}"));
         Assert.Contains(script, l => l.Contains($@"CLSID\{{#{clsid}}}\InprocServer32") && l.Contains("{#GitMenuDll}"));
 
-        // The same class in the script and in the extension.
+        AssertSameClass(script, clsid, nativeClass);
+    }
+
+    /// <summary>The same class in the script and in the extension.</summary>
+    private static void AssertSameClass(string[] script, string clsid, string nativeClass)
+    {
         string defined = script.Single(l => l.StartsWith($"#define {clsid} ")).Split('"')[1].Trim('{', '}');
         string source = File.ReadAllLines(Path.Combine(Path.GetDirectoryName(Script())!, "windows", "GitContextMenu.cpp")).Single(l => l.Contains($"CLSID {nativeClass} ="));
         var parts = System.Text.RegularExpressions.Regex.Matches(source, "0x([0-9a-f]+)").Select(m => Convert.ToUInt32(m.Groups[1].Value, 16)).ToArray();
         Assert.Equal(new Guid(defined), new Guid(parts[0], (ushort)parts[1], (ushort)parts[2], (byte)parts[3], (byte)parts[4],
             (byte)parts[5], (byte)parts[6], (byte)parts[7], (byte)parts[8], (byte)parts[9], (byte)parts[10]));
+    }
+
+    /// <summary>
+    /// Comparing two selected folders (or files): the extension is the command, for folders and for files, with its texts in
+    /// the registry. The key it reads them from is its own class.
+    /// </summary>
+    [Fact]
+    public void Script_AddsTheCompareCommand_OfFoldersAndFiles()
+    {
+        string[] script = File.ReadAllLines(Script());
+        foreach (string of in new[] { "Directory", "*" })
+        {
+            string[] lines = script.Where(l => l.Contains($@"Classes\{of}\shell\EelDitorCompare""")).ToArray();
+            Assert.All(lines, l => Assert.EndsWith("Tasks: contextmenu", l));
+            Assert.Contains(lines, l => l.Contains("\"ExplorerCommandHandler\"") && l.Contains("{#CompareMenuClsid}"));
+            Assert.Contains(lines, l => l.Contains("\"MultiSelectModel\"") && l.Contains("\"Player\""));
+            Assert.Contains(lines, l => l.Contains("uninsdeletekey"));
+        }
+        Assert.Contains(script, l => l.Contains(@"CLSID\{#CompareMenuClsid}\InprocServer32") && l.Contains("{#GitMenuDll}"));
+        AssertSameClass(script, "CompareMenuClsid", "CompareMenuClass");
+        string guid = script.Single(l => l.StartsWith("#define CompareMenuClsid ")).Split('"')[1].Trim('{', '}');
+        string native = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Script())!, "windows", "GitContextMenu.cpp"));
+        Assert.Contains($@"CLSID\\{{{guid}}}", native);
+        foreach (string name in new[] { "TitleOne", "TitleTwo" })
+        {
+            Assert.Contains(script, l => l.Contains($"ValueName: \"{name}\""));
+            Assert.Contains($"L\"{name}\"", native);
+        }
     }
 
     /// <summary>

@@ -24,7 +24,7 @@ public class NavigationExplorer
     private static readonly string[] Excluded =
     [
         "file.open", "file.openFolder", "file.openSolution", "file.saveAs", "file.saveAll", "file.exit", "file.exportPdf", "file.exportHtml", "file.print", "file.reveal",
-        "file.console", "file.new", "diff.file", "settings.open", "help.about", "git.log", "git.repoLog", "git.fileRepoLog", "md.image",
+        "file.console", "file.new", "diff.file", "diff.files", "diff.folders", "settings.open", "help.about", "git.log", "git.repoLog", "git.fileRepoLog", "md.image",
     ];
 
     private static async Task Git(string dir, params string[] args)

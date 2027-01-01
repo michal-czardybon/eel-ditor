@@ -108,7 +108,11 @@ public static class LineDiff
         var oldLines = SplitLines(oldText);
         var newLines = SplitLines(newText);
         var differ = new Differ();
-        var lineBlocks = ignoreWhitespace
+        // Against an empty text (a new or a deleted file) all is one change: its one empty line is the end of the other
+        // text, not the first blank line in it, which would cut the change in two.
+        var lineBlocks = oldText.Length == 0 && newLines.Length > 1 && newLines[^1].Length == 0 ? [new ItemBlock(0, 0, 0, newLines.Length - 1)]
+            : newText.Length == 0 && oldLines.Length > 1 && oldLines[^1].Length == 0 ? [new ItemBlock(0, oldLines.Length - 1, 0, 0)]
+            : ignoreWhitespace
             ? SharedItemsDiff.Compute(oldLines.Select(Squeeze).ToArray(), newLines.Select(Squeeze).ToArray())
             : SharedItemsDiff.Compute(oldLines, newLines);
 
@@ -156,6 +160,10 @@ public static class LineDiff
     }
 
     public static string[] SplitLines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+
+    /// <summary>The same lines when spaces and tabs are left out: what <see cref="Compute"/> then finds no difference in.</summary>
+    public static bool SameButWhitespace(string[] oldLines, string[] newLines) =>
+        oldLines.Length == newLines.Length && oldLines.Zip(newLines).All(p => p.First == p.Second || Squeeze(p.First) == Squeeze(p.Second));
 
     private static string Squeeze(string s) => string.Concat(s.Where(c => !char.IsWhiteSpace(c)));
 

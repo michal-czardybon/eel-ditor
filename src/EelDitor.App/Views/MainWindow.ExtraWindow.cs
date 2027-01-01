@@ -8,7 +8,7 @@ using EelDitor.Core.Files;
 namespace EelDitor.App.Views;
 
 /// <summary>
-/// A window beside the main one (a folder, a solution, a project, a repository, <c>--new-window</c>, <c>--wait</c>) says what it
+/// A window beside the main one (a folder, a solution, a project, a repository, a comparison, <c>--new-window</c>, <c>--wait</c>) says what it
 /// is: its folder or solution in the title instead of the file, and a coloured badge ("Folder mode (Git)") by the window's buttons.
 /// The main window has neither.
 /// </summary>
@@ -54,7 +54,8 @@ public partial class MainWindow
 
     private void SetupExtraWindow()
     {
-        _modeKey = _gitWindow ? RepositoryModeKey
+        _modeKey = _compareStart is { } compared ? compared.Folders ? "Mode.CompareFolders" : "Mode.CompareFiles"
+            : _gitWindow ? RepositoryModeKey
             : _solutionPath is { } path ? Directory.Exists(path) ? "Mode.Folder" : SolutionReader.IsSolution(path) ? "Mode.Solution" : "Mode.Project"
             : _waitMode || (_newWindow && SingleInstance.AnotherMainWindowRuns()) ? "Mode.Extra"
             : null;

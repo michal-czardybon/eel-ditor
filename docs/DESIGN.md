@@ -276,7 +276,8 @@ test builds away from the running app's folder.
 - **Unsaved bytes are backed up** like unsaved text (Base64 in the same backup file).
 - **Text features are off** (Markdown, line commands, compare and blame, secondary pane, export): showing bytes as
   text would mislead. The Git tab, history and saving work as for any file.
-- Not done (until asked): Replace, marking changed bytes, comparing two binary files, a full data inspector
+- Not done (until asked): Replace, marking changed bytes, comparing the bytes of two binary files side by side (a comparison
+  says "identical" or from which byte they differ, § 8b), a full data inspector
   (big-endian, floats, dates), choosing the character column's code page.
 
 ## 4. Open-files panel (instead of tabs)
@@ -398,7 +399,7 @@ test builds away from the running app's folder.
   opened in bulk would soon make the main window a browser of the whole disk.
 - **Windows beside the main one say what they are** (`MainWindow.ExtraWindow.cs`; user's decision): the title names the folder,
   solution or repository instead of the file (the header above the text names the file), and an orange badge by the window's
-  buttons says "Folder mode", "Solution mode", "Project mode", "Git mode" / "SVN mode" (`--git=`), or "Extra window" (`--new-window` beside a main
+  buttons says "Folder mode", "Solution mode", "Project mode", "Git mode" / "SVN mode" (`--git=`), "Folder comparison" / "File comparison" (`--compare`, § 8b), or "Extra window" (`--new-window` beside a main
   window, `--wait`). The main window has neither. On Windows such a window draws its own title bar (a system one has no room for
   a badge); elsewhere the badge is at the end of the menu's row. The badge says how the window was opened: a
   dropped folder with a repository in it is in "Folder mode" (its files are the first tab), with the system of the repository the folder,
@@ -971,7 +972,8 @@ diff-friendly mode.
 - **Pairs of brackets are found in one pass** (`InlineParser.Closers`): a scan from each `[` to its `]` went to the end
   of the line for every unclosed one, a line of them took seconds at each key press.
 - **F7 / Shift+F7 stop at the last and the first change** (the status bar says so) instead of wrapping around: in a long
-  review a jump back to the top lost one's place (user's decision).
+  review a jump back to the top lost one's place (user's decision). In a comparison of folders they go on to the next and
+  the previous file (§ 8b).
 - **Refresh (F5 while comparing; Compare menu, toolbar)**, WinMerge's: what the comparison was made of is read again
   (the file on disk, HEAD, the index) and compared anew. Open documents are compared live as they are edited; the
   snapshots are what can go stale (a file changed by another program). F5 is "Reload from disk" outside a comparison.
@@ -1314,6 +1316,38 @@ diff-friendly mode.
   has no short name, so its deletion cannot be committed here.
 - **Externals are left out** (`--ignore-externals`): they are other working copies.
 
+## 8b. Comparing any two files and two folders
+
+Code: `FolderComparison` (Core), `MainWindow.Compare.cs`, `ComparePanel`, `CompareDialog`. The model is WinMerge and CSDiff.
+
+- **Two files: both sides are open documents**, editable, each with its own ● when unsaved. Ctrl+S saves the side with the
+  caret. It used to save the right one whichever was being edited. "Diff vs another file…" works the same way. Files opened
+  only for a comparison are closed with it unless they have unsaved changes.
+- **Folders are compared in a window of their own** (user's decision), started by Compare → Compare folders…, by a folder's menu
+  in the tree, by Explorer or by `--compare <left> <right>`. Like other windows beside the main one it remembers nothing and
+  takes no files from other starts.
+- **One tree of both folders at the side, the chosen file beside it** (user's decision), not WinMerge's full-width table: it is the
+  layout of every other Eel window. Signs: ≠ different, ← → on one side only, ≈ the same text with other line endings or
+  encoding, = identical, ! unreadable. Identical files are hidden at first. A file that becomes identical while it is shown stays.
+- **≈ is a state of its own**: such a file shows no changed line, so "different" would look like a mistake, and "identical"
+  would be untrue.
+- **Files are compared by content**, never by date: dates of a copy or a checkout say nothing.
+- **Browsing only** (user's decision): nothing copies or deletes files between the folders. Lines can be copied and saved as in
+  any comparison. A file that is on one side only is shown read-only beside an empty text.
+- **The dialog shows the dates** (user's request): when each folder was created and its newest file, with "newer" at the later
+  one. The newest file is used because Windows changes a folder's own date only when its direct entries change. There are
+  buttons to swap the sides and to choose a recent pair.
+- **Options** (user's request): skip files ignored by git (on at first), skip binary files, ignore spaces and tabs. When one folder
+  is in a repository and the other is a plain copy, the rules of the repository apply to both, or the copy's `bin` and `obj`
+  would all be "only on the right". A folder that is itself ignored by the repository around it is read from the disk.
+  `.git`, `.svn`, `.hg` and `.vs` are always left out; links are not followed.
+- **Ignoring whitespace is for comparing only, never for staging**: staging a shown change must take what git sees.
+- **Explorer**: two selected folders or two files, "Compare in Eel-ditor"; one folder, "Compare in Eel-ditor with…". This is an
+  `IExplorerCommand` in our menu extension, as a plain registry command starts once for each selected item. Folders open the
+  dialog first. Elsewhere than on Windows there are the Compare menu and the command line.
+
+---
+
 ## 9. Commands, shortcuts, localization
 
 - Every user action is an `AppCommand` (id like `file.reload`, `edit.undo`) reachable from menu, toolbar and keymap,
@@ -1480,7 +1514,9 @@ diff-friendly mode.
   newest what was being typed. A text gets into it when it is used (Enter, Find all, Replace) or when the bar closes.
 - **A selection taken as the search text is escaped** while "Regular expression" (or "Extended") is on
   (`SearchOptions.Literal`); changing the mode later leaves the text as it is.
-- Comparison commands say what they do: "Diff vs HEAD", "Diff vs version on disk", "Diff vs another file…".
+- Comparison commands say what they do: "Diff vs HEAD", "Diff vs version on disk", "Diff vs another file…"; "Compare files…" and "Compare folders…" ask for both sides
+  and stand first in the Compare menu. They were in the File menu at first; the user looked for them under Compare, where
+  the comparisons of the current file are.
 - **Menus are shallow where work happens often:** tables have a top-level Table menu; the Markdown menu lists the
   heading levels in place (no submenu); the plain-text view of Markdown is a View option.
 - **Navigate menu** (user's decision): going to another document or place (Back, Forward, open file, next and previous
@@ -1769,6 +1805,8 @@ Developer ID signature and notarization need a Mac and an Apple account. Unteste
 | Network images | rejected | privacy |
 | ZenUML diagrams (`zenuml`) | deferred | a plugin of Mermaid's, not part of it; every other Mermaid type is drawn |
 | Mermaid's `layout: elk` / `layout: grid` placement and `look: handDrawn` | deferred | read and ignored: our own layered layout draws every graph |
+| Copying and deleting files between two compared folders | deferred | browsing only in the first version (user's decision), § 8b |
+| Comparing three folders or files at once | not done | not requested |
 | Half a view of space below the last line | withdrawn | the scrollbar moved while a short document did not; the last line stops at the bottom, as in Notepad++ |
 
 ---
