@@ -22,7 +22,7 @@ public class IsvCheckTests
 
     private static string SiteTexts =>
         Environment.GetEnvironmentVariable("EELDITOR_SITE_ISV") ??
-        Path.GetFullPath(Path.Combine(Repository(), "..", "..", "carbon.voyage", "resources", "eel-ditor", "isv.js"));
+        Path.GetFullPath(Path.Combine(Repository(), "..", "carbon.voyage", "eel-ditor", "isv.js"));
 
     private sealed class AppFactAttribute : FactAttribute
     {
